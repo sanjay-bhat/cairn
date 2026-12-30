@@ -35,10 +35,13 @@ public enum DbError {
     /// The statement ran for longer than the project lets one, `seconds` in `cairn.toml`, and
     /// was stopped. Nothing of it was saved, nor of a transaction it was in.
     TimedOut(Duration After),
-    /// The rows, or one value, are over this many, rows or bytes; or the statement needed more
-    /// memory than this to sort or compare what it read, and was stopped as one that ran too
-    /// long is.
-    TooLarge(long Limit),
+    /// The answer has more rows than this many.
+    TooManyRows(long Limit),
+    /// The answer, or one value, is more than this many bytes.
+    TooManyBytes(long Limit),
+    /// The statement needed more than this many bytes of memory, to sort or compare what it
+    /// read, and was stopped as one that ran too long is.
+    TooMuchMemory(long Limit),
     /// The host's limit on this run is reached.
     BudgetExceeded(string Capability, long Limit),
     /// Anything else, a column that holds what its type can't say among it.
@@ -117,7 +120,9 @@ public opaque record Db(int Id) {
         "CheckFailed" => DbError.CheckFailed(e.Message),
         "Busy" => DbError.Busy,
         "TimedOut" => DbError.TimedOut(Duration.Milliseconds(long.Parse(e.Message) ?? 0L)),
-        "TooLarge" => DbError.TooLarge(long.Parse(e.Message) ?? 0L),
+        "TooManyRows" => DbError.TooManyRows(long.Parse(e.Message) ?? 0L),
+        "TooManyBytes" => DbError.TooManyBytes(long.Parse(e.Message) ?? 0L),
+        "TooMuchMemory" => DbError.TooMuchMemory(long.Parse(e.Message) ?? 0L),
         _ => DbError.Failed(e.Message),
     };
 }

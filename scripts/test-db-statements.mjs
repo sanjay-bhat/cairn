@@ -390,7 +390,7 @@ test("a whole number from `coalesce(price, 0)` is a double", async () => {
 
 // ---- Limits ----
 
-test("too many rows, or too many bytes, is TooLarge, and reading stops there", async () => {
+test("too many rows is TooManyRows, too many bytes TooManyBytes, and reading stops there", async () => {
   const root = await ready();
   raw(root, "with recursive c (x) as (select 1 union all select x + 1 from c where x < 100001) insert into pairs select x, x, null from c");
   raw(root, `insert into people (id, name) values (1, '${"x".repeat(9_000_000)}'), (2, '${"é".repeat(4_000_000)}')`);
@@ -408,16 +408,16 @@ test("too many rows, or too many bytes, is TooLarge, and reading stops there", a
   };
   const many = "from pairs a join pairs b on b.a <= 4";
   const [db, h] = await opened([read("select a from pairs", "", "a:long"), read("select a from pairs where a <= 100000", "", "a:long"), read("select name from people, pairs where people.id = 1 and pairs.a <= 9", "", "name:string"), read(`select a.a ${many}`, "", "a:long"), read("select name from people, pairs where people.id = 2 and pairs.a <= 9", "", "name:string"), NAMES], { root, driver: () => Counted });
-  await fails(db.query(h, 0, "[]"), "TooLarge", "100000");
+  await fails(db.query(h, 0, "[]"), "TooManyRows", "100000");
   same(JSON.parse(await db.query(h, 1, "[]")).length, 100_000);
   steps = 0;
-  await fails(db.query(h, 3, "[]"), "TooLarge", "100000");
+  await fails(db.query(h, 3, "[]"), "TooManyRows", "100000");
   same(steps, 100_001, "rows read of 400,004");
   steps = 0;
-  await fails(db.query(h, 2, "[]"), "TooLarge", "64000000");
+  await fails(db.query(h, 2, "[]"), "TooManyBytes", "64000000");
   same(steps, 8, "rows of 9 MB read");
   steps = 0;
-  await fails(db.query(h, 4, "[]"), "TooLarge", "64000000", "text of two bytes a letter");
+  await fails(db.query(h, 4, "[]"), "TooManyBytes", "64000000", "text of two bytes a letter");
   same(steps, 8, "rows of 8 MB, in half as many letters");
   same(JSON.parse(await db.first(h, 5, "[]")).id, 1);
 });
@@ -437,15 +437,15 @@ test("a limit below zero is Refused before a row is read, and never every row", 
   await fails(db.execute(h, 3, "[-1]"), "Refused");
   same(await n(db, h, 4), 3);
 });
-test("a value too long is TooLarge", async () => {
+test("a value too long is TooManyBytes", async () => {
   const root = await ready();
   const [db, h] = await opened([ADD, read("select replace(name, 'x', name) from people", "", "v:string"), read("select name from people where id = ?1", "long", "name:string"), read("select count(*) from people where id in (select value from json_each(?1))", "long[]", "n:long"), COUNT], { root });
-  await fails(db.execute(h, 0, `["${"x".repeat(16_000_001)}",null,null]`), "TooLarge", "16000000");
+  await fails(db.execute(h, 0, `["${"x".repeat(16_000_001)}",null,null]`), "TooManyBytes", "16000000");
   await db.execute(h, 0, `["${"x".repeat(5_000)}",null,null]`);
-  await fails(db.query(h, 1, "[]"), "TooLarge", "16000000");
-  await fails(db.query(h, 3, `[[${"1000000,".repeat(2_100_000)}1]]`), "TooLarge", "16000000");
+  await fails(db.query(h, 1, "[]"), "TooManyBytes", "16000000");
+  await fails(db.query(h, 3, `[[${"1000000,".repeat(2_100_000)}1]]`), "TooManyBytes", "16000000");
   raw(root, `insert into people (id, name) values (7, '${"x".repeat(16_100_000)}')`);
-  await fails(db.query(h, 2, "[7]"), "TooLarge", "16000000");
+  await fails(db.query(h, 2, "[7]"), "TooManyBytes", "16000000");
   same(await n(db, h, 4), 2);
 });
 test("a statement that writes and then answers too much, or wrongly, writes nothing", async () => {
@@ -455,7 +455,7 @@ test("a statement that writes and then answers too much, or wrongly, writes noth
   for (const nested of [false, true]) {
     const on = nested ? await db.begin(h) : h;
     if (nested) await db.execute(on, 5, '["c",null,null]');
-    await fails(db.query(on, 0, "[]"), "TooLarge", "100000");
+    await fails(db.query(on, 0, "[]"), "TooManyRows", "100000");
     await fails(db.query(on, 1, "[]"), "Failed", /`active`/);
     same([await n(db, on, 2), await n(db, on, 3)], [0, 0]);
     if (nested) {

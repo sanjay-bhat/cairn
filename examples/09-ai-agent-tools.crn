@@ -26,7 +26,7 @@ Result<Order, string> GetOrder(
 [Tool]
 async Result<string, HttpError> CancelOrder(string id) uses Net {
     let sent = (await Http.Post($"https://orders.example.com/v1/orders/{id}/cancel", Body.Text("")))?;
-    return Ok(if (sent.Status == 200) $"{id} is cancelled" else $"it wasn't: the shop answered {sent.Status}");
+    return Ok(if (sent.StatusCode == 200) $"{id} is cancelled" else $"it wasn't: the shop answered {sent.StatusCode}");
 }
 
 /// What was done about a ticket.

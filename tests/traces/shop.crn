@@ -19,7 +19,7 @@ public async List<int> Three(string url) uses Net {
 }
 
 async int Status(string url) uses Net => match await Http.Get(url) {
-    Ok(r) => r.Status,
+    Ok(r) => r.StatusCode,
     Err(_) => -1,
 };
 

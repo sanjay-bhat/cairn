@@ -1,0 +1,71 @@
+error[C0203]: there is no `ModelError.Spent` since `0.2`: write `BudgetExceeded`
+  --> errors/C0203-a-name-of-0-1.crn:9:16
+   |
+ 9 |     ModelError.Spent(why) => why,
+   |                ^^^^^ its name in a `0.1`
+help: change it to `BudgetExceeded`
+
+error[C0203]: there is no `ModelError.Spent` since `0.2`: write `BudgetExceeded`
+  --> errors/C0203-a-name-of-0-1.crn:13:5
+   |
+13 |     Spent(why) => why,
+   |     ^^^^^ its name in a `0.1`
+help: change it to `BudgetExceeded`
+
+error[C0203]: there is no `HttpError.Decode` since `0.2`: write `Mismatch`
+  --> errors/C0203-a-name-of-0-1.crn:16:43
+   |
+16 | bool Shape(HttpError e) => e is HttpError.Decode(_, _, _);
+   |                                           ^^^^^^ its name in a `0.1`
+help: change it to `Mismatch`
+
+error[C0203]: there is no `ToolError.Malformed` since `0.2`: write `Mismatch`
+  --> errors/C0203-a-name-of-0-1.crn:17:46
+   |
+17 | bool Answered(ToolError e) => e is ToolError.Malformed(_, _, _);
+   |                                              ^^^^^^^^^ its name in a `0.1`
+help: change it to `Mismatch`
+
+error[C0203]: there is no `HttpResponse.Status` since `0.2`: write `StatusCode`
+  --> errors/C0203-a-name-of-0-1.crn:18:31
+   |
+18 | int Code(HttpResponse r) => r.Status;
+   |                               ^^^^^^ its name in a `0.1`
+help: change it to `StatusCode`
+
+error[C0203]: there is no `HttpStream.Status` since `0.2`: write `StatusCode`
+  --> errors/C0203-a-name-of-0-1.crn:19:30
+   |
+19 | int Codes(HttpStream r) => r.Status;
+   |                              ^^^^^^ its name in a `0.1`
+help: change it to `StatusCode`
+
+error[C0203]: there is no `DbError.TooLarge` since `0.2`
+  --> errors/C0203-a-name-of-0-1.crn:20:39
+   |
+20 | bool Large(DbError e) => e is DbError.TooLarge(_);
+   |                                       ^^^^^^^^ it is `TooManyRows`, `TooManyBytes` or `TooMuchMemory`, each with its limit
+
+error[C0201]: there is no `PublicKey` since `0.2`: write `Ed25519PublicKey`
+  --> errors/C0203-a-name-of-0-1.crn:21:19
+   |
+21 | async bool Signed(PublicKey key, Bytes message, Bytes signature) => await key.Verify(message, signature);
+   |                   ^^^^^^^^^ its name in a `0.1`
+   = note: `Ed25519PublicKey.ImportRaw(bytes)` makes one, and gives a `Result`: it checks the length
+help: change it to `Ed25519PublicKey`
+
+error[C0201]: there is no `PublicKey` since `0.2`: write `Ed25519PublicKey`
+  --> errors/C0203-a-name-of-0-1.crn:22:11
+   |
+22 | let key = PublicKey(Bytes(32));
+   |           ^^^^^^^^^ its name in a `0.1`
+   = note: `Ed25519PublicKey.ImportRaw(bytes)` makes one, and gives a `Result`: it checks the length
+help: change it to `Ed25519PublicKey`
+
+error[C0203]: there is no `ModelError.Spent` since `0.2`: write `BudgetExceeded`
+  --> errors/C0203-a-name-of-0-1.crn:23:29
+   |
+23 | Console.Print($"{ModelError.Spent("today")}");
+   |                             ^^^^^ its name in a `0.1`
+help: change it to `BudgetExceeded`
+

@@ -231,7 +231,7 @@ const dbThere = async (given) => {
   };
   const failure = () => {
     if (why.startsWith("time")) return dbFail("TimedOut", `${limit}`);
-    if (why.startsWith("memory")) return dbFail("TooLarge", `${room}`);
+    if (why.startsWith("memory")) return dbFail("TooMuchMemory", `${room}`);
     if (cancelled) return dbFail("Busy");
     return dbFail("Failed", "the process that asks the database ended before it answered");
   };

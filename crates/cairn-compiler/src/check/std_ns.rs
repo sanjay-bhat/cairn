@@ -236,7 +236,7 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         path: "Std.Crypto",
         file: FIRST_FILE + 4,
         src: include_str!("../std/crypto.crn"),
-        names: &["Crypto", "CryptoError", "PublicKey", "P256PublicKey"],
+        names: &["Crypto", "CryptoError", "Ed25519PublicKey", "P256PublicKey"],
         always: false,
     },
     Namespace {
@@ -439,6 +439,66 @@ pub const MAY_GROW: &[&str] = &[
     "Dataset",
     "Score",
 ];
+
+/// What `0.2` calls by another name (decision 0141): a type's case or member, or with no type
+/// before it, a type. One with no single new name says what it became.
+const RENAMED: &[(&str, &str, &str, &str)] = &[
+    ("ModelError", "Spent", "BudgetExceeded", ""),
+    ("ToolError", "Malformed", "Mismatch", ""),
+    ("HttpError", "Decode", "Mismatch", ""),
+    ("HttpResponse", "Status", "StatusCode", ""),
+    ("HttpStream", "Status", "StatusCode", ""),
+    (
+        "DbError",
+        "TooLarge",
+        "",
+        "`TooManyRows`, `TooManyBytes` or `TooMuchMemory`, each with its limit",
+    ),
+    (
+        "",
+        "PublicKey",
+        "Ed25519PublicKey",
+        "`Ed25519PublicKey.ImportRaw(bytes)` makes one, and gives a `Result`: it checks the length",
+    ),
+];
+
+/// The error of an old name of the library's: `old`, written at `at`, of the type `of`, which
+/// is declared at the place beside it.
+pub fn renamed(of: Option<(&str, Span)>, old: &str, at: Span) -> Option<Diagnostic> {
+    let ty = match of {
+        Some((ty, declared)) if is_std(declared) => ty,
+        Some(_) => return None,
+        None => "",
+    };
+    let (.., new, note) = RENAMED.iter().find(|r| (r.0, r.1) == (ty, old))?;
+    let (code, what) = match ty {
+        "" => ("C0201", format!("`{old}`")),
+        _ => ("C0203", format!("`{ty}.{old}`")),
+    };
+    if new.is_empty() {
+        return Some(
+            Diagnostic::error(code, format!("there is no {what} since `0.2`"), at)
+                .with_label(format!("it is {note}")),
+        );
+    }
+    let d = Diagnostic::error(
+        code,
+        format!("there is no {what} since `0.2`: write `{new}`"),
+        at,
+    )
+    .with_label("its name in a `0.1`")
+    .with_certain_fix(
+        format!("change it to `{new}`"),
+        vec![Edit {
+            span: at,
+            replacement: new.to_string(),
+        }],
+    );
+    Some(match *note {
+        "" => d,
+        note => d.with_note(note),
+    })
+}
 
 /// Whether the type `name`, declared at `at`, is one of `MAY_GROW`.
 pub fn may_grow(at: Span, name: &str) -> bool {

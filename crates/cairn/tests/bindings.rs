@@ -986,7 +986,7 @@ const LYING_ED: &str = r#"
 using Std.Crypto;
 
 async void Main() {
-    let key = PublicKey(Bytes(32));
+    let key = Ed25519PublicKey.ImportRaw(Bytes(32)).Unwrap();
     Console.Print("asking");
     Console.Print(await key.Verify("m".ToBytes(), Bytes(64)));
 }

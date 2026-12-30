@@ -35,7 +35,7 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | 3 | `Db.Write` leaves: `Db` reads and writes, `Db.Read` reads | Yes |
 | 4 | Generic code asks for `Equatable` and `Hashable`, and the call is held to it. A type has them by what it is made of | |
 | 5 | A program's own member wins over the library's, so the library can grow | |
-| 6 | One failure, one name: `BudgetExceeded`, `Mismatch`, a model's `TimedOut`, `StatusCode`, `Ed25519PublicKey` | |
+| 6 | One failure, one name: `BudgetExceeded`, `Mismatch`, a model's `TimedOut`, `StatusCode`, `Ed25519PublicKey` | Yes |
 | 7 | Interfaces are held to: one without its method, one that doesn't exist and one that nothing calls are refused, and so is an `Equals` that `==` never asked | |
 | 8 | `ToString` and `CompareTo` are `public`, or `private` on purpose | |
 | 9 | The value of an `if` or a `match` that stands as a statement can't be dropped, nor a task started in one | Yes |
@@ -49,6 +49,6 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | 17 | A negative `limit` in a query is refused, where it was every row | Yes |
 | 18 | An `Instant` put straight into one of SQLite's date functions is refused | Yes |
 | 19 | Code mode that can't start has an outcome of its own, and its outcomes may grow | |
-| 20 | `DbError.TooLarge` says what was too large | |
+| 20 | `DbError.TooLarge` says what was too large | Yes |
 | 21 | A built module refuses an option that it doesn't know | |
 | 22 | `version` in `cairn.toml` is `1.2.3` | |

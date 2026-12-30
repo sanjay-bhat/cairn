@@ -3501,7 +3501,7 @@ mod tests {
         write("js/fx.mjs", "export const burst = (n) => {};\n");
         write(
             "src/main.crn",
-            "using Std.Http;\nuses Net, Dom;\n\nrecord Repo(string Name);\n\n[Js(\"burst\", module: \"fx\")]\nextern void Burst(int n) uses Dom;\n\nasync void Load(string id) uses Net {\n    Log.With(id);\n    Log.Debug($\"loading\");\n    let r = await Http.Get($\"https://api.example/{id}\");\n    let status = r.Unwrap().Status;\n    Log.Info($\"loaded {status}\");\n    Console.Print(r.Unwrap().Json<Repo>());\n}\n\nawait Load(\"a\");\nBurst(1);\n",
+            "using Std.Http;\nuses Net, Dom;\n\nrecord Repo(string Name);\n\n[Js(\"burst\", module: \"fx\")]\nextern void Burst(int n) uses Dom;\n\nasync void Load(string id) uses Net {\n    Log.With(id);\n    Log.Debug($\"loading\");\n    let r = await Http.Get($\"https://api.example/{id}\");\n    let status = r.Unwrap().StatusCode;\n    Log.Info($\"loaded {status}\");\n    Console.Print(r.Unwrap().Json<Repo>());\n}\n\nawait Load(\"a\");\nBurst(1);\n",
         );
         let d = dir.to_string_lossy().to_string();
         let logs = run(&args(&["check", "--emit", "logs", &d]));

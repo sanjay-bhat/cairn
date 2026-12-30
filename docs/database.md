@@ -479,7 +479,7 @@ It reads the SQL in your program and the tables your migrations make, never your
 
 A warning isn't a fault, and the command ends well with or without them. Twenty spoons can be read whole every time, for ever, and an index makes each save a little slower. It is a list of what will hurt when you are popular.
 
-An answer over 100,000 rows or 64 MB isn't given at all: it is a `DbError.TooLarge`. So is one that needs more than 512 MB to sort.
+An answer over 100,000 rows or 64 MB isn't given at all: it is a `DbError.TooManyRows` or a `TooManyBytes`. One that needs more than 512 MB to sort is `TooMuchMemory`.
 
 People who read don't hold up people who save, either. That is how a database made since v0.1.2 is kept: it writes to a file beside it, `lent.db-wal`, and tidies up later. One made by v0.1.1 still works, but change it. There, somebody's long question makes a save wait, and a save that was stopped half way can keep out a program that may only read. Stop the service and run this once:
 
@@ -543,7 +543,7 @@ Every call gives a `Result`, and a `DbError` says why it failed:
 | `Busy` | It waited five seconds for the database and got no turn: something held it that long, or other programs saved to it without a pause. Say so, and have them try again. Also what a cancelled task gets |
 | `TimedOut(after)` | It ran for longer than it may, and was stopped ([above](#11-one-slow-question)). Nothing of it was saved |
 | `WrongSchema(why)` | The tables aren't the ones the program was checked against. `cairn db migrate` says how |
-| `TooLarge(limit)` | More rows, or bytes, than one answer may have, or more memory than one may use. Ask for less |
+| `TooManyRows(limit)`, `TooManyBytes(limit)`, `TooMuchMemory(limit)` | More rows, or bytes, than one answer may have, or more memory than one may use. Ask for less |
 | `Unavailable(why)` | No database here, or not one that can be opened |
 | `Refused(why)` | This run isn't granted that, the value can't be stored, or a `limit` is below zero |
 | `Failed(why)` | Anything else |

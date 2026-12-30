@@ -92,7 +92,9 @@ The compiler can't tell a time from a count, since both are `integer`: that is t
 | `CheckFailed(Why)` | A `check` of the table's, or a column that may not be null |
 | `Busy` | Something else had the database for as long as this waited, five seconds, or the task was cancelled |
 | `TimedOut(After)` | The statement ran for longer than it may, and was stopped |
-| `TooLarge(Limit)` | An answer over 100,000 rows or 64 MB, or a statement that needed more than 512 MB of memory, which was stopped |
+| `TooManyRows(Limit)` | An answer over 100,000 rows |
+| `TooManyBytes(Limit)` | An answer over 64 MB, or a value over 16 MB |
+| `TooMuchMemory(Limit)` | A statement that needed more than 512 MB of memory, which was stopped |
 | `BudgetExceeded(Capability, Limit)` | A limit of the host's on this run; no host sets one yet |
 | `Failed(Why)` | Anything else |
 

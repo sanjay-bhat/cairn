@@ -75,7 +75,7 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
       if (e.errcode === undefined && e.code === "ERR_INVALID_ARG_VALUE") throw refused("isn't a `select`, `insert`, `update` or `delete`");
       if (e.errcode === 23) throw refused("does something this run isn't granted, or no program may");
       const why = dbFailure(e);
-      throw why.name === "Failed" ? refused(`can't be prepared: ${dbSays(e)}`) : why.name === "TooLarge" ? refused("is too long") : why;
+      throw why.name === "Failed" ? refused(`can't be prepared: ${dbSays(e)}`) : why.name === "TooManyBytes" ? refused("is too long") : why;
     }
     const { table } = seen;
     seen = null;
@@ -161,12 +161,12 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
       while (out.length < most) {
         const { done, value } = it.next();
         if (done) break;
-        if (out.length === DB_ROWS) throw dbError("TooLarge", `${DB_ROWS}`);
+        if (out.length === DB_ROWS) throw dbError("TooManyRows", `${DB_ROWS}`);
         let text = "";
         for (let i = 0; i < s.columns.length; i++) {
           const piece = s.columns[i].before + dbWrite(s.columns[i], value[i]);
           bytes += dbBytes(piece);
-          if (bytes > DB_BYTES) throw dbError("TooLarge", `${DB_BYTES}`);
+          if (bytes > DB_BYTES) throw dbError("TooManyBytes", `${DB_BYTES}`);
           text += piece;
         }
         bytes += 2;

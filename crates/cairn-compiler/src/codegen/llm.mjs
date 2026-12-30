@@ -33,9 +33,10 @@
 //   Mismatch     {"path","wanted","found"}  only where the provider itself says so
 //   TooLong      {"why"}             the prompt doesn't fit the model
 //   Busy         {"retryAfterMs"}    a number, or null where the provider named no wait
-//   Spent        {"budget"}          the host's limit: nothing was sent
+//   BudgetExceeded {"budget"}        the host's limit: nothing was sent
 //   Rejected     {"status","message"}  the provider turned the request down; status 0 is
 //                                    the host, and then nothing was sent
+//   TimedOut     {"afterMs"}         no answer came in the question's `timeoutMs`
 //   Unreachable  {"why"}             no answer came, or none that can be read
 
 const llmOwn = Object.hasOwn;
@@ -671,7 +672,7 @@ export const makeLlm = (hooks) => {
     const most = how.most(asked);
     const ends = now() + asked.timeoutMs;
     const ctx = hooks.context?.() ?? null;
-    const late = () => llmFail("Unreachable", { why: `no answer came in ${asked.timeoutMs} ms` });
+    const late = () => llmFail("TimedOut", { afterMs: asked.timeoutMs });
     const cancelled = () => llmFail("Unreachable", { why: "the call was cancelled" });
 
     // Every error leaves through here, with whatever words it holds made safe to show.
@@ -695,7 +696,7 @@ export const makeLlm = (hooks) => {
         if (left <= 0) throw fail(last ?? late());
         const taken = llmTake(limits, name, most);
         // Out of calls for another try: what went wrong is the better answer.
-        if (taken.why !== null) throw fail(last ?? llmFail("Spent", { budget: taken.why }));
+        if (taken.why !== null) throw fail(last ?? llmFail("BudgetExceeded", { budget: taken.why }));
 
         let got = null;
         let outcome;

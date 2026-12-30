@@ -124,7 +124,7 @@ const dbFailure = (e, table, held) => {
     case 6: // LOCKED
       return dbError("Busy");
     case 18: // TOOBIG
-      return dbError("TooLarge", `${DB_LIMITS.length}`);
+      return dbError("TooManyBytes", `${DB_LIMITS.length}`);
     case 23: // AUTH
       return dbRefused("the run isn't granted that");
     case 17: // SCHEMA

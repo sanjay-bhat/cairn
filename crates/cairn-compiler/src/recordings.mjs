@@ -46,8 +46,9 @@ const REC_ERRORS = {
   Mismatch: { path: "text", wanted: "text", found: "text" },
   TooLong: { why: "text" },
   Busy: { retryAfterMs: "number or null" },
-  Spent: { budget: "text" },
+  BudgetExceeded: { budget: "text" },
   Rejected: { status: "number", message: "text" },
+  TimedOut: { afterMs: "number" },
   Unreachable: { why: "text" },
 };
 // What a model itself said, which it would say again. The rest is about the day it was
@@ -146,7 +147,9 @@ const recLine = (raw) => {
     return line;
   }
   const kinds = Object.keys(REC_ERRORS);
-  const kind = recIsObject(error) && Object.hasOwn(error, "kind") ? error.kind : undefined;
+  // `Spent` is what a `0.1.x` called it.
+  const said = recIsObject(error) && Object.hasOwn(error, "kind") ? error.kind : undefined;
+  const kind = said === "Spent" ? "BudgetExceeded" : said;
   if (!kinds.includes(kind)) throw new Error(`an \`error\` says its \`kind\`, one of ${kinds.join(", ")}: \`{"kind": "Busy", "retryAfterMs": 2000}\``);
   const carries = {};
   for (const [key, wanted] of Object.entries(REC_ERRORS[kind])) {
@@ -566,7 +569,7 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
       const tokens = sent.tokens > 0 ? sent.tokens : Math.min(mine.spent(model).tokens, largest);
       settle(tokens);
       if (error !== undefined && !REC_KEPT.includes(error.kind)) {
-        const said = error.kind === "Spent" ? `this recording has come to a limit: ${error.budget}\nhelp: give \`${model}\` more \`calls\` or \`tokens\`, or name one test file at a time` : `\`${model}\` gave no answer to record: ${error.kind}${error.status > 0 ? ` (${error.status})` : ""}${[error.why, error.message].filter(Boolean).map((w) => `, ${w}`).join("")}\nhelp: to test what the program does with that, write the line by hand: \`"error": {"kind": "${error.kind}", ...}\``;
+        const said = error.kind === "BudgetExceeded" ? `this recording has come to a limit: ${error.budget}\nhelp: give \`${model}\` more \`calls\` or \`tokens\`, or name one test file at a time` : `\`${model}\` gave no answer to record: ${error.kind}${error.status > 0 ? ` (${error.status})` : ""}${[error.why, error.message].filter(Boolean).map((w) => `, ${w}`).join("")}\nhelp: to test what the program does with that, write the line by hand: \`"error": {"kind": "${error.kind}", ...}\``;
         fail(said);
       }
       const line = { test, model, from: who(model), system: asked.system, prompt: asked.prompt, schema: asked.schema, maxTokens: asked.maxTokens, tokens };
@@ -629,7 +632,7 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
         // A row whose first question is more than the model's limits allow has asked nothing, and
         // says nothing of the program. Later on it's the program that has used them up.
         if (over !== null && row !== null && slots.length === 0) fail(`${over}\nhelp: give \`${model}\` more \`tokens\`, or ask with a lower \`maxTokens\``);
-        if (over !== null) throw kit.failure("Spent", { budget: over });
+        if (over !== null) throw kit.failure("BudgetExceeded", { budget: over });
         const settle = limits.take(model, most);
         const slot = { line: null };
         slots.push(slot);

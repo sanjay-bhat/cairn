@@ -259,7 +259,7 @@ Console.Print($"{await db.Query<Count>("select a.id as n from users a cross join
         "Err(Refused(Why: \"a statement was given a value that isn't a finite number\"))",
         "Err(Refused(Why: ",
         "Err(Refused(Why: ",
-        "Err(TooLarge(Limit: 100000))",
+        "Err(TooManyRows(Limit: 100000))",
     ];
     assert_eq!(said.lines().count(), want.len(), "{said}");
     for (line, want) in said.lines().zip(want) {

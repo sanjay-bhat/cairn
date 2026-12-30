@@ -16,7 +16,7 @@ wrong key: Err(Rejected(Status: 401, Message: "invalid key ***"))
 garbage: Err(Unreachable(Why: "the answer isn't in the form a model's is"))
 no time: Err(Rejected(Status: 0, Message: "`timeout` is a millisecond or more, not 0s"))
 no tokens: Err(Rejected(Status: 0, Message: "`maxTokens` is 1 or more, not 0"))
-too slow: Err(Unreachable(Why: "no answer came in 100 ms"))
+too slow: Err(TimedOut(After: 100ms))
 a model the run hasn't: Err(Rejected(Status: 0, Message: "this run has no model `slow`: its host names each one")), 0 sent
 
 The key
@@ -39,12 +39,12 @@ a list of models that isn't one: CairnHostError: `llm` takes the models by name:
 Limits
 question 1: Ok("you said hi")
 question 2: Ok("you said hi")
-question 3: Err(Spent(Budget: "`fast` may be asked 2 times, and has been"))
+question 3: Err(BudgetExceeded(Budget: "`fast` may be asked 2 times, and has been"))
 sent: 2
-more tokens than there are: Err(Spent(Budget: "`fast` has 40 of its 40 tokens left, and this could take 1078")), 0 sent
+more tokens than there are: Err(BudgetExceeded(Budget: "`fast` has 40 of its 40 tokens left, and this could take 1078")), 0 sent
 nobody there, 1: Err(Unreachable(Why: "no connection could be made"))
 nobody there, 2: Err(Unreachable(Why: "no connection could be made"))
-nobody there, 3: Err(Spent(Budget: "`fast` may be asked 5 times, and has been"))
+nobody there, 3: Err(BudgetExceeded(Budget: "`fast` may be asked 5 times, and has been"))
 
 Cancelled
 the quicker of two: Ok("you said quick")
@@ -52,7 +52,7 @@ requests ended early: 1
 
 Served, with two places for requests and two questions between them
 the first two: Ok("you said /quick") | Ok("you said /quick")
-three more: Err(Spent(Budget: "`fast` may be asked 2 times, and has been")) | Err(Spent(Budget: "`fast` may be asked 2 times, and has been")) | Err(Spent(Budget: "`fast` may be asked 2 times, and has been"))
+three more: Err(BudgetExceeded(Budget: "`fast` may be asked 2 times, and has been")) | Err(BudgetExceeded(Budget: "`fast` may be asked 2 times, and has been")) | Err(BudgetExceeded(Budget: "`fast` may be asked 2 times, and has been"))
 sent: 2
 
 the key, anywhere above: none

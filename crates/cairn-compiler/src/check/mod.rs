@@ -7046,6 +7046,10 @@ impl Checker<'_> {
             );
             return Ty::Unknown;
         }
+        if let Some(now) = std_ns::renamed(None, &id.name, id.span) {
+            self.err(now);
+            return Ty::Unknown;
+        }
         let near = self.nearest_name(&id.name);
         // `Time.Now()` with no `using Std.Time;`: the one thing missing (decision 0077).
         if let Some(ns) = std_ns::declaring(&id.name) {
@@ -7370,6 +7374,12 @@ impl Checker<'_> {
                     format!("`{}` has no {what} `{}`", def.name, name.name),
                     name.span,
                 );
+                if let Some(now) =
+                    std_ns::renamed(Some((&def.name, def.span)), &name.name, name.span)
+                {
+                    self.err(now);
+                    return Ty::Unknown;
+                }
                 let theirs = self.instead_in_std(tn, name);
                 if let Some(how) = theirs.as_ref().and_then(|(_, how)| *how) {
                     d = d.with_note(how);
@@ -7441,6 +7451,10 @@ impl Checker<'_> {
                     name.span,
                 )
                 .with_label("not declared on this type");
+                if let Some(now) = std_ns::renamed(Some((tn, def.span)), &name.name, name.span) {
+                    self.err(now);
+                    return Ty::Unknown;
+                }
                 let theirs = self.instead_in_std(tn, name);
                 if let Some(how) = theirs.as_ref().and_then(|(_, how)| *how) {
                     d = d.with_note(how);
@@ -12187,7 +12201,9 @@ impl Checker<'_> {
             span,
         )
         .with_label("not a case");
-        if let Some(s) = suggest(case, def.cases.iter().map(|c| c.name.as_str())) {
+        if let Some(now) = std_ns::renamed(Some((&def.name, def.span)), case, span) {
+            d = now;
+        } else if let Some(s) = suggest(case, def.cases.iter().map(|c| c.name.as_str())) {
             d = d.with_fix(
                 format!("change it to `{s}`"),
                 vec![Edit {

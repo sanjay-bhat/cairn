@@ -21,7 +21,7 @@ extend LoadError : From<HttpError> {
 
 async Result<Repo, LoadError> LoadRepo(string name) uses Net {
     let response = await Http.Get($"https://api.github.com/repos/{name}")?;
-    if (response.Status == 404) return Err(LoadError.NotFound(name));
+    if (response.StatusCode == 404) return Err(LoadError.NotFound(name));
     return Ok(response.Json<Repo>()?);
 }
 

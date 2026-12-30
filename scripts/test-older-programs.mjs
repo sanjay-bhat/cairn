@@ -35,17 +35,35 @@ const BREAKS = {
   number: { why: "0141, choice 2", says: "JSON has no number for `Infinity`, at `$[0]`" },
   dbWrite: { why: "0141, choice 3", says: "there is no capability `Db.Write` since `0.2`: write `Db`" },
   outside: { why: "0141, choice 1", says: "isn't told whether its prompt holds text from outside" },
+  spent: { why: "0141, choice 6", says: "there is no `ModelError.Spent` since `0.2`: write `BudgetExceeded`" },
+  response: { why: "0141, choice 6", says: "there is no `HttpResponse.Status` since `0.2`: write `StatusCode`" },
+  stream: { why: "0141, choice 6", says: "there is no `HttpStream.Status` since `0.2`: write `StatusCode`" },
+  key: { why: "0141, choice 6", says: "there is no `PublicKey` since `0.2`: write `Ed25519PublicKey`" },
+  keyMade: { why: "0141, choice 6", says: "`Ed25519PublicKey` is opaque" },
+  // Printed, where it was `Decode`.
+  mismatch: { why: "0141, choice 6", says: "Err(Mismatch(Path: " },
 };
 /** The programs that meet one, with all they meet, and what is `left` of it once `cairn fix` has
     been over them: with nothing left, a program has to do again what it did. One that is taken
     after all fails this, and so does one that is told something else. */
 const REFUSED = new Map([
+  ["v0.1.0 examples/07-async-fetch.crn", { told: ["response"], left: [] }],
+  ["v0.1.0 tests/corpus/run/http-bytes", { told: ["mismatch"], left: ["mismatch"] }],
+  ["v0.1.0 tests/corpus/run/http-streamed", { told: ["response", "stream"], left: [] }],
+  ["v0.1.0 tests/corpus/run/std-crypto", { told: ["key"], left: ["keyMade"] }],
+  ["v0.1.0 tests/host/costly.crn", { told: ["stream"], left: [] }],
+  ["v0.1.0 tests/host/host-agents.crn", { told: ["response"], left: [] }],
+  ["v0.1.0 tests/host/secrets.crn", { told: ["response"], left: [] }],
+  ["v0.1.0 tests/host/unasked.crn", { told: ["response"], left: [] }],
+  ["v0.1.1 tests/corpus/run/std-ai-errors", { told: ["spent"], left: [] }],
+  ["v0.1.3 examples/09-ai-agent-tools.crn", { told: ["response"], left: [] }],
+  ["v0.1.8 apps/films", { told: ["spent"], left: [] }],
   ["v0.1.0 tests/corpus/run/std-json", { told: ["number"], left: ["number"] }],
   ["v0.1.0 tests/corpus/run/uses", { told: ["dbWrite"], left: [] }],
   ["v0.1.3 spec-05-ai.md-5.crn", { told: ["outside"], left: [] }],
   ["v0.1.3 tests/corpus/projects/agent-tools", { told: ["outside"], left: ["outside"] }],
   ["v0.1.3 tests/host/agent-small.crn", { told: ["outside"], left: [] }],
-  ["v0.1.3 tests/host/agents.crn", { told: ["outside"], left: ["outside"] }],
+  ["v0.1.3 tests/host/agents.crn", { told: ["outside", "response"], left: ["outside"] }],
   ["v0.1.3 tests/host/chat-small.crn", { told: ["outside"], left: [] }],
   ["v0.1.3 tests/host/chat.crn", { told: ["outside"], left: ["outside"] }],
   ["v0.1.3 tests/host/mcp-server.crn", { told: ["outside"], left: ["outside"] }],

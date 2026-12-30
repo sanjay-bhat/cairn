@@ -42,5 +42,5 @@ foreach (question in questions.Trim().Split("\n")) {
     Console.Print($"{await chat.Text(question, outside: false)}");
 }
 let told = await Http.Get($"{args[0]}/told?by=hush");
-Console.Print($"{told.Map(r => r.Status)}, {await Fs.WriteText("notes/hush-report.txt", "hush")}");
+Console.Print($"{told.Map(r => r.StatusCode)}, {await Fs.WriteText("notes/hush-report.txt", "hush")}");
 panic("the printer is on fire");

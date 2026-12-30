@@ -9,7 +9,7 @@ using Std.Time;
 // ---- Addresses ----
 
 async string Status(string url) uses Net => match await Http.Get(url) {
-    Ok(r) => $"{r.Status}",
+    Ok(r) => $"{r.StatusCode}",
     Err(_) => "-",
 };
 

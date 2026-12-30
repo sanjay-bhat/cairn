@@ -353,7 +353,7 @@ fn a_project_names_its_models_once() {
 }
 
 /// `every = "day"` (decision 0140), from `cairn.toml` to the program: what a day's budget has
-/// no more of is told as `Spent`, and the same run asks again once the day is over.
+/// no more of is told as `BudgetExceeded`, and the same run asks again once the day is over.
 #[test]
 fn a_projects_budget_by_the_day_begins_again_with_the_next() {
     let Some(node) = node() else { return };
@@ -369,7 +369,7 @@ uses Llm, Clock;
 foreach (i in 1..=3) {
     match await Llm.Text($"{i}", model: "fast") {
         Ok(said) => Console.Print(said),
-        Err(ModelError.Spent(why)) => Console.Print(why),
+        Err(ModelError.BudgetExceeded(why)) => Console.Print(why),
         Err(e) => Console.Print($"{e}"),
     }
     if (i == 2) {

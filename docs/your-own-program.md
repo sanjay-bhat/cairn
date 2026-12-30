@@ -90,7 +90,7 @@ let answer = (await Http.Get(service, auth: Auth.Bearer(key)))?;
 let books = answer.Json<List<Book>>()?;
 if (Cheapest(books) is Some(book)) {
     let order = (await Http.Post(service, Body.Form(["title": book.Title]), auth: Auth.Bearer(key)))?;
-    Console.Print($"{order.Status} {order.Text()}");
+    Console.Print($"{order.StatusCode} {order.Text()}");
 }
 Console.Print($"the key is {key}");
 ```

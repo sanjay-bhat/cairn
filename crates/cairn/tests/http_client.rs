@@ -35,7 +35,7 @@ record Echo(string Method, string Body, string ContentType, string Accept);
 async void Run(string base) uses Net, Clock {
     let got = await Http.Get($"{base}/repo");
     if (got is Ok(r)) {
-        Console.Print($"{r.Status} {r.Ok} {r.Header("Content-Type")} {r.Header("x-missing")}");
+        Console.Print($"{r.StatusCode} {r.Ok} {r.Header("Content-Type")} {r.Header("x-missing")}");
         Console.Print(r.Json<Repo>());
         Console.Print(r.Json<Repo>(strict: true));
     }
@@ -43,7 +43,7 @@ async void Run(string base) uses Net, Clock {
     Console.Print(posted.Unwrap().Json<Echo>());
     let put = await Http.Put($"{base}/echo", Body.Text("plain words"));
     Console.Print(put.Unwrap().Json<Echo>());
-    Console.Print((await Http.Delete($"{base}/missing")).Unwrap().Status);
+    Console.Print((await Http.Delete($"{base}/missing")).Unwrap().StatusCode);
     Console.Print((await Http.Get($"{base}/text")).Unwrap().Text());
     Console.Print((await Http.Get($"{base}/binary")).Unwrap().Text().Length);
     // Bytes, as they came, and as text forgivingly; and not JSON (decision 0082).
@@ -68,7 +68,7 @@ async void Run(string base) uses Net, Clock {
     Console.Print(await Http.Get("ftp://example.com/file"));
     Console.Print(await Http.Get("not a url"));
     Console.Print((await Http.Get($"{base}/repo")).Unwrap().Json<NewOrder>());
-    Console.Print((await Http.Send(Request.Get($"{base}/text"))).Unwrap().Status);
+    Console.Print((await Http.Send(Request.Get($"{base}/text"))).Unwrap().StatusCode);
     Console.Print((await Http.Get($"{base}/auth-hop", headers: ["Authorization": "secret", "X-Api-Key": "sk-ant-SECRET", "X-Whatever-Token": "t0k", "Accept-Language": "fr"])).Unwrap().Text());
     await Streams(base);
 }
@@ -77,7 +77,7 @@ async void Run(string base) uses Net, Clock {
 // its last item.
 async void Streams(string base) uses Net, Clock {
     let lines = (await Http.Stream(Request.Get($"{base}/lines"))).Unwrap();
-    Console.Print($"{lines.Status} {lines.Ok} {lines.Header("Content-Type")}");
+    Console.Print($"{lines.StatusCode} {lines.Ok} {lines.Header("Content-Type")}");
     await foreach (item in lines.Lines()) {
         Console.Print(item);
     }
@@ -120,7 +120,7 @@ async void Streams(string base) uses Net, Clock {
     }
     Console.Print($"lines after: {after}");
     let missing = (await Http.Stream(Request.Get($"{base}/missing"))).Unwrap();
-    Console.Print($"{missing.Status} {(await missing.Collect()).Unwrap().Text()}");
+    Console.Print($"{missing.StatusCode} {(await missing.Collect()).Unwrap().Text()}");
     // Leaving the loop ends the request: the server sees the connection close.
     let forever = (await Http.Stream(Request.Get($"{base}/forever"))).Unwrap();
     var n = 0;
@@ -134,7 +134,7 @@ async void Streams(string base) uses Net, Clock {
     Console.Print((await Http.Get($"{base}/forever-ended")).Unwrap().Text());
     // An answer nobody starts to read is ended after `idle`.
     let unread = (await Http.Stream(Request.Get($"{base}/unread"), idle: Duration.Milliseconds(100L))).Unwrap();
-    Console.Print($"unread: {unread.Status}");
+    Console.Print($"unread: {unread.StatusCode}");
     await Time.Sleep(Duration.Milliseconds(400L));
     Console.Print((await Http.Get($"{base}/unread-ended")).Unwrap().Text());
 }
@@ -287,14 +287,14 @@ fn requests_go_out_and_come_back_as_decision_0078_says() {
         said,
         "200 true Some(\"application/json\") None\n\
          Ok(Repo(FullName: \"cairn/cairn\", Stars: 42, Description: None))\n\
-         Err(Decode(Path: \"$.full_name\", Wanted: \"a property of Repo; the nearest is `fullName`\", Found: \"a property it doesn't have\"))\n\
+         Err(Mismatch(Path: \"$.full_name\", Wanted: \"a property of Repo; the nearest is `fullName`\", Found: \"a property it doesn't have\"))\n\
          Ok(Echo(Method: \"POST\", Body: \"{\\\"sku\\\":\\\"pen\\\",\\\"qty\\\":2}\", ContentType: \"application/json\", Accept: \"application/json\"))\n\
          Ok(Echo(Method: \"PUT\", Body: \"plain words\", ContentType: \"text/plain; charset=utf-8\", Accept: \"*/*\"))\n\
          404\n\
          héllo\n\
          6\n\
          6 137 255 0 true\n\
-         Err(Decode(Path: \"$\", Wanted: \"JSON\", Found: \"bytes that aren't UTF-8\"))\n\
+         Err(Mismatch(Path: \"$\", Wanted: \"JSON\", Found: \"bytes that aren't UTF-8\"))\n\
          POST image/png 00ff1080\n\
          PUT application/octet-stream 09ff1080\n\
          arrived\n\
@@ -303,7 +303,7 @@ fn requests_go_out_and_come_back_as_decision_0078_says() {
          Err(TooLarge(Limit: 10485760))\n\
          Err(Refused(Why: \"only http and https are requested, not `ftp:`\"))\n\
          Err(Refused(Why: \"that isn't a URL\"))\n\
-         Err(Decode(Path: \"$.sku\", Wanted: \"string\", Found: \"nothing\"))\n\
+         Err(Mismatch(Path: \"$.sku\", Wanted: \"string\", Found: \"nothing\"))\n\
          200\n\
          other saw authorization: none, x-api-key: none, x-whatever-token: none, accept-language: fr\n\
          200 true Some(\"text/plain; charset=utf-8\")\n\
@@ -316,7 +316,7 @@ fn requests_go_out_and_come_back_as_decision_0078_says() {
          Ok(NewOrder(Sku: \"pen\", Qty: 2))\n\
          Ok(\"first\")\n\
          Err(Unreachable(Why: \"the response ended early\"))\n\
-         Err(Decode(Path: \"$\", Wanted: \"text in UTF-8\", Found: \"bytes that aren't\"))\n\
+         Err(Mismatch(Path: \"$\", Wanted: \"text in UTF-8\", Found: \"bytes that aren't\"))\n\
          Ok(\"a\")\n\
          Err(TimedOut(After: 150ms))\n\
          Err(TooLarge(Limit: 1048576))\n\

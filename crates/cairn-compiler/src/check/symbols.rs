@@ -653,6 +653,10 @@ impl Resolver<'_> {
                         diags.extend(unseen.map(|u| out_of_reach(&written, u, path.span)));
                         Ty::Unknown
                     }
+                    _ if super::std_ns::renamed(None, &written, path.span).is_some() => {
+                        diags.extend(super::std_ns::renamed(None, &written, path.span));
+                        Ty::Unknown
+                    }
                     _ if super::habits::foreign_type(&written, path.span).is_some() => {
                         let said = super::habits::foreign_type(&written, path.span);
                         let Some((d, cairn)) = said else {

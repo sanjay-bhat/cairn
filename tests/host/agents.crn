@@ -35,7 +35,7 @@ async Result<string, HttpError> ReadPage(string url) uses Net => (await Http.Get
 [Tool]
 async Result<string, HttpError> Refund(string url, long id, Kind kind, double? part, List<int> lines) uses Net {
     let sent = (await Http.Post(url, Body.Text($"{id} {kind} {part} {lines}")))?;
-    return Ok($"answered {sent.Status}");
+    return Ok($"answered {sent.StatusCode}");
 }
 
 /// What time the shop closes.

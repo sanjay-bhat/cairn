@@ -61,7 +61,7 @@ public opaque record Tools() {
     public static Result<T, ToolError> Read<T>(Result<string, JsError> answer, bool strict) => match answer {
         Ok(text) => match Host.JsonRead<T>(text, strict) {
             Ok(value) => Ok(value),
-            Err(why) => Err(ToolError.Malformed(why.Path, why.Wanted, why.Found)),
+            Err(why) => Err(ToolError.Mismatch(why.Path, why.Wanted, why.Found)),
         },
         Err(thrown) => Err(Tools.Failure(thrown)),
     };

@@ -27,12 +27,21 @@ public opaque record Crypto() {
     public static async bool Equal(Bytes a, Bytes b) => await HostCryptoEqual(a, b);
 }
 
-/// An Ed25519 public key, its 32 bytes. The algorithm is the key's type, never anything in
-/// the message (decision 0075).
-public record PublicKey(Bytes Raw) {
-    /// Whether `signature` is this key's on `message`. A key or a signature of the wrong
-    /// length is `false`.
-    public async bool Verify(Bytes message, Bytes signature) => await HostCryptoVerify(1, Raw, message, signature);
+/// An Ed25519 public key, imported from its 32 bytes. The algorithm is the key's type, never
+/// anything in the message (decision 0075).
+public opaque record Ed25519PublicKey(Bytes Key) {
+    /// The key as it is published: 32 bytes. Any other length is `BadKey`, and nothing else
+    /// about them is asked here.
+    public static Result<Ed25519PublicKey, CryptoError> ImportRaw(Bytes raw) => if (raw.Count == 32)
+        Ok(Ed25519PublicKey(Host.Kept(P256PublicKey.Copy(raw))))
+        else Err(CryptoError.BadKey($"an Ed25519 key is 32 bytes, and this is {raw.Count}"));
+
+    /// Whether `signature` is this key's on `message`. A signature of the wrong length is
+    /// `false`.
+    public async bool Verify(Bytes message, Bytes signature) => await HostCryptoVerify(1, Key, message, signature);
+
+    /// The key's 32 bytes. A copy, the caller's own: writing to it changes nothing of the key.
+    public Bytes Raw => P256PublicKey.Copy(Key);
 }
 
 /// An ECDSA public key on P-256, the curve passkeys and digital credentials sign with
@@ -59,7 +68,7 @@ public opaque record P256PublicKey(Bytes Point) {
     /// caller's own: writing to it changes nothing of the key.
     public Bytes Raw => P256PublicKey.Copy(Point);
 
-    private static Bytes Copy(Bytes bytes) {
+    static Bytes Copy(Bytes bytes) {
         let out = Bytes(bytes.Count);
         out.CopyFrom(bytes);
         return out;

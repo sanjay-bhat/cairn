@@ -26,7 +26,7 @@ enum HttpError {
     /// `https`, a redirect from `https` to `http`, or a method or header HTTP doesn't allow.
     Refused(string Why),
     /// The body wasn't the JSON wanted: where in it, what was wanted, what was found.
-    Decode(string Path, string Wanted, string Found),
+    Mismatch(string Path, string Wanted, string Found),
 }
 ```
 
@@ -103,7 +103,7 @@ record ServerEvent(string Data, string Event = "", string Id = "")
 
 What came back. Any status is a response: `Ok` says whether it is a 2xx.
 
-- `int Status`: The status, whatever it is.
+- `int StatusCode`: The status, whatever it is.
 - `bool Ok`: Whether the status is from 200 to 299.
 - `string? Header(string name)`: The header called `name`, whatever its case. Several of one name are joined by `, `.
 - `string Text()`: The body as text. One that isn't text (an image, say) is read with U+FFFD for each sequence that isn't UTF-8, as a browser's `text()` reads it: `Bytes()` has its bytes as they are (decision 0082).
@@ -114,11 +114,11 @@ What came back. Any status is a response: `Ok` says whether it is a 2xx.
 
 A streamed answer (decision 0083), from `Http.Stream` as soon as its status and headers have come, or from `response.Received()`. Its body is read once, as bytes, lines or server-sent events, whichever is asked first; each is a stream whose failure is its last item. Reading it needs nothing: the request was made by whoever could.
 
-- `int Status`: The status, whatever it is.
+- `int StatusCode`: The status, whatever it is.
 - `bool Ok`: Whether the status is from 200 to 299.
 - `string? Header(string name)`: The header called `name`, whatever its case.
 - `Stream<Result<Bytes, HttpError>> Bytes()`: The body as it arrives, a piece at a time.
-- `async Stream<Result<string, HttpError>> Lines()`: The body a line at a time, each without its line break (`\n`, or `\r\n`). A line of more than 1 MiB is `TooLarge`, and one that isn't UTF-8 is `Decode`.
+- `async Stream<Result<string, HttpError>> Lines()`: The body a line at a time, each without its line break (`\n`, or `\r\n`). A line of more than 1 MiB is `TooLarge`, and one that isn't UTF-8 is `Mismatch`.
 - `async Stream<Result<ServerEvent, HttpError>> Events()`: The body as server-sent events, read as the format says: `data:` lines joined by line breaks, `event:` and `id:` taken, comments and `retry:` passed over, and an event the body ends in the middle of dropped. One of more than 1 MiB is `TooLarge`.
 - `async Result<HttpResponse, HttpError> Collect()`: The rest of the body, read whole up to 10 MB, as `Http.Send` reads one: for a status that isn't a 2xx, whose body is an error to read, or for a test.
 
@@ -195,11 +195,13 @@ enum ModelError {
     /// wait, if it did.
     Busy(Duration? RetryAfter),
     /// The host's limit on calls or tokens is reached: nothing was sent.
-    Spent(string Budget),
+    BudgetExceeded(string Budget),
     /// The provider turned the request down, with its status; or, with status 0, the host
     /// did, and nothing was sent.
     Rejected(int Status, string Message),
-    /// No answer came in time, or none that could be read.
+    /// No answer came in the `timeout` of the question.
+    TimedOut(Duration After),
+    /// No answer came, or none that could be read.
     Unreachable(string Why),
 }
 ```
@@ -320,10 +322,13 @@ enum DbError {
     /// The statement ran for longer than the project lets one, `seconds` in `cairn.toml`, and
     /// was stopped. Nothing of it was saved, nor of a transaction it was in.
     TimedOut(Duration After),
-    /// The rows, or one value, are over this many, rows or bytes; or the statement needed more
-    /// memory than this to sort or compare what it read, and was stopped as one that ran too
-    /// long is.
-    TooLarge(long Limit),
+    /// The answer has more rows than this many.
+    TooManyRows(long Limit),
+    /// The answer, or one value, is more than this many bytes.
+    TooManyBytes(long Limit),
+    /// The statement needed more than this many bytes of memory, to sort or compare what it
+    /// read, and was stopped as one that ran too long is.
+    TooMuchMemory(long Limit),
     /// The host's limit on this run is reached.
     BudgetExceeded(string Capability, long Limit),
     /// Anything else, a column that holds what its type can't say among it.
@@ -570,15 +575,13 @@ Hashing and comparing: `await Crypto.Sha256(data)`.
 - `static async Bytes Sha512(Bytes data)`: The SHA-512 of `data`: 64 bytes.
 - `static async bool Equal(Bytes a, Bytes b)`: Whether two secrets, a token or a tag, are the same, compared so that the time it takes says nothing about where they differ: the host makes a key for this one call and compares the two sides' HMACs, never the bytes themselves (decision 0036).
 
-### PublicKey
+### Ed25519PublicKey
 
-An Ed25519 public key, its 32 bytes. The algorithm is the key's type, never anything in the message (decision 0075).
+An Ed25519 public key, imported from its 32 bytes. The algorithm is the key's type, never anything in the message (decision 0075).
 
-```text
-record PublicKey(Bytes Raw)
-```
-
-- `async bool Verify(Bytes message, Bytes signature)`: Whether `signature` is this key's on `message`. A key or a signature of the wrong length is `false`.
+- `static Result<Ed25519PublicKey, CryptoError> ImportRaw(Bytes raw)`: The key as it is published: 32 bytes. Any other length is `BadKey`, and nothing else about them is asked here.
+- `async bool Verify(Bytes message, Bytes signature)`: Whether `signature` is this key's on `message`. A signature of the wrong length is `false`.
+- `Bytes Raw`: The key's 32 bytes. A copy, the caller's own: writing to it changes nothing of the key.
 
 ### P256PublicKey
 
@@ -681,7 +684,7 @@ Why a tool's call gave no answer: the tool said it failed; its answer wasn't the
 ```text
 enum ToolError {
     Failed(string Message),
-    Malformed(string Path, string Wanted, string Found),
+    Mismatch(string Path, string Wanted, string Found),
     BudgetExceeded(string Capability, int Limit),
 }
 ```

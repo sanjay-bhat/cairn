@@ -124,7 +124,7 @@ await test("a runner with no tools runs a program that needs none, and refuses o
   const r = await runner.run("Console.Print([3, 1, 2].Sum());\n", { record: true });
   assert.deepEqual([r.outcome, r.output, r.failures], ["finished", "6\n", []]);
   assert.equal((await runner.replay("Console.Print([3, 1, 2].Sum());\n", r.trace)).matches, true);
-  const reaches = await runner.run("using Std.Http;\nuses Net;\nlet page = (await Http.Get(\"https://example.com\"))?;\nConsole.Print(page.Status);\n");
+  const reaches = await runner.run("using Std.Http;\nuses Net;\nlet page = (await Http.Get(\"https://example.com\"))?;\nConsole.Print(page.StatusCode);\n");
   assert.equal(reaches.outcome, "refused");
   // What was left out by mistake is still said.
   for (const tools of [undefined, null, [], "tracker", new Map([["tracker", {}]]), Promise.resolve({})]) await assert.rejects(createRunner({ tools }), /createRunner needs `tools`/);

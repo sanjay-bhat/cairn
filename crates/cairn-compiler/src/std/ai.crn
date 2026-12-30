@@ -28,11 +28,13 @@ public enum ModelError {
     /// wait, if it did.
     Busy(Duration? RetryAfter),
     /// The host's limit on calls or tokens is reached: nothing was sent.
-    Spent(string Budget),
+    BudgetExceeded(string Budget),
     /// The provider turned the request down, with its status; or, with status 0, the host
     /// did, and nothing was sent.
     Rejected(int Status, string Message),
-    /// No answer came in time, or none that could be read.
+    /// No answer came in the `timeout` of the question.
+    TimedOut(Duration After),
+    /// No answer came, or none that could be read.
     Unreachable(string Why),
 }
 
@@ -40,7 +42,7 @@ public enum ModelError {
 record LlmAnswered<T>(T Value);
 
 /// What a failure carries, as the host writes it: each case has some of these.
-record LlmFailure(string? Why, int? MaxTokens, string? Path, string? Wanted, string? Found, long? RetryAfterMs, string? Budget, int? Status, string? Message);
+record LlmFailure(string? Why, int? MaxTokens, string? Path, string? Wanted, string? Found, long? RetryAfterMs, long? AfterMs, string? Budget, int? Status, string? Message);
 
 /// What a program's questions have used so far: how many were sent, the tokens of them and
 /// of their answers, and what they cost at the prices `cairn.toml` gives, in dollars. `None`
@@ -147,7 +149,8 @@ public opaque record Llm() {
             "Mismatch" => ModelError.Mismatch(if ((given.Path ?? "") == "") "$" else given.Path ?? "$", given.Wanted ?? "", given.Found ?? ""),
             "TooLong" => ModelError.TooLong(why),
             "Busy" => ModelError.Busy(given.RetryAfterMs.Map(ms => Llm.Wait(ms))),
-            "Spent" => ModelError.Spent(given.Budget ?? ""),
+            "BudgetExceeded" => ModelError.BudgetExceeded(given.Budget ?? ""),
+            "TimedOut" => ModelError.TimedOut(Llm.Wait(given.AfterMs ?? 0L)),
             "Rejected" => ModelError.Rejected(given.Status ?? 0, given.Message ?? ""),
             _ => ModelError.Unreachable(why),
         };

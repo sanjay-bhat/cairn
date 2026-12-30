@@ -74,6 +74,7 @@ let s:more = [
       \ 'let s = $"{xs.Select(x => { x })} tail";',
       \ 'let t = $"{{braces}} {v}";',
       \ '//// not documentation',
+      \ 'let u = $"{v with { Name = "new" }}";',
       \ ]
 call writefile(s:more, s:file)
 execute 'edit! ' . fnameescape(s:file)
@@ -84,6 +85,10 @@ call s:Is(3, ';', '')
 call s:Is(4, '{{', 'cairnBraceEscape')
 call s:Is(4, 'braces', 'cairnString')
 call s:Is(5, 'not', 'cairnComment')
+" The braces of a `with` nest in a hole: the first of the two that end it is the `with`'s.
+call s:Is(6, 'new', 'cairnString')
+call s:Is(6, '}}', 'cairnHole')
+call s:Is(6, '}}', 'cairnHoleBrace', 1)
 call delete(s:file)
 
 " Indenting a program `cairn fmt` has formatted changes nothing, in any of them.

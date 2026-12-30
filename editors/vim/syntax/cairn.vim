@@ -47,9 +47,10 @@ syntax match cairnFloat "\<\d[0-9_]*f\>"
 
 " Strings. What's inside `{...}` of a `$"..."` is code.
 syntax match cairnEscape contained "\\\%([nrt0\\\"'{}]\|u{\x\{1,6}}\)"
-" A hole ends at its own brace: braces inside it (a lambda's body, a match) nest.
-syntax region cairnHoleNested contained transparent start="{" end="}" contains=TOP,cairnComment,cairnDocComment
-syntax region cairnHole contained matchgroup=cairnHoleBrace start="{" end="}" contains=TOP,cairnComment,cairnDocComment,cairnHoleNested
+" A hole ends at its own brace: braces inside it (a lambda's body, a match) nest. What is
+" named after `TOP` is left out, so the rule itself says what it may be in.
+syntax region cairnHoleNested contained containedin=cairnHole,cairnHoleNested transparent start="{" end="}" contains=TOP,cairnComment,cairnDocComment
+syntax region cairnHole contained matchgroup=cairnHoleBrace start="{" end="}" contains=TOP,cairnComment,cairnDocComment
 " After the hole's rule, so that `{{` is two braces of text and not a hole opening.
 syntax match cairnBraceEscape contained "{{\|}}"
 syntax region cairnString start=+"+ skip=+\\"+ end=+"\|$+ contains=cairnEscape,@Spell

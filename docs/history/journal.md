@@ -6764,3 +6764,4 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A field and a case keep their names.** JSON, patterns, `with` and printing go by those. The program's is only what `x.Data` says.
 - **Four names are still refused:** `ToString`, `CompareTo`, `Equals` and `GetHashCode`. The language calls them itself, in `$"{x}"` and in a sort, so one that only some code saw would be two answers to one question.
 - **A code retired, the first:** C0307, which refused `extend Llm`. Its reason has gone.
+- **Vim had never read a `{ }` inside a `{...}`.** GitHub's editors job ran the new test program through Vim, which indented one line of it wrongly, the one after `$"{sent with { Data = "new" }}"`. The rule that lets braces nest there was named after `TOP` in Vim's list of what may be inside, and Vim leaves out what comes after `TOP`. A test of it had passed all along, since what followed looked the same either way.

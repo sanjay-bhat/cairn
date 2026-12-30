@@ -419,6 +419,9 @@ function plans(texts, queries, reserved) {
     });
   };
   const scans = (rows) => rows.filter((r) => /^SCAN \w+/.test(r.detail) && !/ VIRTUAL TABLE /.test(r.detail));
+  // An index SQLite makes for the one query is a read of the whole table too. Of a query in brackets
+  // that is in the plan twice, one may have that where the other has a `SCAN` (seed 626).
+  const made = (rows) => rows.filter((r) => /AUTOMATIC/.test(r.detail)).length;
   // How many parts of it sort what they read, beginning at a table read whole. One found by an
   // index for each side of an `or` isn't, and is listed under a line of its own; nor is what a
   // query in brackets gives, where the names of the tables are known.
@@ -431,7 +434,7 @@ function plans(texts, queries, reserved) {
     db.exec(`begin; ${indexes.join(" ")}`);
     const after = plan(full);
     const tables = new Set(looks.flatMap((l) => l.from.filter(([, table]) => db.prepare("select 1 from sqlite_schema where type = 'table' and lower(name) = lower(?)").get(table) !== undefined).map(([name]) => name.toLowerCase())));
-    const count = /^reads and sorts/.test(message) ? (rows) => sorts(rows, tables) : /^makes an index/.test(message) ? (rows) => builds(rows, tables) : /greatest/.test(message) ? (rows) => rows.filter((r) => /^SEARCH \w+$/.test(r.detail) && called.has(r.detail.slice(7).toLowerCase())).length : (rows) => scans(rows).length;
+    const count = /^reads and sorts/.test(message) ? (rows) => sorts(rows, tables) : /^makes an index/.test(message) ? (rows) => builds(rows, tables) : /greatest/.test(message) ? (rows) => rows.filter((r) => /^SEARCH \w+$/.test(r.detail) && called.has(r.detail.slice(7).toLowerCase())).length : (rows) => scans(rows).length + made(rows);
     const still = count(after) >= count(before);
     if (still) fail(sql, `it ${message}, and ${indexes.join(" ")} doesn't end that: ${after.map((r) => r.detail).join("; ")}`);
     told.proved++;

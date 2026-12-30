@@ -884,6 +884,139 @@ fn a_js_value_is_held_passed_back_and_converted_with_a_check() {
     );
 }
 
+const PROMISES: &str = r#"
+uses Ffi;
+
+public record Note(string? Text = None);
+
+[Js("save", module: "store")]
+extern Result<void, JsError> Save(string text) uses Ffi;
+
+[Js("notes", module: "store")]
+extern Result<List<Note>, JsError> Notes() uses Ffi;
+
+[Js("later", module: "store")]
+async extern Stream<Result<Note, JsError>> Later() uses Ffi;
+
+[Js("builder", module: "store")]
+extern void Add(string text) uses Ffi;
+
+[Js("held", module: "store")]
+extern Result<List<JsValue>, JsError> Held() uses Ffi;
+
+[Js("Row", module: "store")]
+extern class Row {
+    [Js("drop")]
+    extern Result<void, JsError> Drop() uses Ffi;
+
+    [Js("size", get: true)]
+    extern Result<int, JsError> Size() uses Ffi;
+
+    [Js("size", get: true)]
+    async extern int Settled() uses Ffi;
+}
+
+[Js("row", module: "store")]
+extern Result<Row, JsError> Find(bool soon) uses Ffi;
+
+extern class Loose { }
+
+[Js("row", module: "store")]
+extern Result<Loose, JsError> FindLoose(bool soon) uses Ffi;
+
+public string Shown(Note note) => note.Text ?? "nothing";
+
+async void Main() uses Ffi {
+    Console.Print(Save("a"));
+    Console.Print(Notes());
+    await foreach (n in Later()) {
+        Console.Print(n);
+    }
+    Add("b");
+    match (Held()) {
+        Ok(values) => {
+            foreach (v in values) {
+                Console.Print(v.As<Note>());
+            }
+        }
+        Err(e) => Console.Print(e),
+    }
+    Console.Print(Find(true) is Ok(_));
+    Console.Print(FindLoose(true) is Ok(_));
+    Console.Print(FindLoose(false) is Ok(_));
+    if (Find(false) is Ok(row)) {
+        Console.Print(row.Drop());
+        Console.Print(row.Size());
+        Console.Print(await row.Settled());
+    }
+}
+
+await Main();
+"#;
+
+const PROMISES_HOST: &str = r#"
+class Row {
+  async drop() { throw new Error("late: drop"); }
+  get size() { return Promise.resolve(3); }
+}
+const lines = [];
+const store = {
+  save: async () => { throw new Error("late: save"); },
+  notes: () => [{ Text: "one" }, Promise.reject(new Error("late: notes"))],
+  later: () => [Promise.reject(new Error("late: later"))],
+  // What can be waited for and isn't a promise is JavaScript's own business: a query's
+  // builder is one, and `void` says that what it gives isn't wanted.
+  builder: () => ({ then() { lines.push("nobody asked for this"); } }),
+  held: () => [Promise.resolve({ Text: "two" }), { Text: "three" }],
+  Row,
+  row: (soon) => (soon ? Promise.resolve(new Row()) : new Row()),
+};
+const { instantiate } = await import("./app.mjs");
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const { call, functions } = await instantiate({ grant: ["Ffi"], modules: { store }, output });
+await call("main");
+try { lines.push(functions.Shown(Promise.resolve({ Text: "four" }))); } catch (e) { lines.push(`${e.name}: ${e.message}`); }
+// Long enough for each promise's failure to be told of, were nobody listening.
+await new Promise((r) => setTimeout(r, 20));
+console.log(lines.join("\n"));
+"#;
+
+/// Decision 0141: a promise that isn't waited for is a failure wherever one could be taken
+/// for a value, and its own failure, later, doesn't end the process. A `void` result took
+/// one, and so did a record that may do without its fields, in a list, a stream, a
+/// `JsValue` or an argument from JavaScript too.
+#[test]
+fn a_promise_nobody_waits_for_is_never_taken_for_a_value() {
+    let Some(said) = hosted("promises", PROMISES, PROMISES_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    let err = |why: &str| format!("Err(JsError(Name: \"TypeError\", Message: \"{why}\"))\n");
+    let gave = |name: &str, at: &str, wanted: &str, what: &str| {
+        err(&format!(
+            "`{name}` gave a promise{at} from JavaScript, where its type says `{wanted}`{what}"
+        ))
+    };
+    let write = ": write `async extern`, which waits for it";
+    assert_eq!(
+        said,
+        [
+            gave("Save", "", "void", write),
+            gave("Notes", " at `[1]`", "Note", ""),
+            gave("Later", "", "Note", ""),
+            err("`As<Note>()` found a promise, where its type says `Note`"),
+            "Ok(Note(Text: Some(\"three\")))\n".into(),
+            "false\nfalse\ntrue\n".into(),
+            gave("Drop", "", "void", write),
+            gave("Size", "", "int", write),
+            "3\n".into(),
+            "TypeError: `Shown` was given a promise at `note`, where its type says `Note`\n".into(),
+        ]
+        .concat(),
+        "{said}"
+    );
+}
+
 const STREAMS: &str = r#"
 uses Ffi;
 

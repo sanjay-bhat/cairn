@@ -1,0 +1,50 @@
+//@ grant: Ffi
+//@ exit: 101
+//@ panic: `Quietly` gave a promise from JavaScript, where its type says `void`: write `async extern`, which waits for it
+// A promise given to an `extern` that isn't `async` is a failure (decision 0141), whatever
+// the binding's result is. It was `Ok(())` where the result was `void`, and `Note(Text: None)`
+// for a record that may do without its fields. One that fails later has been heard: it
+// doesn't end the program while something else is waited for.
+uses Ffi;
+
+record Note(string? Text = None);
+
+[Js("Promise.resolve")]
+extern Result<void, JsError> Done() uses Ffi;
+
+[Js("Promise.reject")]
+extern Result<void, JsError> Fails(string why) uses Ffi;
+
+[Js("Promise.resolve")]
+extern Result<Note, JsError> Read() uses Ffi;
+
+[Js("Promise.resolve")]
+extern Result<JsValue, JsError> Any(int n) uses Ffi;
+
+[Js("Promise.resolve")]
+async extern Result<int, JsError> Waited(int n) uses Ffi;
+
+[Js("Promise")]
+extern class Pending { }
+
+[Js("Promise.resolve")]
+extern Pending Start(int n) uses Ffi;
+
+[Js("Promise.resolve")]
+async extern int Settle(Pending p) uses Ffi;
+
+[Js("Promise.resolve")]
+extern void Quietly() uses Ffi;
+
+Console.Print(Done());
+Console.Print(Fails("too late"));
+Console.Print(Read());
+Console.Print(Any(4) is Ok(_));
+Console.Print(await Waited(5));
+
+// A program that wants the promise itself says so, by naming its class.
+let p = Start(6);
+Console.Print(await Settle(p));
+
+Quietly();
+Console.Print("never");

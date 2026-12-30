@@ -356,7 +356,21 @@ function shapeOf(v) {
   if (typeof v === "string") return "a string";
   if (v === undefined) return "nothing";
   if (Array.isArray(v)) return "an array";
+  if (isPromise(v)) return "a promise";
   return typeof v === "object" ? "an object" : `a ${typeof v}`;
+}
+
+// Whether a value is a promise: the engine's word, since the `then` every promise is born
+// with takes nothing else. One that is refused is listened to from here on: if it failed
+// later, with nobody listening, that would end the process (decision 0141).
+function isPromise(v) {
+  try {
+    if (typeof v !== "object" || (!(v instanceof JsPromise) && typeof v?.then !== "function")) return false;
+    apply(promiseThen, v, [undefined, () => {}]);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // What a thrown value says, read once.
@@ -723,25 +737,31 @@ export function bindExterns(module, modules, hooks) {
     const jsResult = ret !== null && typeof ret === "object" && hasOwn(ret, "jsres");
     const want = jsResult ? ret.jsres : ret;
     const lends = params.some(lending);
+    // A promise is what an `async extern` waits for, and an `extern` is given none, whatever
+    // its result's type: `void` and `JsValue` took one, and its failure was nobody's
+    // (decision 0141). An `extern class` settles it for itself, in `fromShape`: a program
+    // that wants the promise names its class.
+    const plain = x.stream === undefined && x.member !== "as";
     out[`js:${from}`] ??= { __proto__: null };
     // What JavaScript gave, in the plain form, or why it isn't what the type says.
     const taken = (v) => {
-      let plain;
+      let got;
       try {
-        plain = fromShape(want, v, cx, "", 0);
+        if (plain && !(typeof want === "object" && hasOwn(want, "host")) && isPromise(v)) throw new WrongShape("", "a promise", said(want, types));
+        got = fromShape(want, v, cx, "", 0);
       } catch (e) {
         if (!(e instanceof WrongShape)) throw e;
         const at = e.path ? ` at \`${e.path}\`` : "";
-        const said =
+        const why =
           x.member === "as"
             ? `\`${shown}()\` found ${e.what}${at}, where its type says \`${e.wanted}\``
-            : `\`${shown}\` gave ${e.what}${at} from JavaScript, where its type says \`${e.wanted}\``;
-        if (jsResult) return [1, ["TypeError", said]];
-        hooks.panic(said);
+            : `\`${shown}\` gave ${e.what}${at} from JavaScript, where its type says \`${e.wanted}\`${plain && !at && e.what === "a promise" ? ": write `async extern`, which waits for it" : ""}`;
+        if (jsResult) return [1, ["TypeError", why]];
+        hooks.panic(why);
       }
-      if (jsResult) return [0, plain];
-      if (want === "bool") return plain ? 1 : 0;
-      return plain;
+      if (jsResult) return [0, got];
+      if (want === "bool") return got ? 1 : 0;
+      return got;
     };
     if (hasOwn(x, "async") && x.async === true) {
       // An `async extern`: the function's promise is waited for by the task that called
@@ -1007,7 +1027,7 @@ function keyText(p) {
 
 // A descriptor as the message says the type.
 function said(d, types) {
-  if (typeof d === "string") return d === "bytes" ? "Bytes" : d;
+  if (typeof d === "string") return d === "bytes" ? "Bytes" : d === "any" ? "JsValue" : d;
   if (hasOwn(d, "opt")) return `${said(d.opt, types)}?`;
   if (hasOwn(d, "list")) return `List<${said(d.list, types)}>`;
   if (hasOwn(d, "tuple")) return `(${d.tuple.map((x) => said(x, types)).join(", ")})`;
@@ -1214,12 +1234,13 @@ function fromShape(d, v, cx, path, depth) {
   const types = cx.types;
   if (depth > MAX_DEPTH) throw new WrongShape(path, "a value nested too deep", said(d, types));
   // A host object (decision 0085): an object, never `null` or `undefined`, and an instance
-  // of the constructor its class names, where it names one.
+  // of the constructor its class names, where it names one. One that names none holds any
+  // object but a promise, which has none of its members.
   if (typeof d === "object" && hasOwn(d, "host")) {
     if (v === null || (typeof v !== "object" && typeof v !== "function")) throw new WrongShape(path, shapeOf(v), said(d, types));
     const ctor = cx.hosts?.[d.host];
-    if (typeof ctor === "function" && !apply(ordinaryHasInstance, ctor, [v])) {
-      throw new WrongShape(path, "an object of another class", said(d, types));
+    if (typeof ctor === "function" ? !apply(ordinaryHasInstance, ctor, [v]) : isPromise(v)) {
+      throw new WrongShape(path, isPromise(v) ? "a promise" : "an object of another class", said(d, types));
     }
     return v;
   }
@@ -1329,7 +1350,8 @@ function fromShape(d, v, cx, path, depth) {
     return isMap ? [keys, values] : keys;
   }
   if (hasOwn(d, "rec")) {
-    if (v === null || typeof v !== "object" || isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
+    // A promise has none of a record's fields, and a record may do without all of its own.
+    if (v === null || typeof v !== "object" || isArray(v) || isPromise(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
     return fieldsIn(types[d.rec].fields, v, cx, path, depth);
   }
   if (hasOwn(d, "enum")) {

@@ -18,7 +18,7 @@ Where Cairn is on the way to a version that doesn't break your programs. [Decisi
 | | Today |
 |---|---|
 | The library can grow without breaking a program | Yes, from `0.2`. Of two members with one name, a program's code means its own, with a warning (C0324), and the library's code keeps to its own. A record of the library's may gain a field, and an enum a case |
-| Nothing is accepted and then ignored | No: see the list |
+| Nothing is accepted and then ignored | All but three small things: the list below is done, and a field given twice in one `with`, a capability written twice in one `uses`, and `--grant` with a name that is no capability still pass |
 | Packages have their rules, and can say that an enum may grow | No: Phase 8 |
 | A way to change the language later (an edition), or a decision that there is none | No |
 | Every push builds older releases' programs, and they do what they did | Yes, since 29 December 2026: `scripts/test-older-programs.mjs` tries the corpus, the examples, the film app and the guides' code as each `0.1.x` had them |
@@ -45,7 +45,7 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | 13 | A library record is read by name, and an enum of the library's may gain a case, but for `Option` and `Result` | Yes. `Patch` is the language's too, and stays as it is |
 | 14 | An `Instant` keeps and prints every digit it has | Yes |
 | 15 | One thing has one name in the commands' JSON, and `--live` asks for what is missing, as `--record` does | Yes ([the names](commands.md#what---format-json-says)) |
-| 16 | A promise given to an `extern` without `async` is a failure, where it was `Ok` | |
+| 16 | A promise given to an `extern` without `async` is a failure, where it was `Ok` | Yes |
 | 17 | A negative `limit` in a query is refused, where it was every row | Yes |
 | 18 | An `Instant` put straight into one of SQLite's date functions is refused | Yes |
 | 19 | Code mode that can't start has an outcome of its own, and its outcomes may grow | Yes |

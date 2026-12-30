@@ -375,6 +375,8 @@ pub enum PanicKind {
     Unwrap,
     /// `Assert`, `panic`, `todo`.
     SayingSo,
+    /// A top-level `let` read by a function that was called before it (decision 0141).
+    Order,
     /// Out of stack or memory, or a string or buffer too large to make.
     RunningOut,
     /// No promise at all: a trap the compiled code should never reach is the compiler's bug,
@@ -478,6 +480,11 @@ pub const PANICS: &[Panic] = &[
         kind: PanicKind::RunningOut,
         message: "stack overflow",
         reached_by: &["a call"],
+    },
+    Panic {
+        kind: PanicKind::Order,
+        message: "read before it was given its value: ",
+        reached_by: &["a top-level name"],
     },
     Panic {
         kind: PanicKind::CompilerBug,

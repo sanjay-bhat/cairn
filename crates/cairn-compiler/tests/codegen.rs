@@ -517,8 +517,8 @@ fn top_level_bindings_are_globals() {
     prints(
         r#"let x = 1;
            Console.Print(x);
-           let x = "shadow";
-           Console.Print(x);
+           let y = "second";
+           Console.Print(y);
            var total = 0;
            void Add(int n) { total += n; }
            Add(5);
@@ -527,7 +527,7 @@ fn top_level_bindings_are_globals() {
            let (q, r) = (17 / 5, 17 % 5);
            int Both() => q * 10 + r;
            Console.Print(Both());"#,
-        &lines(&["1", "shadow", "12", "32"]),
+        &lines(&["1", "second", "12", "32"]),
     );
 }
 
@@ -796,15 +796,62 @@ fn conversions_keep_their_argument_type() {
     );
 }
 
+/// A function handed on is called when its caller likes, so what it reads of the top-level names
+/// is asked about where it could be too early, whatever its type (decision 0141).
 #[test]
-fn string_globals_start_empty() {
-    prints(
-        r#"void P() { Console.Print(s + "!"); Console.Print(s.Length); }
-           P();
-           let s = "x";
-           P();"#,
-        &lines(&["!", "0", "x!", "1"]),
-    );
+fn an_early_read_panics_with_the_name() {
+    let values = [
+        "7",
+        "7L",
+        "1.5",
+        "true",
+        "\"x\"",
+        "[1, 2]",
+        "P(1)",
+        "K()",
+        "E.One",
+        "(1, \"a\")",
+        "Some(1)",
+        "[\"a\": 1]",
+        "() => 1",
+        "Bytes(2)",
+    ];
+    for value in values {
+        let decls = "record P(int X); class K {} enum E { One, Two(int N) }
+            void Try(Func<int> f) { Console.Print(f()); }
+            int Read() { let mine = late; return 1; }";
+        panics(
+            &format!("{decls} Console.Print(0); Try(Read); let late = {value}; Try(Read);"),
+            "0\n",
+            "read before it was given its value: `late`",
+        );
+        let kept = "class Later {
+                List<Func<int>> all = [];
+                public void Keep(Func<int> uses Nothing f) { all.Add(f); }
+                public void Run() { foreach (f in all) { Console.Print(f()); } }
+            }";
+        prints(
+            &format!("{decls} {kept} let l = Later(); l.Keep(Read); let late = {value}; l.Run(); Try(Read);"),
+            "1\n1\n",
+        );
+    }
+}
+
+/// Declared first and called after, a name is read as it is: nothing asks.
+#[test]
+fn a_read_in_order_is_not_asked_about() {
+    let asks = |src: &str| {
+        let wasm = build(src).unwrap();
+        String::from_utf8_lossy(&wasm).contains("read before it was given")
+    };
+    let read = "int Read() => late; void Try(Func<int> f) { Console.Print(f()); }";
+    assert!(!asks(&format!(
+        "{read} let late = 1; Try(Read); Console.Print(Read());"
+    )));
+    assert!(!asks(&format!(
+        "{read} let late = 1; let after = Read(); Try(() => after);"
+    )));
+    assert!(asks(&format!("{read} Try(Read); let late = 1;")));
 }
 
 #[test]

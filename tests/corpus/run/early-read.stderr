@@ -1,0 +1,70 @@
+warning[C0236]: `All` uses `ages`, whose `let` hasn't run yet
+  --> run/early-read.crn:19:1
+   |
+19 | later.Keep(All);
+   | ^^^^^^^^^^^^^^^ `ages` isn't set yet here
+   = note: until then, reading `ages` panics and what it is given is lost: move the `let ages` above this line
+
+warning[C0236]: `All` uses `at`, whose `let` hasn't run yet
+  --> run/early-read.crn:19:1
+   |
+19 | later.Keep(All);
+   | ^^^^^^^^^^^^^^^ `at` isn't set yet here
+   = note: until then, reading `at` panics and what it is given is lost: move the `let at` above this line
+
+warning[C0236]: `All` uses `changing`, whose `var` hasn't run yet
+  --> run/early-read.crn:19:1
+   |
+19 | later.Keep(All);
+   | ^^^^^^^^^^^^^^^ `changing` isn't set yet here
+   = note: until then, reading `changing` panics and what it is given is lost: move the `var changing` above this line
+
+warning[C0236]: `All` uses `half`, whose `let` hasn't run yet
+  --> run/early-read.crn:19:1
+   |
+19 | later.Keep(All);
+   | ^^^^^^^^^^^^^^^ `half` isn't set yet here
+   = note: until then, reading `half` panics and what it is given is lost: move the `let half` above this line
+
+warning[C0236]: `All` uses `maybe`, whose `let` hasn't run yet
+  --> run/early-read.crn:19:1
+   |
+19 | later.Keep(All);
+   | ^^^^^^^^^^^^^^^ `maybe` isn't set yet here
+   = note: until then, reading `maybe` panics and what it is given is lost: move the `let maybe` above this line
+
+warning[C0236]: `All` uses `name`, whose `let` hasn't run yet
+  --> run/early-read.crn:19:1
+   |
+19 | later.Keep(All);
+   | ^^^^^^^^^^^^^^^ `name` isn't set yet here
+   = note: until then, reading `name` panics and what it is given is lost: move the `let name` above this line
+
+warning[C0236]: `All` uses `number`, whose `let` hasn't run yet
+  --> run/early-read.crn:19:1
+   |
+19 | later.Keep(All);
+   | ^^^^^^^^^^^^^^^ `number` isn't set yet here
+   = note: until then, reading `number` panics and what it is given is lost: move the `let number` above this line
+
+warning[C0236]: `All` uses `xs`, whose `let` hasn't run yet
+  --> run/early-read.crn:19:1
+   |
+19 | later.Keep(All);
+   | ^^^^^^^^^^^^^^^ `xs` isn't set yet here
+   = note: until then, reading `xs` panics and what it is given is lost: move the `let xs` above this line
+
+warning[C0236]: `All` uses `yes`, whose `let` hasn't run yet
+  --> run/early-read.crn:19:1
+   |
+19 | later.Keep(All);
+   | ^^^^^^^^^^^^^^^ `yes` isn't set yet here
+   = note: until then, reading `yes` panics and what it is given is lost: move the `let yes` above this line
+
+warning[C0236]: `Total` uses `total`, whose `let` hasn't run yet
+  --> run/early-read.crn:35:1
+   |
+35 | Try(Total);
+   | ^^^^^^^^^^ `total` isn't set yet here
+   = note: until then, reading `total` panics and what it is given is lost: move the `let total` above this line
+

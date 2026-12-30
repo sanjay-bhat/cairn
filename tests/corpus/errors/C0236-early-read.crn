@@ -1,13 +1,51 @@
-// A function called before a top-level `let` it reads has run.
+// A top-level `let` is set when its statement runs. A function that reads one further down, called
+// before it, is an error (decision 0141): the call is made there and then, by the statement or by
+// what it calls. A function that is only handed on may be called later, so that is a warning, and
+// the program panics if it isn't (`tests/corpus/run/early-read.crn`).
 class Logger { public void Note(string s) { log.Add(s); } }
 void Record(string s) { Logger().Note(s); }
 int Next() { counter += 1; return counter; }
 int Local() { let counter = 5; return counter; }
+int Own() => own;
+async int Waits() => waited;
+void Reset() { lost = 0; }
+int Handed() => handed;
+int InLambda() => inLambda;
+void Try(Func<int> f) { Console.Print(f()); }
+
+class Shelf {
+    int size = limit;
+    public int Room => size + limit;
+    public int Free() => Room;
+}
+
+record Card(string Text) {
+    public string Line() => $"{Text}{mark}";
+    public string ToString() => printed;
+}
 
 Console.Print($"{Local()}");
 Record("too early");
 let first = Next();
+let shelf = Shelf();
+Console.Print(await Waits());
+Console.Print(Card("a").Line());
+
+// These may be called later, or give a value that is lost.
+Reset();
+Try(Handed);
+Try(() => InLambda());
+Console.Print(Card("b"));
+
 let log: List<string> = [];
 var counter = 0;
+let own = Own();
+let limit = 3;
+let mark = "!";
+let waited = 4;
+var lost = 1;
+let handed = 5;
+let inLambda = 6;
+let printed = "a card";
 Record("fine");
-Console.Print($"{Next()} {log}");
+Console.Print($"{Next()} {log} {shelf.Free()} {own} {Card("c")} {await Waits()} {lost}");

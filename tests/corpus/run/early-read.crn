@@ -1,0 +1,37 @@
+//@ exit: 101
+//@ panic: read before it was given its value: `total`
+// A function handed on before the `let` it reads: what calls it does so when it likes. Called after
+// the `let`, it reads the value. Called before, it panics with the name, where a number was read as
+// 0 and a list was a bug in the compiler (decision 0141).
+record Point(int X);
+
+class Later {
+    List<Func<string>> kept = [];
+    public void Keep(Func<string> uses Nothing f) { kept.Add(f); }
+    public void Run() { foreach (f in kept) { Console.Print(f()); } }
+}
+
+string All() => $"{number} {half} {yes} {name} {xs} {at.X} {maybe} {ages["Al"]} {changing}";
+int Total() => total;
+void Try(Func<int> f) { Console.Print(f()); }
+
+let later = Later();
+later.Keep(All);
+later.Keep(() => All());
+
+let number = 7;
+let half = 0.5;
+let yes = true;
+let name = "Al";
+let xs = [1, 2];
+let at = Point(3);
+let maybe: int? = Some(4);
+let ages = ["Al": 41];
+var changing = 1;
+
+later.Run();
+changing = 2;
+later.Run();
+Try(Total);
+let total = 5;
+Try(Total);

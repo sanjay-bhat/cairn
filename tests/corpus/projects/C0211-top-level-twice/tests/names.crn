@@ -1,0 +1,4 @@
+// A test file's are its own, and once too.
+let limit = 5;
+let limit = 6;
+test "the last" { Assert.Equal(limit, 6); }

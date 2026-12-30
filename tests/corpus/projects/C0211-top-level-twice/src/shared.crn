@@ -1,0 +1,3 @@
+int Shared() => 1;
+let most = 1;
+let most = 2;

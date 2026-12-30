@@ -15,7 +15,7 @@ A **question** returns an `Option` or a `Result` and never panics. A **promise**
 | Unwrap | `Unwrap()` |
 | saying so | `Assert`, `panic`, `todo` |
 
-A fifth belongs to no line: **running out** of stack or memory, or a string or buffer too large to make. Nothing else panics. A bad argument with a harmless answer gets it (`"ab".Repeat(-1)` is `""`); one with none makes the member a question.
+A fifth belongs to no line: **running out** of stack or memory, or a string or buffer too large to make. A top-level name read by a function that was called before its `let` ran panics too, and says which ([decision 0141](decisions/0141-what-0-2-breaks.md)). Nothing else panics. A bad argument with a harmless answer gets it (`"ab".Repeat(-1)` is `""`); one with none makes the member a question.
 
 Three tests hold the compiler to this page (`crates/cairn-compiler/tests/stdlib.rs`): every panic the generated code and the loader can raise is in the compiler's table of panics (`check/stdlib.rs`, `PANICS`); every member is called at its edges and panics only as that table allows; and the tables below name exactly the members the checker knows, each with the kind the table of panics gives it.
 

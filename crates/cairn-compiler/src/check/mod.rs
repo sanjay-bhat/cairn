@@ -571,7 +571,20 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
         c.late_tries();
         c.main_beside_statements(file);
         c.unread_tasks();
-        c.diags.extend(early::early_reads(file));
+        let early = early::early_reads(file, &c.locals, &c.types, |n| c.full(n));
+        c.diags.extend(early);
+        if c.role != Role::Source {
+            let here = Span::at(c.base).file();
+            let twice = early::twice(file, &c.locals, &c.types, |n| {
+                let own = |at: Span| at.file() == here && !std_ns::is_std(at);
+                if c.func(n).is_some_and(|f| own(f.span)) {
+                    Some("a function")
+                } else {
+                    c.def(n).is_some_and(|d| own(d.span)).then_some("a type")
+                }
+            });
+            c.diags.extend(twice);
+        }
         c.diags.extend(attrs::unknown(file));
         c.diags.extend(tool::misplaced(file));
         c.param_name_fixes();

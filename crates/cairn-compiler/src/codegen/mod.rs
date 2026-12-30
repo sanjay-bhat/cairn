@@ -743,6 +743,26 @@ struct Body {
     type_index: Option<u32>,
 }
 
+impl Body {
+    /// Puts code in before the instructions at the places given, in order. What is put in
+    /// belongs to the line of the instruction it is before.
+    fn insert(&mut self, added: Vec<(usize, Vec<Instruction<'static>>)>) {
+        let mut marks = std::mem::take(&mut self.marks).into_iter().peekable();
+        let mut added = added.into_iter().peekable();
+        let old = std::mem::take(&mut self.code);
+        self.code.reserve(old.len());
+        for (i, ins) in old.into_iter().enumerate() {
+            while let Some((_, at)) = marks.next_if(|m| m.0 as usize == i) {
+                self.marks.push((self.code.len() as u32, at));
+            }
+            while let Some((_, more)) = added.next_if(|a| a.0 == i) {
+                self.code.extend(more);
+            }
+            self.code.push(ins);
+        }
+    }
+}
+
 struct Gen<'a> {
     file: &'a File,
     /// The program's text, when the module is to say which line its instructions came from.
@@ -820,6 +840,9 @@ struct Gen<'a> {
     globals: Vec<UserGlobal>,
     /// Which each top-level `let` is, from 1 in the order they run, by where it is written.
     lets: HashMap<u32, u32>,
+    /// Where, in the code of each function that runs top-level statements, each `let` has
+    /// given its names their values: how much code there was, and which `let`.
+    given: HashMap<FuncKey, Vec<(usize, u32)>>,
     /// By the file that declares it (0 in a program of one file) and its name.
     global_names: HashMap<(u32, String), usize>,
     func_keys: Vec<FuncKey>,
@@ -1050,6 +1073,7 @@ impl<'a> Gen<'a> {
             tools: None,
             globals: Vec::new(),
             lets: HashMap::new(),
+            given: HashMap::new(),
             global_names: HashMap::new(),
             func_keys: Vec::new(),
             func_ids: HashMap::new(),
@@ -1400,6 +1424,126 @@ impl<'a> Gen<'a> {
             }
         }
         self.say_what_is_read();
+        self.guard_early_reads();
+    }
+
+    /// A top-level `let` read by a function that ran before it gave a zero, an empty string or
+    /// a trap. Where that can happen, the read asks first, and panics with the name (decision
+    /// 0141): the checker refuses the reads it is certain of (C0236), and this is for a
+    /// function that a statement handed on, whose caller calls it when it likes.
+    ///
+    /// A function runs no earlier than the first place, in the statements' order, that calls
+    /// it, makes a value of it, or runs something that does. Only a read of a `let` after that
+    /// place is asked about, so a program that declares before it calls pays nothing.
+    fn guard_early_reads(&mut self) {
+        // From here to there: a call, or a function made a value of.
+        let to = |ins: &Instruction| match ins {
+            Instruction::Call(id) | Instruction::ReturnCall(id) | Instruction::RefFunc(id) => {
+                Some(*id)
+            }
+            _ => None,
+        };
+        // How many `let`s had run when each function could first be called. A project built for
+        // its tests has the statements of each file, which number their `let`s one after
+        // another and see only their own.
+        let mut first: HashMap<FuncKey, u32> = HashMap::new();
+        let mut starts: Vec<(FuncKey, u32)> = Vec::new();
+        for (key, given) in &self.given {
+            let before = given.first().map_or(0, |g| g.1 - 1);
+            let mut given = given.iter().peekable();
+            let mut run = before;
+            for (i, ins) in self.bodies[key].code.iter().enumerate() {
+                while let Some(g) = given.next_if(|g| g.0 <= i) {
+                    run = g.1;
+                }
+                starts.extend(to(ins).map(|id| (self.func_keys[id as usize], run)));
+            }
+        }
+        // The earliest first, so that each function is gone through once.
+        starts.sort_by_key(|s| std::cmp::Reverse(s.1));
+        while let Some((key, run)) = starts.pop() {
+            if first.contains_key(&key) || self.given.contains_key(&key) {
+                continue;
+            }
+            first.insert(key, run);
+            let Some(body) = self.bodies.get(&key) else {
+                continue;
+            };
+            let callees = body.code.iter().filter_map(to);
+            starts.extend(callees.map(|id| (self.func_keys[id as usize], run)));
+        }
+        let early = |ins: &Instruction, run: u32| match ins {
+            Instruction::GlobalGet(id) => match &self.global_keys[*id as usize] {
+                GlobalKey::User(i) => Some(*i).filter(|i| self.globals[*i].nth > run),
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut asked: Vec<(FuncKey, Vec<(usize, usize)>)> = Vec::new();
+        for (key, run) in &first {
+            let Some(body) = self.bodies.get(key) else {
+                continue;
+            };
+            let code = body.code.iter().enumerate();
+            let reads: Vec<_> = code
+                .filter_map(|(at, i)| Some((at, early(i, *run)?)))
+                .collect();
+            if !reads.is_empty() {
+                asked.push((*key, reads));
+            }
+        }
+        // The host asks too, before it lets anybody call a `public` function (decision 0119).
+        let offers = !self.test_mode && self.fns.iter().any(|f| f.public);
+        if (asked.is_empty() && !offers) || self.lets.is_empty() {
+            return;
+        }
+        asked.sort_by_key(|(key, _)| self.func_ids[key]);
+        let set = self.global(GlobalKey::Set);
+        for (key, given) in std::mem::take(&mut self.given) {
+            // Each test begins with the statements run again, in a module that may have run
+            // them for another.
+            let again = self
+                .test_mode
+                .then(|| (0, given.first().map_or(0, |g| g.1 - 1)));
+            let added = again.into_iter().chain(given).map(|(at, nth)| {
+                (
+                    at,
+                    vec![
+                        Instruction::I32Const(nth as i32),
+                        Instruction::GlobalSet(set),
+                    ],
+                )
+            });
+            let added = added.collect();
+            if let Some(body) = self.bodies.get_mut(&key) {
+                body.insert(added);
+            }
+        }
+        let panic = self.func(FuncKey::Import(Import::Panic));
+        for (key, reads) in asked {
+            let mut added = Vec::new();
+            for (at, i) in reads {
+                let (name, nth) = (&self.globals[i].name, self.globals[i].nth);
+                let message = format!("read before it was given its value: `{name}`");
+                let message = self.global(GlobalKey::Str(message));
+                added.push((
+                    at,
+                    vec![
+                        Instruction::GlobalGet(set),
+                        Instruction::I32Const(nth as i32),
+                        Instruction::I32LtS,
+                        Instruction::If(BlockType::Empty),
+                        Instruction::GlobalGet(message),
+                        Instruction::Call(panic),
+                        Instruction::Unreachable,
+                        Instruction::End,
+                    ],
+                ));
+            }
+            if let Some(body) = self.bodies.get_mut(&key) {
+                body.insert(added);
+            }
+        }
     }
 
     /// Whether what is declared at `span` is compiled though nothing calls it, so that its
@@ -1648,18 +1792,15 @@ impl<'a> Gen<'a> {
         g.open_owner(false);
         // Entering the program is its first step (decision 0093).
         g.count_step();
-        // Only the program's own `main`, beside functions its host can call without it.
-        let counts = key == FuncKey::Main && !g.m.test_mode && g.m.fns.iter().any(|f| f.public);
+        let mut given = Vec::new();
         for s in stmts {
             match g.stmt(s) {
                 Ok(true) => {
                     let StmtKind::Let { pat, .. } = &s.kind else {
                         continue;
                     };
-                    if let Some(&nth) = g.m.lets.get(&pat.span.start).filter(|_| counts) {
-                        let v = g.m.global(GlobalKey::Set);
-                        g.emit(Instruction::I32Const(nth as i32));
-                        g.emit(Instruction::GlobalSet(v));
+                    if let Some(&nth) = g.m.lets.get(&pat.span.start) {
+                        given.push((g.code.len(), nth));
                     }
                 }
                 // Dead code after a `return` or `panic`, or an error already reported.
@@ -1695,6 +1836,7 @@ impl<'a> Gen<'a> {
             g.code.push(Instruction::End);
             let body = g.finish((Vec::new(), results), "main".into());
             self.bodies.insert(key, body);
+            self.given.insert(key, given);
         }
     }
 

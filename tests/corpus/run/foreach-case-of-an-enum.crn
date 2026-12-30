@@ -1,0 +1,8 @@
+// A `foreach` whose pattern starts with a longer name than most. Until `0.2` this was told that
+// a `foreach` has no type before its name.
+enum Kind { One(int N) }
+record Point(int X, int Y);
+
+foreach (Kind.One(n) in [Kind.One(4), Kind.One(5)]) { Console.Print(n); }
+foreach (Point(x, _) in [Point(1, 2)]) { Console.Print(x); }
+foreach ((Kind.One(a), b) in [(Kind.One(6), 7)]) { Console.Print($"{a} {b}"); }

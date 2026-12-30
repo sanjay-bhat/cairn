@@ -2906,6 +2906,54 @@ impl Checker<'_> {
         .then_some(full)
     }
 
+    /// A call of something by its full name, `Acme.Orders.Find(3)`, with type arguments
+    /// (`Acme.Orders.Same<int>(3)`) or without. `None` where `callee` is no such name.
+    fn call_in_full(
+        &mut self,
+        callee: &Expr,
+        name: &Ident,
+        types: Option<&[Ty]>,
+        args: &[Arg],
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Option<Ty> {
+        if let Some(full) = self.written_in_full(callee) {
+            if let Some(c) = self.syms.consts.get(&full) {
+                let t = c.ty.clone();
+                return Some(self.call_value(t, args, &name.name, span));
+            }
+            let named = match self.syms.funcs.contains_key(&full) {
+                true => Named::Func(full.clone()),
+                false => Named::Type(full.clone()),
+            };
+            self.locals.names.push((name.span, named));
+            return Some(match self.syms.funcs.get(&full).cloned() {
+                Some(sig) => self.call_sig(&sig, &[], types, args, &name.name, span),
+                None => {
+                    let types = types.map(<[Ty]>::to_vec);
+                    self.construct(&full, types, args, expected, span, name.span)
+                }
+            });
+        }
+        if self.kept_in_full(callee) {
+            self.args_unknown(args);
+            return Some(Ty::Unknown);
+        }
+        // `Std.Ai.LlmUsed(1, 2L, None)`: one of the library's made by its full name, which is
+        // the only one it has beside a type of the program's own.
+        let (ns, full) = self.std_in_full(callee)?;
+        self.locals
+            .names
+            .push((name.span, Named::Type(full.clone())));
+        if !self.opened_std.contains(&ns.file) {
+            self.needs_using(ns, &full, callee.span);
+            self.args_unknown(args);
+            return Some(Ty::Unknown);
+        }
+        let types = types.map(<[Ty]>::to_vec);
+        Some(self.construct(&full, types, args, expected, span, name.span))
+    }
+
     /// Reports a declaration written in full that exists and is kept from this file: a
     /// `private` one, or the entry file's. True if it was one.
     fn kept_in_full(&mut self, e: &Expr) -> bool {
@@ -7653,7 +7701,7 @@ impl Checker<'_> {
                     }
                 }
                 for (name, value) in fields {
-                    let ft = self.member(&bt, name);
+                    let ft = self.copied_field(&bt, name);
                     let vt = self.value(value, Some(&ft));
                     self.expect_expr(value, &vt, &ft);
                 }
@@ -7661,6 +7709,40 @@ impl Checker<'_> {
             }
             ExprKind::Error => Ty::Unknown,
         }
+    }
+
+    /// The type of the field that `with { Name = ... }` changes. It is a field of the record's
+    /// even where the program gave the type a member of that name (decision 0141), since only a
+    /// field is there to be changed.
+    fn copied_field(&mut self, base: &Ty, name: &Ident) -> Ty {
+        if let Ty::Named(n, targs) = base {
+            if let Some(def) = self.def(n).filter(|d| d.kind == DefKind::Record).cloned() {
+                let field = def.field(&name.name);
+                if let Some(f) = field.filter(|_| def.own.contains(&name.name)) {
+                    if self.walled(n).is_none() {
+                        return f.ty.subst(&self.type_subst(n, targs));
+                    }
+                }
+                let other = def.property(&name.name).is_some() || def.method(&name.name).is_some();
+                if field.is_none() && other {
+                    let owner = crate::project::short(n).to_string();
+                    let fields: Vec<String> =
+                        def.fields.iter().map(|f| format!("`{}`", f.name)).collect();
+                    let mut d = Diagnostic::error(
+                        "C0203",
+                        format!("`{}` isn't a field of `{owner}`", name.name),
+                        name.span,
+                    )
+                    .with_label("`with` changes fields, and this is worked out from them");
+                    if !def.opaque && !fields.is_empty() {
+                        d = d.with_note(format!("`{owner}` has {}", fields.join(", ")));
+                    }
+                    self.err(d);
+                    return Ty::Unknown;
+                }
+            }
+        }
+        self.member(base, name)
     }
 
     /// Loop bodies and steps are statements.
@@ -10326,6 +10408,10 @@ impl Checker<'_> {
                     }
                 }
                 if let ExprKind::Field { base: inner, name } = &base.kind {
+                    let types = Some(tys.as_slice());
+                    if let Some(t) = self.call_in_full(base, name, types, args, expected, span) {
+                        return t;
+                    }
                     if std_ns::is_std(Span::at(self.base))
                         && matches!(&inner.kind, ExprKind::Name(b) if b.name == "Host")
                     {
@@ -10482,37 +10568,8 @@ impl Checker<'_> {
                 Ty::Unknown
             }
             ExprKind::Field { base, name } => {
-                if let Some(full) = self.written_in_full(callee) {
-                    if let Some(c) = self.syms.consts.get(&full) {
-                        let t = c.ty.clone();
-                        return self.call_value(t, args, &name.name, span);
-                    }
-                    let named = match self.syms.funcs.contains_key(&full) {
-                        true => Named::Func(full.clone()),
-                        false => Named::Type(full.clone()),
-                    };
-                    self.locals.names.push((name.span, named));
-                    return match self.syms.funcs.get(&full).cloned() {
-                        Some(sig) => self.call_sig(&sig, &[], None, args, &name.name, span),
-                        None => self.construct(&full, None, args, expected, span, name.span),
-                    };
-                }
-                if self.kept_in_full(callee) {
-                    self.args_unknown(args);
-                    return Ty::Unknown;
-                }
-                // `Std.Ai.LlmUsed(1, 2L, None)`: one of the library's made by its full name,
-                // which is the only one it has beside a type of the program's own.
-                if let Some((ns, full)) = self.std_in_full(callee) {
-                    self.locals
-                        .names
-                        .push((name.span, Named::Type(full.clone())));
-                    if !self.opened_std.contains(&ns.file) {
-                        self.needs_using(ns, &full, callee.span);
-                        self.args_unknown(args);
-                        return Ty::Unknown;
-                    }
-                    return self.construct(&full, None, args, expected, span, name.span);
+                if let Some(t) = self.call_in_full(callee, name, None, args, expected, span) {
+                    return t;
                 }
                 if self.is_std(base, "Console") {
                     return self.console_call(name, args, span);

@@ -607,7 +607,13 @@ pub const EXPORTS: &str = "cairn.exports";
 
 /// Whether a value of `t` crosses as itself, a number, a `bool` or a string, or in the
 /// plain form of `externs.rs`, as an `externref`.
-/// The language's `Patch<T>`, parsed once from its source.
+/// The language's `JsError`, parsed once from its source.
+fn js_error_file() -> &'static crate::syntax::ast::File {
+    static FILE: std::sync::OnceLock<crate::syntax::ast::File> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| crate::syntax::parse_file(crate::check::symbols::JS_ERROR_SOURCE).0)
+}
+
+/// The language's `Patch<T>`, the same way.
 fn patch_file() -> &'static crate::syntax::ast::File {
     static FILE: std::sync::OnceLock<crate::syntax::ast::File> = std::sync::OnceLock::new();
     FILE.get_or_init(|| crate::syntax::parse_file(crate::check::symbols::PATCH_SOURCE).0)
@@ -1229,6 +1235,7 @@ impl<'a> Gen<'a> {
                 self.builtin_patch = true;
             }
         }
+        self.declare_js_error();
         for d in &file.decls {
             if let TopDecl::Item(item) = d {
                 self.declare_extend(item);

@@ -1,0 +1,7 @@
+error[C0278]: a `JsValue` can't be given members
+  --> errors/C0278-extend-js-value.crn:3:8
+   |
+ 3 | extend JsValue {
+   |        ^^^^^^^ a `JsValue` is held, passed back and turned into a Cairn type, and that's all
+   = note: turn it into a type of your own with `value.As<T>()`, and give that one the member
+

@@ -410,6 +410,24 @@ impl<'a> Gen<'a> {
         self.type_asts.insert(name.clone(), ast);
     }
 
+    /// `JsError`, which the language declares unless the program has its own: read from its
+    /// source, and in no program that doesn't use it, so it isn't in `type_order`.
+    pub(super) fn declare_js_error(&mut self) {
+        if !self.is_js_error(crate::check::symbols::JS_ERROR) {
+            return;
+        }
+        if let Some(TopDecl::Item(item)) = super::js_error_file().decls.first() {
+            self.declare_type(item);
+            self.type_order.pop();
+        }
+    }
+
+    /// Whether `name` is the language's own `JsError`, and no type of the program's.
+    fn is_js_error(&self, name: &str) -> bool {
+        name == crate::check::symbols::JS_ERROR
+            && (self.syms.types.get(name)).is_some_and(|d| d.is_the_languages())
+    }
+
     pub(super) fn declare_extend(&mut self, item: &'a Item) {
         let ItemKind::Extend(x) = &item.kind else {
             return;
@@ -421,6 +439,10 @@ impl<'a> Gen<'a> {
             let target = crate::check::symbols::std_in_full(&target, known)
                 .filter(|short| known(short))
                 .unwrap_or(target);
+            // What a program gives `JsError` is compiled as its own types' members are.
+            if self.is_js_error(&target) && !self.type_order.contains(&target) {
+                self.type_order.push(target.clone());
+            }
             if let Some(ast) = self.type_asts.get_mut(&target) {
                 ast.members
                     .extend(&x.members, self.syms.types.get(&target).map(|d| &**d));
@@ -1559,8 +1581,7 @@ impl<'a> Gen<'a> {
         let def = self.def_of(t)?;
         // `JsError(name, message)`: a record the language declares, with no syntax of its
         // own to build from (decision 0069).
-        if matches!(t, Ty::Named(n, _) if n == crate::check::symbols::JS_ERROR && !self.type_asts.contains_key(n))
-        {
+        if matches!(t, Ty::Named(n, _) if self.is_js_error(n)) {
             let mut g = FnGen::new(self, Ty::Void, false);
             let vt = g.param_vt(t, def.span).ok()?;
             let s = g.m.struct_index(t);

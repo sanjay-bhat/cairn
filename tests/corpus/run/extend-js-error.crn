@@ -1,0 +1,27 @@
+// `JsError` is a record that the language makes itself, and an `extend` block may be for it
+// like any other. No release before `0.2` could build one.
+interface ISaid { string Said(); }
+
+extend JsError : ISaid {
+    public string Said() => $"{Name}: {Message}";
+    public static JsError Of(string message) => JsError("Error", message);
+}
+extend JsError {
+    public bool IsEmpty => Message == "";
+    public string Shout() => Said().ToUpper();
+}
+
+string Twice<T>(T x) where T : ISaid => $"{x.Said()} {x.Said()}";
+
+let e = JsError("TypeError", "not a number");
+Console.Print($"{e.Said()} | {e.Shout()} | {e.IsEmpty}");
+Console.Print(Twice(e));
+let said: ISaid = JsError.Of("");
+Console.Print(said.Said());
+Console.Print([e, JsError.Of("late")].Select(x => x.Said()));
+Console.Print($"{e} {e == JsError("TypeError", "not a number")} {e with { Name = "Error" }}");
+let failed: Result<int, JsError> = Err(e);
+Console.Print(match failed { Ok(n) => $"{n}", Err(it) => it.Said() });
+
+// By its fields' names, in either order.
+Console.Print(JsError(Message: "y", Name: "x"));

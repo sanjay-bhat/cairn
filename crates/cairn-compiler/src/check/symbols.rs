@@ -248,6 +248,10 @@ fn constant_type(e: &ast::Expr, symbols: &Symbols) -> Option<Ty> {
     }
 }
 
+/// What `JsError` would be as a program's own, for what the code generator reads of a
+/// declaration.
+pub const JS_ERROR_SOURCE: &str = "record JsError(string Name, string Message) { }";
+
 /// The definition of `JsError`, which the language declares.
 pub fn js_error_def() -> TypeDef {
     let field = |name: &str| FieldSig {
@@ -290,6 +294,16 @@ impl TypeDef {
             self.name.clone(),
             self.generics.iter().map(|g| Ty::Param(g.clone())).collect(),
         )
+    }
+
+    /// Whether the library declares it, or the language itself (`JsError`, `Patch`).
+    pub fn is_the_librarys(&self) -> bool {
+        super::std_ns::is_std(self.span) || self.is_the_languages()
+    }
+
+    /// Whether the language makes it, with no declaration anywhere to point at.
+    pub fn is_the_languages(&self) -> bool {
+        self.span.start == self.span.end
     }
 
     pub fn field(&self, name: &str) -> Option<&FieldSig> {
@@ -1670,6 +1684,13 @@ fn collect_all(
         }
     }
 
+    // `JsError`, unless the program declares a type of that name itself:
+    // before the `extend` blocks, which may be of it.
+    if !symbols.types.contains_key(JS_ERROR) && !type_names.contains_key(JS_ERROR) {
+        symbols
+            .types
+            .insert(JS_ERROR.to_string(), js_error_def().into());
+    }
     // Pass 3: `extend` blocks add methods and interfaces to existing types.
     // The names each type extended has taken so far, by the type's own.
     let mut taken_by: HashMap<String, HashSet<String>> = HashMap::new();
@@ -1704,6 +1725,14 @@ fn collect_all(
             // reports).
             let target = resolver.resolve(&x.target, &[], diags);
             if target.has_unknown() {
+                continue;
+            }
+            if matches!(&target, Ty::Named(n, _) if n == JS_VALUE) && !x.members.is_empty() {
+                diags.push(
+                    Diagnostic::error("C0278", "a `JsValue` can't be given members", x.target.span)
+                        .with_label("a `JsValue` is held, passed back and turned into a Cairn type, and that's all")
+                        .with_note("turn it into a type of your own with `value.As<T>()`, and give that one the member"),
+                );
                 continue;
             }
             let at = match symbols.std_ext_of.get(&target) {
@@ -1766,7 +1795,7 @@ fn collect_all(
         let taken = taken_by
             .entry(name.clone())
             .or_insert_with(|| names_of(def));
-        if super::std_ns::is_std(def.span) && !super::std_ns::is_std(x.target.span) {
+        if def.is_the_librarys() && !super::std_ns::is_std(x.target.span) {
             let had = had.entry(name).or_insert_with(|| {
                 let cases = def.cases.iter().map(|c| c.name.clone());
                 names_of(def).into_iter().chain(cases).collect()
@@ -1865,12 +1894,6 @@ fn collect_all(
                 },
             );
         }
-    }
-    // `JsError`, unless the program declares a type of that name itself.
-    if !symbols.types.contains_key(JS_ERROR) && !type_names.contains_key(JS_ERROR) {
-        symbols
-            .types
-            .insert(JS_ERROR.to_string(), js_error_def().into());
     }
     if !symbols.types.contains_key(PATCH) && !type_names.contains_key(PATCH) {
         symbols.types.insert(PATCH.to_string(), patch_def().into());

@@ -1,0 +1,12 @@
+// A generic function and a generic type by their full names, with their types written. It was
+// an unknown name `Acme`, where the same call without them worked.
+Console.Print(Acme.Orders.Same<int>(3));
+Console.Print(Acme.Orders.Same("a"));
+Console.Print(Acme.Orders.Pair<double>(1, 2.5));
+let box: Acme.Orders.Box<long> = Acme.Orders.Box<long>(4);
+Console.Print($"{box} {Acme.Orders.Box("b")}");
+Console.Print(Acme.Orders.Plain(5));
+
+// And a pattern by a full name in a `foreach`, which was taken for a type before a name.
+foreach (Acme.Orders.Point(x, y) in [Acme.Orders.Point(1, 2)]) { Console.Print($"{x} {y}"); }
+foreach (Acme.Orders.Kind.One(n) in [Acme.Orders.Kind.One(6)]) { Console.Print(n); }

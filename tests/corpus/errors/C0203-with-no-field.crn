@@ -1,0 +1,21 @@
+// `with` changes what a record holds. What is worked out from it isn't there to be changed: a
+// property passed the check once, and stopped the build as a bug in the compiler.
+using Std.Http;
+
+record Order(int Id, int Pence) {
+    public int Pounds => Pence / 100;
+    public string Shown() => $"{Id}";
+}
+extend Order { public bool Free => Pence == 0; }
+
+let order = Order(1, 250);
+let cheaper = order with { Pounds = 1 };
+let shown = order with { Shown = "2" };
+let free = order with { Free = true };
+let typo = order with { Pense = 3 };
+
+// A field of the library's is still one where the program took its name for something else.
+extend ServerEvent { public int Data => 4; }
+let event = ServerEvent("x") with { Data = "y", Id = "7" };
+Console.Print($"{event} {event.Data} {order with { Pence = 0 }}");
+let wrong = ServerEvent("x") with { Data = 5 };

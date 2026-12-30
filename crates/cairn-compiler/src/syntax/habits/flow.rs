@@ -524,8 +524,14 @@ impl Parser<'_> {
         if word {
             self.bump();
         }
+        // `Shape.Line(n) in shapes` is a pattern, by a longer name than most.
+        let mut end = 1;
+        while self.punct(end, P::Dot) && self.is_name(end + 1) {
+            end += 2;
+        }
         // `int x in xs`: the type is the list's.
         let typed = self.is_name(0)
+            && !self.punct(end, P::LParen)
             && matches!(
                 self.peek_n(1),
                 TokenKind::Ident(_) | TokenKind::Punct(P::Lt | P::LBracket | P::Question | P::Dot)

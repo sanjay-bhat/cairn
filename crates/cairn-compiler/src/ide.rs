@@ -931,16 +931,22 @@ impl<'a> Ide<'a> {
 
     /// What `t` is, whatever it goes by here, and whether its type is this file's own. A type
     /// of the library's that gave way to the file's own of that name (`std_ns::ADDED`) has its
-    /// name back once the file's is called something else, and is the same type.
+    /// name back once the file's is called something else, and is the same type. So has a
+    /// member of the library's that gave way to the file's (`TypeDef::own`), and the file's own
+    /// by that name is another one.
     fn whose(&self, t: Target) -> (Target, bool) {
         let own = |n: &String| self.decl(&Target::Type(n.clone())).is_some();
+        let said_here = |t: &Target| self.decl(t).is_some();
         let plain = |n: String| match n.strip_prefix(crate::check::std_ns::UNSAID) {
             Some(name) => name.to_string(),
             None => n,
         };
         match t {
             Target::Type(n) => (Target::Type(plain(n.clone())), own(&n)),
-            Target::Member(o, n) => (Target::Member(plain(o.clone()), n), own(&o)),
+            Target::Member(o, n) => {
+                let here = own(&o) || said_here(&Target::Member(o.clone(), n.clone()));
+                (Target::Member(plain(o), plain(n)), here)
+            }
             Target::Case(o, n) => (Target::Case(plain(o.clone()), n), own(&o)),
             other => (other, false),
         }
@@ -1689,11 +1695,20 @@ impl Found<'_> {
                     Ty::Named(owner, _) => Some(owner),
                     _ => None,
                 };
+                // Where the program took the name of a field of the library's for a member of its
+                // own, this is still the library's (`whose`).
+                let taken = |o: &String, name: &Ident| {
+                    (self.analysis.syms.types.get(o)).is_some_and(|d| d.own.contains(&name.name))
+                };
                 for (name, _) in fields {
                     self.naming(name);
                     if let Some(owner) = &owner {
+                        let field = match taken(owner, name) {
+                            true => crate::check::std_ns::unsaid(&name.name),
+                            false => name.name.clone(),
+                        };
                         self.uses
-                            .push((name.span, Target::Member(owner.clone(), name.name.clone())));
+                            .push((name.span, Target::Member(owner.clone(), field)));
                     }
                 }
             }

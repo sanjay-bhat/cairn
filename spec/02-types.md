@@ -35,7 +35,8 @@ A value's type has to be fully known where the value is made. `[]` and `None` ta
 
 - **Records** are immutable, compare by value, and can be copied with `with`. Use them for data, including everything a model returns.
 - **Classes** have mutable fields and compare by identity. Use them for things with changing state: caches, connections, game objects. A constructor sets every field that has no initialiser before it uses the object (decision 0017).
-- **Enums** are closed sets of cases, each optionally carrying data. `match` over an enum must handle every case. The standard library's errors, the enums whose names end in `Error`, may gain a case in any `0.1.x`, so a `match` on one needs an arm for what it doesn't name (`_`, or `Err(e)`), even after naming every case there is today ([decision 0110](../docs/decisions/0110-the-librarys-errors-may-grow.md)).
+- **Enums** are closed sets of cases, each optionally carrying data. `match` over an enum must handle every case. **An enum of the standard library's may gain a case** in any version, so a `match` on one needs an arm for what it doesn't name (`_`, or `Err(e)`), even after naming every case there is today ([decision 0110](../docs/decisions/0110-the-librarys-errors-may-grow.md)). `Option`, `Result` and `Patch` are the language's own, and never will.
+- **A record of the library's may gain a field**, always the last and optional, so what makes one still does, and JSON written before still reads. Its fields are read by name: a pattern that takes one apart by place, `Err(JsonError(path, wanted, found))`, would no longer fit, and is refused (C0327, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). `Err(e)` and `e.Path` do. A program's own records are taken apart as ever.
 
 All three can implement interfaces and have methods. None can inherit from another.
 

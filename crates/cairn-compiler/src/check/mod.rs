@@ -825,7 +825,7 @@ const SMALL_TYPE_PARTS: usize = 32;
 const MAX_FILE_TYPE_PARTS: usize = 1_000_000;
 
 /// Why naming every case of a library's error isn't enough (decision 0110).
-const MAY_GROW: &str = "every case it has today is handled, but a later 0.1.x may give this type another: say what happens then";
+const MAY_GROW: &str = "every case it has today is handled, but a later version may give this type another: say what happens then";
 
 /// How many missing cases a `match` error lists before saying "and more".
 const MISSING_LIMIT: usize = 12;
@@ -13371,7 +13371,9 @@ impl Checker<'_> {
             _ => return self.pattern_mismatch(p, ty, args),
         };
         let args = args.unwrap_or_default();
-        if args.len() != field_tys.len() && !(args.is_empty() && field_tys.is_empty()) {
+        if self.apart_by_place(p, path, args, ty) {
+            // Said already, and how many it has now is no help.
+        } else if args.len() != field_tys.len() && !(args.is_empty() && field_tys.is_empty()) {
             let name = path.to_string();
             self.err(Diagnostic::error(
                 "C0205",
@@ -13399,6 +13401,63 @@ impl Checker<'_> {
     }
 
     /// Whether `segs`, as a pattern writes them, are the name of the record `n`.
+    /// Refuses a pattern that takes one of the library's records apart by the place of its
+    /// fields (C0327, decision 0141): a field more would break it.
+    fn apart_by_place(&mut self, p: &Pattern, path: &Path, args: &[Pattern], ty: &Ty) -> bool {
+        let Ty::Named(n, _) = ty else { return false };
+        let Some(def) = self.def(n).cloned() else {
+            return false;
+        };
+        if def.kind != DefKind::Record
+            || !def.is_the_librarys()
+            || std_ns::is_std(Span::at(self.base))
+        {
+            return false;
+        }
+        let written = path.to_string();
+        let mut d = Diagnostic::error(
+            "C0327",
+            format!("`{written}` is the library's, and its fields are read by name"),
+            p.span,
+        )
+        .with_label("takes it apart by place");
+        // A field that is only passed over asks nothing of the value.
+        if args.iter().all(|a| matches!(a.kind, PatternKind::Wild)) {
+            d = d
+                .with_note(
+                    "a later version may give it another field, and this would no longer fit",
+                )
+                .with_certain_fix(
+                    "take it whole",
+                    vec![Edit {
+                        span: p.span,
+                        replacement: "_".into(),
+                    }],
+                );
+        } else {
+            let fields = def.ctor.clone().unwrap_or_default();
+            let read: Vec<String> = args
+                .iter()
+                .zip(&fields)
+                .filter(|(a, _)| !matches!(a.kind, PatternKind::Wild))
+                .map(|(a, f)| match &a.kind {
+                    PatternKind::Name(id) if id.name == f.name => format!("`it.{}`", f.name),
+                    PatternKind::Name(id) => format!("`it.{}` for `{}`", f.name, id.name),
+                    _ => format!("`it.{}` where you wrote `{}`", f.name, self.text_of(a.span)),
+                })
+                .collect();
+            d = d.with_note(format!(
+                "a later version may give it another field, and this would no longer fit: write a name here, `it` say, and read {}",
+                match read.split_last() {
+                    Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+                    _ => read.join(""),
+                }
+            ));
+        }
+        self.err(d);
+        true
+    }
+
     fn is_record(&self, segs: &[&str], n: &str) -> bool {
         let written = segs.join(".");
         self.def(n).is_some_and(|d| d.kind == DefKind::Record)
@@ -13531,12 +13590,11 @@ impl Ctors for Checker<'_> {
         }
     }
 
-    /// The standard library's errors, seen from outside it (decision 0110), and the parts of a
-    /// streamed answer (decision 0135).
+    /// An enum of the standard library's, seen from outside it: it may gain a case (decisions
+    /// 0110 and 0141). `Option`, `Result` and `Patch` are the language's, and never do.
     fn grows(&self, ty: &Ty) -> bool {
         matches!(ty, Ty::Named(n, _) if self.def(n).is_some_and(|d| {
             d.kind == DefKind::Enum
-                && (d.name.ends_with("Error") || d.name.ends_with("ChatPart"))
                 && std_ns::is_std(d.span)
                 && !std_ns::is_std(Span::at(self.base))
         }))

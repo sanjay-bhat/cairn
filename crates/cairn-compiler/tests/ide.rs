@@ -729,6 +729,24 @@ fn a_types_name_is_not_every_place_the_word_is_written() {
     );
 }
 
+/// A program's own member by the name of a field of the library's: `with` still means the
+/// field, and nothing may be given a field's name while something reads the field.
+#[test]
+fn a_member_that_hides_the_librarys_is_renamed_without_it() {
+    let hides = "using Std.Http;\nextend ServerEvent { public int Data => 4; }\nlet e = ServerEvent(\"x\") with { Data = \"y\" };\nConsole.Print(e.Data);\n";
+    let done = renamed(hides, "Data", 0, "Size").unwrap();
+    assert!(done.contains("public int Size => 4;"), "{done}");
+    assert!(done.contains("with { Data = \"y\" }"), "{done}");
+    assert!(done.contains("e.Size"), "{done}");
+    let reads = "using Std.Http;\nextend ServerEvent { public string Mine => \"4\"; }\nlet e = ServerEvent(\"x\");\nConsole.Print(e.Data);\nConsole.Print(e.Mine);\n";
+    let refused = renamed(reads, "Mine", 0, "Data").unwrap_err();
+    assert!(
+        refused.contains("would change what another name means"),
+        "{refused}"
+    );
+    assert!(renamed(reads, "Mine", 0, "Yours").is_ok());
+}
+
 #[test]
 fn examples_in_doc_comments_are_renamed_with_the_code() {
     let src = "/// Twice the number.\n///\n/// ```\n/// Assert.Equal(Double(2), 4);\n/// ```\n/// `Double` is prose here, not code.\nint Double(int n) => n * 2;\nConsole.Print(Double(1));\n";

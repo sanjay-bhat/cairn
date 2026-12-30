@@ -85,7 +85,6 @@ extend HttpError {
 }
 let sent = ServerEvent("abc");
 Console.Print($"{sent.Data} {sent} {sent with { Data = "new" }}");
-Console.Print(if (sent is ServerEvent(data, _, _)) data else "none");
 Console.Print(Json.Write(sent));
 Console.Print($"{HttpError.Unreachable("x")} {HttpError.Unreachable("x").Kind}");
 

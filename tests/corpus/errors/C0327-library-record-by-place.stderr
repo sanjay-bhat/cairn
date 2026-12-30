@@ -1,0 +1,60 @@
+error[C0327]: `JsonError` is the library's, and its fields are read by name
+  --> errors/C0327-library-record-by-place.crn:9:9
+   |
+ 9 |     Err(JsonError(path, wanted, _)) => path.Length + wanted.Length,
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^ takes it apart by place
+   = note: a later version may give it another field, and this would no longer fit: write a name here, `it` say, and read `it.Path` for `path` and `it.Wanted` for `wanted`
+
+error[C0327]: `JsError` is the library's, and its fields are read by name
+  --> errors/C0327-library-record-by-place.crn:13:9
+   |
+13 |     Err(JsError("TypeError", Message)) => Message,
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ takes it apart by place
+   = note: a later version may give it another field, and this would no longer fit: write a name here, `it` say, and read `it.Name` where you wrote `"TypeError"` and `it.Message`
+
+error[C0327]: `FileInfo` is the library's, and its fields are read by name
+  --> errors/C0327-library-record-by-place.crn:17:9
+   |
+17 |     let FileInfo(size, changed, folder) = info;
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ takes it apart by place
+   = note: a later version may give it another field, and this would no longer fit: write a name here, `it` say, and read `it.Size` for `size`, `it.Changed` for `changed` and `it.IsFolder` for `folder`
+
+error[C0327]: `JsError` is the library's, and its fields are read by name
+  --> errors/C0327-library-record-by-place.crn:23:6
+   |
+23 | let (JsError(name, _), n) = pair;
+   |      ^^^^^^^^^^^^^^^^ takes it apart by place
+   = note: a later version may give it another field, and this would no longer fit: write a name here, `it` say, and read `it.Name` for `name`
+
+error[C0327]: `Std.Json.JsonError` is the library's, and its fields are read by name
+  --> errors/C0327-library-record-by-place.crn:24:10
+   |
+24 | foreach (Std.Json.JsonError(at, _, _) in [JsonError("$", "a string", "3")]) { Console.Print(at); }
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ takes it apart by place
+   = note: a later version may give it another field, and this would no longer fit: write a name here, `it` say, and read `it.Path` for `at`
+
+error[C0327]: `JsError` is the library's, and its fields are read by name
+  --> errors/C0327-library-record-by-place.crn:25:29
+   |
+25 | if ([JsError("a", "b")] is [JsError(first)]) { Console.Print(first); }
+   |                             ^^^^^^^^^^^^^^ takes it apart by place
+   = note: a later version may give it another field, and this would no longer fit: write a name here, `it` say, and read `it.Name` for `first`
+
+error[C0327]: `TimedOut` is the library's, and its fields are read by name
+  --> errors/C0327-library-record-by-place.crn:28:48
+   |
+28 | bool Late(Result<int, TimedOut> r) => r is Err(TimedOut(_));
+   |                                                ^^^^^^^^^^^ takes it apart by place
+   = note: a later version may give it another field, and this would no longer fit
+help: take it whole
+28 | bool Late(Result<int, TimedOut> r) => r is Err(_);
+
+error[C0327]: `ToolCall` is the library's, and its fields are read by name
+  --> errors/C0327-library-record-by-place.crn:29:45
+   |
+29 | string Which(ToolCall call) => match call { ToolCall(_, _) => "one" };
+   |                                             ^^^^^^^^^^^^^^ takes it apart by place
+   = note: a later version may give it another field, and this would no longer fit
+help: take it whole
+29 | string Which(ToolCall call) => match call { _ => "one" };
+

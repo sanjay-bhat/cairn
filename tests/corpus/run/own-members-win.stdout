@@ -10,7 +10,6 @@ true false 3
 1970-01-01T00:01:00.000Z
 1s 60
 mine ServerEvent(Data: "abc", Event: "", Id: "") ServerEvent(Data: "new", Event: "", Id: "")
-abc
 {"data":"abc","event":"","id":""}
 TooManyRedirects(Limit: 7) other
 false true

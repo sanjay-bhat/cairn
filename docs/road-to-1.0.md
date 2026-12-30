@@ -17,7 +17,7 @@ Where Cairn is on the way to a version that doesn't break your programs. [Decisi
 
 | | Today |
 |---|---|
-| The library can grow without breaking a program that added a member of the same name | Yes, from `0.2`: the program's own member is the one its code means, with a warning (C0324), and the library's code keeps to its own |
+| The library can grow without breaking a program | Yes, from `0.2`. Of two members with one name, a program's code means its own, with a warning (C0324), and the library's code keeps to its own. A record of the library's may gain a field, and an enum a case |
 | Nothing is accepted and then ignored | No: see the list |
 | Packages have their rules, and can say that an enum may grow | No: Phase 8 |
 | A way to change the language later (an edition), or a decision that there is none | No |
@@ -42,7 +42,7 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | 10 | A top-level name is declared once, and read after its `let` | Yes |
 | 11 | A default is the one in the interface | Yes |
 | 12 | Type arguments, attributes and `where` clauses that do nothing are refused, and an interface named twice | Yes |
-| 13 | A library record is read by name, and an enum of the library's may gain a case, but for `Option` and `Result` | |
+| 13 | A library record is read by name, and an enum of the library's may gain a case, but for `Option` and `Result` | Yes. `Patch` is the language's too, and stays as it is |
 | 14 | An `Instant` keeps and prints every digit it has | Yes |
 | 15 | One thing has one name in the commands' JSON, and `--live` asks for what is missing, as `--record` does | |
 | 16 | A promise given to an `extern` without `async` is a failure, where it was `Ok` | |

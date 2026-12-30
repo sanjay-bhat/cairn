@@ -960,6 +960,65 @@ pub fn joined(file: &File, used: &[&Namespace]) -> File {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::syntax::ast::TypeKind;
+
+    /// The records a program can read the fields of, with the fields they had when `0.2` came
+    /// out. **Never change a line of it**: a field that is added goes last and is optional,
+    /// `int? Extra = None`, so that what makes one still builds and JSON written before still
+    /// reads (decision 0141). A new record gets a line of its own.
+    const RECORDS: &[(&str, &[&str])] = &[
+        ("Click", &["X", "Y", "Shift", "Ctrl", "Alt", "Meta"]),
+        ("FileInfo", &["Size", "Changed", "IsFolder"]),
+        ("FolderEntry", &["Name", "IsFolder"]),
+        ("JsonError", &["Path", "Wanted", "Found"]),
+        ("KeyPress", &["Key", "Shift", "Ctrl", "Alt", "Meta"]),
+        ("LlmUsed", &["Calls", "Tokens", "Dollars"]),
+        ("ServerEvent", &["Data", "Event", "Id"]),
+        ("Submit", &["Names", "Values"]),
+        ("TimedOut", &["After"]),
+        ("ToolCall", &["Tool", "Arguments"]),
+    ];
+
+    #[test]
+    fn a_record_of_the_librarys_grows_at_its_end() {
+        let mut found = Vec::new();
+        for ns in &NAMESPACES {
+            for decl in &parsed(ns).decls {
+                let TopDecl::Item(item) = decl else { continue };
+                let ItemKind::Record(r) = &item.kind else {
+                    continue;
+                };
+                if !item.public || item.opaque {
+                    continue;
+                }
+                let name = r.name.name.as_str();
+                found.push(name.to_string());
+                let Some((_, had)) = RECORDS.iter().find(|(n, _)| *n == name) else {
+                    panic!("`{name}` is new: give it a line in RECORDS, with its fields");
+                };
+                let now: Vec<&str> = r.params.iter().map(|p| p.name.name.as_str()).collect();
+                assert_eq!(&now[..had.len()], *had, "the fields `{name}` came with");
+                for added in &r.params[had.len()..] {
+                    let field = &added.name.name;
+                    let optional = (added.ty.as_ref())
+                        .is_some_and(|t| matches!(t.kind, TypeKind::Optional(_)));
+                    assert!(
+                        optional && added.default.is_some(),
+                        "`{name}.{field}` has to be optional, with `= None`"
+                    );
+                }
+            }
+        }
+        found.sort();
+        let listed: Vec<&str> = RECORDS.iter().map(|(n, _)| *n).collect();
+        assert_eq!(found, listed, "a record that went away");
+        // The language's own.
+        let error = super::super::symbols::js_error_def();
+        let ctor = error.ctor.unwrap();
+        assert_eq!(ctor[0].name, "Name");
+        assert_eq!(ctor[1].name, "Message");
+        assert!(ctor[2..].iter().all(|p| p.default.is_some()));
+    }
 
     /// A `using` under `Std` opens a namespace that is there, or says which kind of missing
     /// it is.

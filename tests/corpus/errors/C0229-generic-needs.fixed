@@ -1,0 +1,36 @@
+// Generic code says what it needs of `T` (decision 0141): `Equatable` to compare values of it,
+// `Hashable` to use one as a key. Each is told where it is written, and `cairn fix` writes it.
+record Pair<A, B>(A First, B Second);
+class Shelf<T> {
+    List<T> items = [];
+    public bool Has(T x) where T : Equatable => items.Contains(x);
+    public bool Holds(T x) => Has(x);
+    public int Kinds => items.Distinct().Count;
+}
+
+bool Same<T>(T a, T b) where T : Equatable => a == b;
+bool Other<T>(List<T> xs, T x) where T : Equatable => xs != [x];
+bool Twins<A>(Pair<A, int> p, Pair<A, int> q) where A : Equatable => p == q;
+int? Place<T>(List<T> xs, T x) where T : Equatable => xs.IndexOf(x);
+void Hold<T>(T got, T wanted) where T : Equatable => Assert.Equal(wanted, got);
+int Kinds<T>(List<T> xs) where T : Hashable => xs.Distinct().Count;
+int Count<T>(List<T> xs) where T : Hashable {
+    let seen = Set<(T, int)>();
+    foreach (x in xs) { seen.Add((x, 1)); }
+    return seen.Count;
+}
+
+// What it calls needs it, so it does too.
+T Larger<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a else b;
+T Largest<T>(T a, T b, T c) where T : Comparable<T> => Larger(Larger(a, b), c);
+bool Both<T>(List<T> xs, T a) => Same(xs, [a]);
+
+// Beside what is there already, and after what it uses.
+bool Between<T>(T a, T b) where T : Comparable<T>, Equatable => a == b || a.CompareTo(b) < 0;
+bool Said<T>(T a, T b) where T : Equatable => a == b;
+
+// A type that keeps a map of its own `K` needs that of whoever makes one, whatever its name there.
+class Index<K> { Map<K, int> at = [:]; public int Count => at.Count; }
+int Start<K>(List<K> xs) where K : Hashable => Index<K>().Count + xs.Count;
+int Begin<T>(List<T> xs) where T : Hashable => Index<T>().Count + xs.Count;
+int Going<K>(Index<K> index, List<K> xs) => index.Count + xs.Distinct().Count;

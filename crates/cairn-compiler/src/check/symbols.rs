@@ -424,6 +424,49 @@ pub struct Resolver<'a> {
 pub static NO_DECLARED: Declared = Declared(Vec::new());
 
 impl Resolver<'_> {
+    /// `Equatable` or `Hashable`, where that is what `t` names: what a type is by what it is
+    /// made of, so a `where` asks for it and nothing else can be said with it. With it comes the
+    /// place of any type arguments, which it doesn't take.
+    pub fn by_make(
+        &self,
+        t: &ast::Type,
+        generics: &[String],
+    ) -> Option<(&'static str, Option<Span>)> {
+        let ast::TypeKind::Named { path, args, .. } = &t.kind else {
+            return None;
+        };
+        let written = path.to_string();
+        let name = ["Equatable", "Hashable"]
+            .into_iter()
+            .find(|n| *n == written)?;
+        // A program's own of that name is its own.
+        let own = self
+            .names
+            .map_or(written.as_str(), |n| n.full(&written, path.span));
+        if self.type_names.contains_key(own) || generics.contains(&written) {
+            return None;
+        }
+        let args = (!args.is_empty()).then_some(Span {
+            start: path.span.end,
+            end: t.span.end,
+        });
+        Some((name, args))
+    }
+
+    /// The interfaces a type says it implements. One that no type can say is reported where the
+    /// type is checked (`Checker::claims`).
+    pub fn implements(
+        &self,
+        said: &[ast::Type],
+        generics: &[String],
+        diags: &mut Vec<Diagnostic>,
+    ) -> Vec<Ty> {
+        said.iter()
+            .filter(|t| self.by_make(t, generics).is_none())
+            .map(|t| self.resolve(t, generics, diags))
+            .collect()
+    }
+
     pub fn resolve(&self, t: &ast::Type, generics: &[String], diags: &mut Vec<Diagnostic>) -> Ty {
         self.resolve_in(t, generics, diags, false)
     }
@@ -634,6 +677,22 @@ impl Resolver<'_> {
                     _ if written == PATCH && args.len() == 1 => Ty::Named(PATCH.into(), args),
                     _ if written == JS_VALUE && args.is_empty() => {
                         Ty::Named(JS_VALUE.into(), Vec::new())
+                    }
+                    // What a type is by what it is made of, which only a bound can ask for
+                    // (decision 0141, choice 4).
+                    "Equatable" | "Hashable" => {
+                        diags.push(
+                            Diagnostic::error(
+                                "C0229",
+                                format!(
+                                    "`{name}` is asked for in a `where`, and is no type of its own"
+                                ),
+                                t.span,
+                            )
+                            .with_label("what every type is that can be, by what it is made of")
+                            .with_note(format!("as in `bool Same<T>(T a, T b) where T : {name}`")),
+                        );
+                        Ty::Unknown
                     }
                     _ if STD_TYPES.contains(&name.as_str()) => Ty::Opaque(name, args),
                     _ if self
@@ -1261,11 +1320,7 @@ fn collect_all(
                     methods: Vec::new(),
                     properties: Vec::new(),
                     ctor: Some(params),
-                    implements: r
-                        .implements
-                        .iter()
-                        .map(|t| resolver.resolve(t, &generics, diags))
-                        .collect(),
+                    implements: resolver.implements(&r.implements, &generics, diags),
                     span: r.name.span,
                     private_members: HashMap::new(),
                     opaque: item.opaque,
@@ -1293,11 +1348,7 @@ fn collect_all(
                     methods: Vec::new(),
                     properties: Vec::new(),
                     ctor: None,
-                    implements: c
-                        .implements
-                        .iter()
-                        .map(|t| resolver.resolve(t, &generics, diags))
-                        .collect(),
+                    implements: resolver.implements(&c.implements, &generics, diags),
                     span: c.name.span,
                     private_members: HashMap::new(),
                     opaque: item.opaque,
@@ -1374,11 +1425,7 @@ fn collect_all(
                     methods: Vec::new(),
                     properties: Vec::new(),
                     ctor: None,
-                    implements: e
-                        .implements
-                        .iter()
-                        .map(|t| resolver.resolve(t, &generics, diags))
-                        .collect(),
+                    implements: resolver.implements(&e.implements, &generics, diags),
                     span: e.name.span,
                     private_members: HashMap::new(),
                     opaque: item.opaque,
@@ -1522,9 +1569,8 @@ fn collect_all(
         let generics = def.generics.clone();
         let def = std::sync::Arc::make_mut(def);
         def.places = Places::default();
-        for t in &x.implements {
-            def.implements.push(resolver.resolve(t, &generics, diags));
-        }
+        def.implements
+            .extend(resolver.implements(&x.implements, &generics, diags));
         let taken = taken_by.entry(name).or_insert_with(|| names_of(def));
         members(&resolver, &x.members, &generics, def, taken, diags);
     }
@@ -1720,6 +1766,26 @@ pub fn fn_sig(
                     .bounds
                     .iter()
                     .map(|b| {
+                        if let Some((name, args)) = r.by_make(b, &generics) {
+                            if let Some(args) = args {
+                                diags.push(
+                                    Diagnostic::error(
+                                        "C0205",
+                                        format!("`{name}` takes no type arguments, found 1"),
+                                        b.span,
+                                    )
+                                    .with_label(format!("write `{name}`"))
+                                    .with_certain_fix(
+                                        "remove them",
+                                        vec![Edit {
+                                            span: args,
+                                            replacement: String::new(),
+                                        }],
+                                    ),
+                                );
+                            }
+                            return Ty::Opaque(name.into(), Vec::new());
+                        }
                         let t = r.resolve(b, &generics, diags);
                         // `where T : (A, B)`, `where T : int`, `where T : Point`: a
                         // bound is an interface, and nothing else has members to promise.

@@ -1,7 +1,7 @@
 Write a generic function that finds the item that appears most often in a list.
 
 ```cairn
-T? MostCommon<T>(List<T> items)
+T? MostCommon<T>(List<T> items) where T : Hashable
 ```
 
 If several items appear equally often, return the one whose first appearance comes

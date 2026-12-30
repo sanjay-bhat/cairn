@@ -502,6 +502,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             type_parts: 0,
             types_to_look_into: MAX_FILE_TYPE_PARTS,
             keys_checked: Default::default(),
+            open_keys_checked: Default::default(),
+            keyed_types: Default::default(),
             errors: 0,
             bind_mutable: false,
             types: Types::default(),
@@ -862,6 +864,11 @@ struct FnCtx {
     infer_returns: bool,
     /// The `where` bounds of the generic parameters in scope.
     bounds: Vec<(String, Vec<Ty>)>,
+    /// Those of them that are keys already: a type in the signature, or a field of the type
+    /// whose method this is, is a `Map<K, int>` or a `Set<K>`, which nothing else can be in.
+    keyed: Vec<String>,
+    /// Where a bound of each would be written, and what goes before it there.
+    wheres: Vec<(String, u32, String)>,
     /// How many loop bodies the code being checked is in, for `break` and `continue`.
     loops: usize,
     /// Checking a loop's condition, step, initialiser or range, where `break` and
@@ -969,6 +976,10 @@ struct Checker<'a> {
     /// The parts of types `check_keys` may still look at, and the types it found right.
     types_to_look_into: usize,
     keys_checked: std::collections::HashSet<Ty>,
+    /// The same of types with a generic parameter in them, which hold for one body only.
+    open_keys_checked: std::collections::HashSet<Ty>,
+    /// The generic parameters that each type's own fields use as keys, once it was asked.
+    keyed_types: HashMap<String, Vec<String>>,
     /// The errors found so far: past `MAX_ERRORS`, nothing more is looked into.
     errors: usize,
     /// Pattern bindings are mutable while checking a `var (a, b) = ...` pattern.
@@ -1431,6 +1442,12 @@ impl Checker<'_> {
             Ty::Named(n, _) if n == symbols::JS_VALUE && self.syms.hosts.contains_key(n) => {
                 Some("a `JsValue`")
             }
+            Ty::Deque(_) if !own_text => Some("a deque"),
+            Ty::Named(n, _)
+                if !own_text && self.def(n).is_some_and(|d| d.kind == DefKind::Interface) =>
+            {
+                Some("a value of an interface")
+            }
             // Printed, a secret is `Secret(***)`; compared, it has no `==`.
             p if !own_text && self.is_secret(p) => Some("a secret"),
             _ => None,
@@ -1481,8 +1498,23 @@ impl Checker<'_> {
     /// a stream, or something that holds one (a record compares its fields, a list its
     /// items). A class compares by which object it is, so what it holds doesn't matter.
     fn uncomparable(&self, t: &Ty) -> Option<String> {
-        if matches!(t, Ty::Void | Ty::Func(..) | Ty::Task(_) | Ty::Stream(_)) {
+        if matches!(
+            t,
+            Ty::Void | Ty::Func(..) | Ty::Task(_) | Ty::Stream(_) | Ty::Deque(_)
+        ) {
             return Some(no_equality(t).to_string());
+        }
+        if let Ty::Named(n, _) = t {
+            match self.def(n).map(|d| d.kind) {
+                Some(DefKind::Interface) => {
+                    return Some(format!(
+                        "two `{t}`s may be of different types, so they have no `==`: compare what they say"
+                    ));
+                }
+                // By which object it is, whatever it holds.
+                Some(DefKind::Class) if !self.is_js_value(t) => return None,
+                _ => {}
+            }
         }
         if self.is_js_value(t) {
             return Some(
@@ -1496,6 +1528,111 @@ impl Checker<'_> {
         }
         self.holds_unprintable(t, false, &mut Vec::new())
             .map(|inner| format!("it holds {inner}, which has no `==`"))
+    }
+
+    /// The generic parameter in `t` that keeps values of it from being compared: nothing says
+    /// that it is `Equatable` (decision 0141, choice 4).
+    fn unequated(&self, t: &Ty) -> Option<String> {
+        match t {
+            Ty::Param(p) => (!self.has_bound(p, "Equatable")).then(|| p.clone()),
+            // By which object it is, whatever it holds.
+            Ty::Named(n, _) if self.def(n).is_some_and(|d| d.kind == DefKind::Class) => None,
+            t => t.parts().into_iter().find_map(|p| self.unequated(p)),
+        }
+    }
+
+    /// Whether the code being checked may take `p` for `Equatable` or `Hashable`. A key can be
+    /// compared too. A parameter that isn't of this code is answered for where it is.
+    fn has_bound(&self, p: &str, iface: &str) -> bool {
+        !self.ctx.generics.iter().any(|g| g == p)
+            || self.ctx.keyed.iter().any(|k| k == p)
+            || self.ctx.bounds.iter().any(|(n, bs)| {
+                n == p
+                    && bs.iter().any(|b| match b {
+                        Ty::Opaque(i, _) => i == iface || i == "Hashable",
+                        _ => false,
+                    })
+            })
+    }
+
+    /// Reports that `what` needs the generic parameter `p` to be `bound`, which the code around
+    /// it doesn't say, and writes it.
+    fn ask_bound(&mut self, p: &str, bound: &str, what: &str, span: Span) {
+        let edit = self.ctx.wheres.iter().find(|(n, ..)| n == p);
+        let edit = edit.map(|(_, at, before)| Edit {
+            span: Span::at(*at),
+            replacement: format!("{before}{bound}"),
+        });
+        // Once for each function: the same words would be written twice.
+        let told = |d: &Diagnostic| {
+            d.code == "C0229"
+                && (d.fixes.iter()).any(|f| edit.is_some() && f.edits.first() == edit.as_ref())
+        };
+        if self.diags.iter().any(told) {
+            return;
+        }
+        let mut d = Diagnostic::error("C0229", format!("{what} needs `{p}` to be `{bound}`"), span)
+            .with_label(format!("`{p}` could be any type"));
+        d = match edit {
+            Some(edit) => d.with_certain_fix("say so, and its callers are held to it", vec![edit]),
+            None => d.with_note(format!(
+                "a method can say so, with `where {p} : {bound}` after its parameters: a property and a constructor can't"
+            )),
+        };
+        self.err(d);
+    }
+
+    /// Reports a comparison by `==` of values of `t` that nothing says can be compared.
+    /// `what` is what compares them.
+    fn ask_equal(&mut self, t: &Ty, what: &str, span: Span) {
+        if let Some(p) = self.unequated(t) {
+            self.ask_bound(&p, "Equatable", what, span);
+        }
+    }
+
+    /// The generic parameters of `scope` that `types` use as keys: nothing that can't be one
+    /// could be in a value of such a type.
+    fn keyed_by(&mut self, scope: &[String], types: &[Ty]) -> Vec<String> {
+        let open: Vec<&Ty> = types.iter().filter(|t| t.has_param()).collect();
+        if open.is_empty() {
+            return Vec::new();
+        }
+        let mut seen = Looked::within(self.types_to_look_into);
+        let mut out = Vec::new();
+        for p in scope {
+            // `p` as something that is never a key, and all others as something that is.
+            let given: Vec<(String, Ty)> = scope
+                .iter()
+                .map(|q| {
+                    let never = Ty::Func(Vec::new(), Box::new(Ty::Void), Caps::default());
+                    (q.clone(), if q == p { never } else { Ty::Int })
+                })
+                .collect();
+            if open
+                .iter()
+                .any(|t| self.impossible(&t.subst(&given), &mut seen).is_some())
+            {
+                out.push(p.clone());
+            }
+        }
+        self.types_to_look_into = seen.left;
+        out
+    }
+
+    /// The generic parameters of the type `owner` that its fields use as keys.
+    fn keyed_type(&mut self, owner: &str) -> Vec<String> {
+        let Some(def) = self.def(owner).cloned() else {
+            return Vec::new();
+        };
+        if def.generics.is_empty() {
+            return Vec::new();
+        }
+        if let Some(known) = self.keyed_types.get(&def.name) {
+            return known.clone();
+        }
+        let found = self.keyed_by(&def.generics, &[def.self_ty()]);
+        self.keyed_types.insert(def.name.clone(), found.clone());
+        found
     }
 
     /// Whether `t` is the language's `Secret<T>` (decision 0100), and not a type of the
@@ -1994,6 +2131,8 @@ impl Checker<'_> {
                         Diagnostic::error("C0204", format!("`{l}` values can't be compared"), both)
                             .with_label(why),
                     );
+                } else if self.unequated(&l).is_some() {
+                    self.ask_equal(&l, &format!("`Assert.{}`", name.name), both);
                 } else if l.has_unknown() && r.has_unknown() && !l.is_vague() && !r.is_vague() {
                     // `Assert.Equal(None, None)`, `Assert.Equal([], [])`.
                     self.err(
@@ -2375,6 +2514,7 @@ impl Checker<'_> {
             | Ty::Func(..)
             | Ty::Task(_)
             | Ty::Stream(_) => false,
+            Ty::Param(p) => self.has_bound(p, "Hashable"),
             // An interface by itself says nothing of how its values compare.
             Ty::Opaque(n, _)
                 if ["Comparable", "Equatable", "Display", "Iterable"].contains(&n.as_str()) =>
@@ -2405,7 +2545,8 @@ impl Checker<'_> {
         // The same type is asked about wherever it is written, and four records of 313 bytes,
         // each with fields of itself of more, took 23 seconds (the review of the fixes to
         // Phase 5's security audit).
-        if self.keys_checked.contains(t) {
+        let open = t.has_param();
+        if self.keys_checked.contains(t) || self.open_keys_checked.contains(t) {
             return;
         }
         let mut seen = Looked::within(self.types_to_look_into);
@@ -2428,9 +2569,27 @@ impl Checker<'_> {
             return;
         }
         if found.is_none() {
-            self.keys_checked.insert(t.clone());
+            if open {
+                self.open_keys_checked.insert(t.clone());
+            } else {
+                self.keys_checked.insert(t.clone());
+            }
         }
-        if let Some((what, label, note)) = found {
+        if let Some((key, what, label, note)) = found {
+            // `Set<K>` in generic code: what is wrong is only that nothing says what `K` is.
+            if let Some((key, place)) = key {
+                let scope = self.ctx.generics.clone();
+                let missing = scope
+                    .iter()
+                    .find(|p| key.names_param(p) && !self.has_bound(p, "Hashable"));
+                let given: Vec<(String, Ty)> = scope.iter().map(|p| (p.clone(), Ty::Int)).collect();
+                if let Some(p) = missing {
+                    if self.keyed(&key.subst(&given), &mut Looked::default()) {
+                        self.ask_bound(p, "Hashable", place, span);
+                        return;
+                    }
+                }
+            }
             self.err(
                 Diagnostic::error("C0229", what, span)
                     .with_label(label)
@@ -2439,18 +2598,16 @@ impl Checker<'_> {
         }
     }
 
-    /// What is wrong with `t`, its label and its note. `seen` stops at a type that contains
-    /// itself. In generic code `T` is checked where the type is given one.
-    fn impossible(
-        &self,
-        t: &Ty,
-        seen: &mut Looked,
-    ) -> Option<(String, &'static str, &'static str)> {
+    /// What is wrong with `t`: the key that can't be one and where, the words, their label and
+    /// their note. `seen` stops at a type that contains itself. A field's `T` is checked where
+    /// the type is given one.
+    fn impossible(&self, t: &Ty, seen: &mut Looked) -> Option<Impossible> {
         match t {
             Ty::Buffer(e) => {
                 let later = e.has_unknown() || matches!(**e, Ty::Param(_));
                 return (!stdlib::buffer_element(e) && !later).then(|| {
                     (
+                        None,
                         format!("a `Buffer` holds numbers, not `{e}`"),
                         "needs `byte`, `int`, `long`, `float` or `double`",
                         "use a `List` for anything else, which starts empty and grows: `let names: List<string> = [];`",
@@ -2458,15 +2615,16 @@ impl Checker<'_> {
                 });
             }
             Ty::Map(k, _) | Ty::Set(k) if !self.keyed(k, seen) => {
-                let what = if matches!(t, Ty::Map(..)) {
-                    "a key of a `Map`"
+                let (what, place) = if matches!(t, Ty::Map(..)) {
+                    ("a key of a `Map`", "a key of a `Map`")
                 } else {
-                    "in a `Set`"
+                    ("in a `Set`", "a `Set`")
                 };
                 return Some((
+                    Some(((**k).clone(), place)),
                     format!("`{k}` can't be {what}"),
                     "needs a type compared by value",
-                    "numbers, strings, tuples, records and enums can; classes, lists and functions can't",
+                    KEYS,
                 ));
             }
             _ => {}
@@ -2492,8 +2650,10 @@ impl Checker<'_> {
             .map(|f| &f.ty)
             .chain(in_cases)
             .find_map(|ft| {
-                let given = ft.subst(&subst);
-                (given != *ft).then(|| self.impossible(&given, seen))?
+                // One with no `T` in it is checked where it is declared. Never by whether it
+                // changed: the code that names the type may call its own parameter `T` too.
+                let open = ft.has_param();
+                open.then(|| self.impossible(&ft.subst(&subst), seen))?
             })
     }
 
@@ -3054,9 +3214,11 @@ impl Checker<'_> {
     fn with_ctx<T>(&mut self, ctx: FnCtx, f: impl FnOnce(&mut Self) -> T) -> T {
         let saved_ctx = std::mem::replace(&mut self.ctx, ctx);
         let saved_scopes = std::mem::take(&mut self.scopes);
+        let saved_keys = std::mem::take(&mut self.open_keys_checked);
         let out = f(self);
         self.ctx = saved_ctx;
         self.scopes = saved_scopes;
+        self.open_keys_checked = saved_keys;
         out
     }
 
@@ -3571,6 +3733,7 @@ impl Checker<'_> {
                 }
             }
             ItemKind::Record(r) => {
+                self.claims(&r.implements);
                 self.missing_interface_methods(&r.name.name, r.name.span, None);
                 let sigs = self.def(&r.name.name).and_then(|d| d.ctor.clone());
                 self.field_defaults(&r.name.name, &r.params, &sigs.unwrap_or_default());
@@ -3580,6 +3743,7 @@ impl Checker<'_> {
                 fields::check_body_fields(&r.name.name, "a record", &r.members, &mut self.diags);
             }
             ItemKind::Class(c) => {
+                self.claims(&c.implements);
                 self.missing_interface_methods(&c.name.name, c.name.span, None);
                 self.host_class_shape(item, c);
                 self.ctx.in_host_class = c.is_extern;
@@ -3592,6 +3756,7 @@ impl Checker<'_> {
                 }
             }
             ItemKind::Enum(e) => {
+                self.claims(&e.implements);
                 self.missing_interface_methods(&e.name.name, e.name.span, None);
                 for case in &e.cases {
                     let sigs = self.def(&e.name.name).and_then(|d| {
@@ -3622,6 +3787,7 @@ impl Checker<'_> {
                     Some(short) if known(&short) => short,
                     _ => target,
                 };
+                self.claims(&x.implements);
                 if let Some(def) = self.def(&target).cloned() {
                     // One of the library's is declared where nobody checks what a program
                     // adds to it, so each block that says it implements something answers
@@ -3636,10 +3802,7 @@ impl Checker<'_> {
                                 names: self.names,
                                 declared: &self.syms.capabilities,
                             };
-                            x.implements
-                                .iter()
-                                .map(|t| r.resolve(t, &def.generics, &mut Vec::new()))
-                                .collect()
+                            r.implements(&x.implements, &def.generics, &mut Vec::new())
                         };
                         self.missing_interface_methods(&target, x.target.span, Some(&says));
                     }
@@ -3680,6 +3843,8 @@ impl Checker<'_> {
                             self_ty: (!m.is_static).then(|| self_ty.clone()),
                             generics: sig.generics.clone(),
                             bounds: sig.bounds.clone(),
+                            keyed: self.keyed_in(&sig.generics, &sig),
+                            wheres: wheres(f, &sig.generics),
                             in_static: m.is_static,
                             state_key: Some(key),
                             uses: self.under_method(f, &sig.uses, m.is_static),
@@ -3782,11 +3947,13 @@ impl Checker<'_> {
                     .def(owner)
                     .and_then(|d| d.ctor.clone())
                     .unwrap_or_default();
-                for (p, written) in params.iter().zip(&ctor.params) {
-                    let at = written.ty.as_ref().map_or(written.span, |t| t.span);
-                    self.check_keys(&p.ty, at);
-                }
                 self.with_ctx(ctx, |c| {
+                    // Here, where the type's own parameters are known: whoever makes one isn't
+                    // held to what these say.
+                    for (p, written) in params.iter().zip(&ctor.params) {
+                        let at = written.ty.as_ref().map_or(written.span, |t| t.span);
+                        c.check_keys(&p.ty, at);
+                    }
                     c.push();
                     for p in &params {
                         let local = c.declare(
@@ -3865,6 +4032,59 @@ impl Checker<'_> {
                 Some(_) => self.extern_misplaced(f),
                 None => self.extern_decl(item, f),
             },
+        }
+    }
+
+    /// `record Point(int X) : Equatable`: a type is that by what it is made of, and saying so
+    /// changes nothing (decision 0141, choice 4).
+    fn claims(&mut self, said: &[Type]) {
+        for (i, t) in said.iter().enumerate() {
+            let r = Resolver {
+                type_names: &self.type_names,
+                names: self.names,
+                declared: &self.syms.capabilities,
+            };
+            let Some((name, _)) = r.by_make(t, &[]) else {
+                continue;
+            };
+            let mut d = Diagnostic::error(
+                "C0229",
+                format!("a type doesn't say that it is `{name}`"),
+                t.span,
+            )
+            .with_label("it is, or it isn't, by what it is made of")
+            .with_note(match name {
+                "Hashable" => KEYS,
+                _ => "everything can be compared but functions, tasks, streams, deques, secrets, the values of an interface, and what holds one",
+            });
+            // With the comma beside it, or the colon where there is nothing else.
+            let gone = match (i.checked_sub(1).map(|j| &said[j]), said.get(i + 1)) {
+                (Some(before), _) => Some(Span {
+                    start: before.span.end,
+                    end: t.span.end,
+                }),
+                (None, Some(next)) => Some(Span {
+                    start: t.span.start,
+                    end: next.span.start,
+                }),
+                (None, None) => self.src[..(t.span.start - self.base) as usize]
+                    .trim_end()
+                    .strip_suffix(':')
+                    .map(|head| Span {
+                        start: self.base + head.trim_end().len() as u32,
+                        end: t.span.end,
+                    }),
+            };
+            if let Some(span) = gone {
+                d = d.with_certain_fix(
+                    format!("remove `{name}`"),
+                    vec![Edit {
+                        span,
+                        replacement: String::new(),
+                    }],
+                );
+            }
+            self.err(d);
         }
     }
 
@@ -4004,6 +4224,44 @@ impl Checker<'_> {
         }
     }
 
+    /// What the method `x` of `ty_name` asks of a generic parameter that the interface's `m`
+    /// doesn't say: whoever calls through the interface was asked only for that.
+    fn asks_more(
+        &mut self,
+        ty_name: &str,
+        x: &FnSig,
+        m: &FnSig,
+        subst: &[(String, Ty)],
+    ) -> Option<String> {
+        if x.bounds.is_empty() {
+            return None;
+        }
+        // The interface's own names for the method's parameters.
+        let mut said = subst.to_vec();
+        said.extend(
+            (m.generics.iter().cloned()).zip(x.generics.iter().map(|g| Ty::Param(g.clone()))),
+        );
+        let keyed = self.keyed_type(ty_name);
+        x.bounds.iter().find_map(|(p, bounds)| {
+            bounds.iter().find_map(|b| {
+                let is = |h: &Ty| {
+                    let h = h.subst(&said);
+                    h == *b
+                        || matches!((&h, b), (Ty::Opaque(h, _), Ty::Opaque(b, _)) if h == "Hashable" && b == "Equatable")
+                };
+                let given = m.bounds.iter().any(|(q, bs)| {
+                    let q = said.iter().find(|(n, _)| n == q).map(|(_, t)| t);
+                    q == Some(&Ty::Param(p.clone())) && bs.iter().any(is)
+                });
+                let known = keyed.contains(p)
+                    && matches!(b, Ty::Opaque(i, _) if i == "Equatable" || i == "Hashable");
+                (!given && !known).then(|| {
+                    format!("it needs `{p}` to be `{b}`, which the interface doesn't say")
+                })
+            })
+        })
+    }
+
     /// A method that implements an interface method must have the same shape.
     fn compare_to_interface(
         &mut self,
@@ -4058,7 +4316,7 @@ impl Checker<'_> {
                 x.ret
             ))
         } else {
-            None
+            self.asks_more(ty_name, x, m, subst)
         };
         let matches = problem.is_none();
         if let Some(why) = problem {
@@ -4135,9 +4393,11 @@ impl Checker<'_> {
         }
     }
 
-    fn member_ctx(&self, owner: &str, is_static: bool, ret: Option<Ty>) -> FnCtx {
+    fn member_ctx(&mut self, owner: &str, is_static: bool, ret: Option<Ty>) -> FnCtx {
+        let keyed = self.keyed_type(owner);
         let def = self.def(owner);
         FnCtx {
+            keyed,
             ret,
             self_def: if is_static {
                 None
@@ -4173,6 +4433,9 @@ impl Checker<'_> {
         ctx.generics.extend(sig.generics.iter().cloned());
         ctx.bounds.retain(|(n, _)| !sig.generics.contains(n));
         ctx.bounds.extend(sig.bounds.iter().cloned());
+        ctx.keyed.retain(|n| !sig.generics.contains(n));
+        ctx.keyed.extend(self.keyed_in(&ctx.generics, sig));
+        ctx.wheres = wheres(f, &ctx.generics);
         let uses = match owner {
             Some(_) => self.under_method(f, &sig.uses, is_static),
             None => self.under_function(f, &sig.uses),
@@ -4198,6 +4461,13 @@ impl Checker<'_> {
             c.note_signature(sig);
             c.fn_body(f, sig);
         });
+    }
+
+    /// The generic parameters in `scope` that the types of a signature use as keys.
+    fn keyed_in(&mut self, scope: &[String], sig: &FnSig) -> Vec<String> {
+        let mut types: Vec<Ty> = sig.params.iter().map(|p| p.ty.clone()).collect();
+        types.push(sig.ret.clone());
+        self.keyed_by(scope, &types)
     }
 
     /// The types in a function's signature: what it is given, or gives back, may be made
@@ -5528,13 +5798,26 @@ impl Checker<'_> {
                     let kind = LocalKind::Fn(self.local_fns.len() - 1);
                     let local = self.declare(&sig.name, sig.span, sig.func_ty(), kind, None);
                     self.bind(&sig.name, local);
+                    let scope: Vec<String> = (self.ctx.generics.iter())
+                        .chain(&sig.generics)
+                        .cloned()
+                        .collect();
                     let ctx = FnCtx {
                         ret: Some(sig.ret.clone()),
-                        generics: {
-                            let mut g = self.ctx.generics.clone();
-                            g.extend(sig.generics.iter().cloned());
-                            g
+                        keyed: {
+                            let mut k = self.ctx.keyed.clone();
+                            k.retain(|n| !sig.generics.contains(n));
+                            k.extend(self.keyed_in(&scope, &sig));
+                            k
                         },
+                        wheres: {
+                            // What it asks of an outer `T`, the outer function has to say.
+                            let mut w = self.ctx.wheres.clone();
+                            w.retain(|(n, ..)| !sig.generics.contains(n));
+                            w.extend(wheres(f, &sig.generics));
+                            w
+                        },
+                        generics: scope,
                         bounds: {
                             // A local function's own `T` hides an outer `T` and its bounds.
                             let mut b = self.ctx.bounds.clone();
@@ -7770,15 +8053,25 @@ impl Checker<'_> {
                     // value never arrived.)
                     self.open_type(lhs, &l);
                 }
-                if let (Some(why), true) = (self.uncomparable(&l), self.assignable(&r, &l)) {
-                    self.err(
-                        Diagnostic::error(
-                            "C0204",
-                            format!("`{l}` values can't be compared"),
-                            lhs.span.to(rhs.span),
-                        )
-                        .with_label(why),
-                    );
+                // `found == None` asks only whether there is one.
+                let absent = [(lhs, &r), (rhs, &l)]
+                    .iter()
+                    .any(|(e, other)| is_none(e) && matches!(other, Ty::Option(_)));
+                if let (false, true) = (absent || types, self.assignable(&r, &l)) {
+                    let both = lhs.span.to(rhs.span);
+                    if let Some(why) = self.uncomparable(&l) {
+                        self.err(
+                            Diagnostic::error(
+                                "C0204",
+                                format!("`{l}` values can't be compared"),
+                                both,
+                            )
+                            .with_label(why),
+                        );
+                    } else {
+                        let sign = if op == BinOp::Eq { "`==`" } else { "`!=`" };
+                        self.ask_equal(&l, sign, both);
+                    }
                 }
                 if !types && !self.assignable(&r, &l) && !self.assignable(&l, &r) {
                     let d = Diagnostic::error(
@@ -10220,7 +10513,7 @@ impl Checker<'_> {
                                     span,
                                     &def.generics,
                                 );
-                                Ty::Named(
+                                let made = Ty::Named(
                                     tn.clone(),
                                     def.generics
                                         .iter()
@@ -10232,7 +10525,9 @@ impl Checker<'_> {
                                                 .unwrap_or(Ty::Unknown)
                                         })
                                         .collect(),
-                                )
+                                );
+                                self.check_keys(&made, name.span);
+                                made
                             }
                             None => {
                                 let passed: Vec<Span> = args.iter().map(|a| a.value.span).collect();
@@ -10406,6 +10701,8 @@ impl Checker<'_> {
                             Diagnostic::error("C0204", format!("`{e}` values can't be compared, so a list of them can't be searched"), name.span)
                                 .with_label(why),
                         );
+                    } else {
+                        self.ask_equal(e, &format!("`{}`", name.name), name.span);
                     }
                 }
                 let method = stdlib::member(&bt, &name.name)
@@ -10539,7 +10836,12 @@ impl Checker<'_> {
                     self.check_keys(&made, name.span);
                     // `Distinct` keeps one of each, so its elements are compared by value.
                     if name.name == "Distinct" {
-                        self.check_keys(&Ty::Set(Box::new(e.clone())), name.span);
+                        match self.meets(&e, &Ty::Opaque("Hashable".into(), Vec::new())) {
+                            Err(Some((p, bound))) => {
+                                self.ask_bound(&p, &bound, "`Distinct`", name.span)
+                            }
+                            _ => self.check_keys(&Ty::Set(Box::new(e.clone())), name.span),
+                        }
                     }
                     return made;
                 }
@@ -10777,7 +11079,7 @@ impl Checker<'_> {
             }
         }
         self.never_inferred(&subst, &def.generics, tn, span);
-        Ty::Named(
+        let made = Ty::Named(
             tn.into(),
             def.generics
                 .iter()
@@ -10789,7 +11091,10 @@ impl Checker<'_> {
                         .unwrap_or(Ty::Unknown)
                 })
                 .collect(),
-        )
+        );
+        // `Index<Box>()`, where the type keeps a `Map<K, int>`: said here, not of its field.
+        self.check_keys(&made, name_span);
+        made
     }
 
     /// `Llm.Ask<Review>(text, model: "fast")` in a project: the model it names has to be one
@@ -10995,7 +11300,10 @@ impl Checker<'_> {
                 })
                 .collect();
             self.types.1.insert((span.start, span.end), args);
-            // `Tally<K>` returns a `Map<K, int>`: the `K` this call chose has to be a key.
+        }
+        if !subst.is_empty() {
+            // `Tally<K>` returns a `Map<K, int>`: the `K` this call chose has to be a key, and
+            // so has the `K` of the type whose method it is.
             for p in &sig.params {
                 self.check_keys(&p.ty.subst(&subst), span);
             }
@@ -11033,78 +11341,137 @@ impl Checker<'_> {
         );
     }
 
-    /// At a call, each generic argument must implement its parameter's `where` bounds.
-    /// Only user types are checked: what built-in types implement isn't recorded yet.
+    /// At a call, each generic argument must meet its parameter's `where` bounds. One that is a
+    /// parameter of the calling code has to be said to there, in turn.
     fn check_bounds(&mut self, sig: &FnSig, subst: &[(String, Ty)], label: &str, span: Span) {
         for (p, bounds) in &sig.bounds {
-            // The argument is the caller's own type parameter: it needs the bound too.
-            if let Some((_, Ty::Param(q))) = subst.iter().find(|(n, _)| n == p) {
-                let have: Vec<Ty> = self
-                    .ctx
-                    .bounds
-                    .iter()
-                    .filter(|(n, _)| n == q)
-                    .flat_map(|(_, b)| b.iter().cloned())
-                    .collect();
-                for b in bounds {
-                    let Ty::Named(iface, _) = b else { continue };
-                    let has = have.iter().any(|h| match h {
-                        Ty::Named(n, _) => n == iface || self.implements(n, iface),
-                        _ => true,
-                    });
-                    if !has {
-                        self.err(
-                            Diagnostic::error(
-                                "C0229",
-                                format!("`{label}` needs `{p}` to implement `{iface}`, but `{q}` may not"),
-                                span,
-                            )
-                            .with_label(format!("`{p}` is `{q}` here"))
-                            .with_note(format!("add `where {q} : {iface}` to the calling function")),
-                        );
-                    }
-                }
-                continue;
-            }
-            let Some((_, arg)) = subst.iter().find(|(n, _)| n == p) else {
-                continue;
+            let arg = match subst.iter().find(|(n, _)| n == p) {
+                Some((_, arg)) => arg.clone(),
+                // A method that calls another of its own type.
+                None if self.ctx.generics.contains(p) => Ty::Param(p.clone()),
+                None => continue,
             };
-            if arg.is_vague() || *arg == Ty::Never {
+            if arg.is_vague() || arg == Ty::Never {
                 continue;
             }
-            let arg = arg.clone();
             for b in bounds {
                 // `where S : Scorer<T>` with `T` worked out as `int` asks for a `Scorer<int>`.
                 let b = &b.subst(subst);
-                let ok = match (b, &arg) {
-                    // A program's own interface: only its own types can implement it.
-                    (Ty::Named(iface, want), Ty::Named(n, _)) => {
-                        n == iface || self.implements_as(&arg, iface, want)
+                if let Err(missing) = self.meets(&arg, b) {
+                    let what = format!("`{label}`");
+                    match missing {
+                        // What it is given may be: the code around the call has to say so.
+                        Some((q, bound)) => self.ask_bound(&q, &bound, &what, span),
+                        None => {
+                            let mut d = Diagnostic::error(
+                                "C0229",
+                                match b {
+                                    Ty::Opaque(i, _) if i != "Comparable" => {
+                                        format!("`{label}` needs `{p}` to be `{b}`, and `{arg}` isn't")
+                                    }
+                                    _ => format!(
+                                        "`{label}` needs `{p}` to implement `{b}`, but `{arg}` doesn't"
+                                    ),
+                                },
+                                span,
+                            )
+                            .with_label(format!("`{p}` is `{arg}` here"));
+                            match b {
+                                Ty::Opaque(i, _) if i == "Equatable" => {
+                                    if let Some(why) = self.uncomparable(&arg) {
+                                        d = d.with_note(why);
+                                    }
+                                }
+                                Ty::Opaque(i, _) if i == "Hashable" => d = d.with_note(KEYS),
+                                _ => {}
+                            }
+                            self.err(d);
+                        }
                     }
-                    (Ty::Named(..), _) => false,
-                    // The standard `Comparable`: numbers, strings, and types that say so.
-                    // A type that says it is `Comparable<X>` (to another type, too), or one with
-                    // an order of its own (decision 0050).
-                    (Ty::Opaque(i, _), Ty::Named(n, _)) if i == "Comparable" => {
-                        self.def(n).is_none() || self.implements(n, i) || self.can_order(&arg)
-                    }
-                    (Ty::Opaque(i, _), t) if i == "Comparable" => self.can_order(t),
-                    // Other standard interfaces have no signatures yet.
-                    _ => true,
-                };
-                if !ok {
-                    self.err(
-                        Diagnostic::error(
-                            "C0229",
-                            format!(
-                                "`{label}` needs `{p}` to implement `{b}`, but `{arg}` doesn't"
-                            ),
-                            span,
-                        )
-                        .with_label(format!("`{p}` is `{arg}` here")),
-                    );
                 }
             }
+        }
+    }
+
+    /// Whether `arg` is what the bound `b` asks for. `Err` holds the generic parameter of the
+    /// code being checked that nothing says enough of, with the bound to say, or `None` where
+    /// `arg` never is.
+    fn meets(&self, arg: &Ty, b: &Ty) -> Result<(), Option<(String, String)>> {
+        let or = |ok: bool| if ok { Ok(()) } else { Err(None) };
+        match (b, arg) {
+            (Ty::Opaque(i, _), _) if i == "Equatable" => {
+                if self.uncomparable(arg).is_some() {
+                    return Err(None);
+                }
+                match self.unequated(arg) {
+                    Some(p) => Err(Some((p, i.clone()))),
+                    None => Ok(()),
+                }
+            }
+            (Ty::Opaque(i, _), _) if i == "Hashable" => {
+                if *arg != Ty::Void && self.keyed(arg, &mut Looked::default()) {
+                    return Ok(());
+                }
+                let scope = &self.ctx.generics;
+                let given: Vec<(String, Ty)> = scope.iter().map(|p| (p.clone(), Ty::Int)).collect();
+                let missing = (scope.iter())
+                    .find(|p| arg.names_param(p) && !self.has_bound(p, "Hashable"))
+                    .filter(|_| self.keyed(&arg.subst(&given), &mut Looked::default()));
+                Err(missing.map(|p| (p.clone(), i.clone())))
+            }
+            // A parameter of the code being checked is only what that says of it. Plain
+            // `Comparable` compares with its own type, as `Comparable<T>` says.
+            (Ty::Opaque(i, want), Ty::Param(q)) if i == "Comparable" => {
+                let own = [arg.clone()];
+                let of = |a: &[Ty]| {
+                    if a.is_empty() {
+                        own.to_vec()
+                    } else {
+                        a.to_vec()
+                    }
+                };
+                let said = self.ctx.bounds.iter().any(|(n, bs)| {
+                    n == q
+                        && (bs.iter()).any(
+                            |h| matches!(h, Ty::Opaque(m, have) if m == i && of(have) == of(want)),
+                        )
+                });
+                if said {
+                    return Ok(());
+                }
+                Err(Some((
+                    q.clone(),
+                    Ty::Opaque(i.clone(), of(want)).to_string(),
+                )))
+            }
+            (Ty::Named(iface, want), Ty::Param(q)) => {
+                let said = self.ctx.bounds.iter().any(|(n, bs)| {
+                    n == q
+                        && bs.iter().any(|h| match h {
+                            Ty::Named(m, have) if m == iface => have == want,
+                            Ty::Named(..) => self.implements_as(h, iface, want),
+                            _ => false,
+                        })
+                });
+                if said {
+                    return Ok(());
+                }
+                Err(Some((q.clone(), b.to_string())))
+            }
+            // A program's own interface: only its own types can implement it.
+            (Ty::Named(iface, want), Ty::Named(n, _)) => {
+                or(n == iface || self.implements_as(arg, iface, want))
+            }
+            (Ty::Named(..), _) => Err(None),
+            // The standard `Comparable`: numbers, strings, and types that say so. A type that
+            // says it is `Comparable<X>` (to another type, too), or one with an order of its own
+            // (decision 0050).
+            (Ty::Opaque(i, _), Ty::Named(n, _)) if i == "Comparable" => {
+                or(self.def(n).is_none() || self.implements(n, i) || self.can_order(arg))
+            }
+            (Ty::Opaque(i, _), t) if i == "Comparable" => or(self.can_order(t)),
+            // Other standard interfaces have no signatures yet.
+            _ => Ok(()),
         }
     }
 
@@ -12601,6 +12968,44 @@ fn strip_comments(s: &str) -> String {
     out
 }
 
+/// What is wrong with a type no value can have (`Checker::impossible`).
+type Impossible = (
+    Option<(Ty, &'static str)>,
+    String,
+    &'static str,
+    &'static str,
+);
+
+/// What can be a key, and what can't.
+const KEYS: &str =
+    "numbers, strings, tuples, records and enums can; classes, lists and functions can't";
+
+/// Is this the word `None`?
+pub(crate) fn is_none(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Name(id) if id.name == "None")
+}
+
+/// Where `f` would say what it needs of each generic parameter in `scope`, its own or its
+/// type's, and what goes before that: at the end of the clause that is there, or as a new one
+/// after its parameters, what it `uses` and its other clauses.
+fn wheres(f: &FnDecl, scope: &[String]) -> Vec<(String, u32, String)> {
+    let end = |w: &crate::syntax::ast::WhereClause| {
+        w.bounds.last().map_or(w.param.span.end, |b| b.span.end)
+    };
+    let after = (f.where_clauses.last().map(end))
+        .or_else(|| f.uses.last().map(|u| u.span.end))
+        .unwrap_or(f.params_end);
+    scope
+        .iter()
+        .map(
+            |p| match f.where_clauses.iter().find(|w| w.param.name == *p) {
+                Some(w) => (p.clone(), end(w), ", ".to_string()),
+                None => (p.clone(), after, format!(" where {p} : ")),
+            },
+        )
+        .collect()
+}
+
 /// Why a value of type `t` has no `==`: there is nothing to compare, or it is a function or
 /// a task, which are compared by nothing a program can see.
 fn no_equality(t: &Ty) -> &'static str {
@@ -12608,6 +13013,7 @@ fn no_equality(t: &Ty) -> &'static str {
         Ty::Void => "nothing to compare",
         Ty::Task(_) => "tasks have no `==`; `await` them and compare what they produce",
         Ty::Stream(_) => "streams have no `==`; compare the items they give",
+        Ty::Deque(_) => "deques have no `==`; compare their `ToList()`s",
         _ => "functions have no `==`",
     }
 }

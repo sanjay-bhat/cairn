@@ -1,0 +1,43 @@
+// Generic code that compares says so (decision 0141), and a type is `Equatable` or `Hashable` by
+// what it is made of. A `Map<K, V>` or a `Set<K>` in a signature or a field says it already, and
+// `x == None` asks only whether there is one, so it needs nothing.
+bool Same<T>(T a, T b) where T : Equatable => a == b;
+int Kinds<T>(List<T> xs) where T : Hashable => xs.Distinct().Count;
+bool Missing<T>(T? x) => x == None;
+bool There<T>(T? x) => None != x;
+
+// A key can be compared too.
+int Runs<T>(List<T> xs) where T : Hashable {
+    var runs = 0;
+    for (var i = 1; i < xs.Count; i += 1) {
+        if (Same(xs[i], xs[i - 1])) { runs += 1; }
+    }
+    return runs + Kinds(xs);
+}
+
+Map<K, int> Tally<K>(List<K> xs) {
+    let seen: Map<K, int> = [:];
+    foreach (x in xs) { seen[x] = (seen.Get(x) ?? 0) + 1; }
+    return seen;
+}
+
+class Index<K> {
+    Map<K, int> at = [:];
+    public void Add(K key) { at[key] = at.Count; }
+    public bool Has(List<K> keys) => Kinds(keys) == keys.Count && at.ContainsKey(keys[0]);
+}
+
+record Point(int X, int Y);
+class Box { public int N = 0; }
+
+let box = Box();
+let step: Func<int, int>? = Some(x => x + 1);
+let none: Func<int, int>? = None;
+Console.Print($"{Same(box, box)} {Same(Box(), Box())} {Same([Point(1, 2)], [Point(1, 2)])} {Same("a", "b")}");
+Console.Print($"{Kinds([1, 1, 2])} {Kinds([Point(1, 2), Point(1, 2)])} {Runs(["a", "a", "b"])}");
+Console.Print($"{Missing(none)} {Missing(step)} {There(none)} {There(step)} {none == None} {step != None}");
+Console.Print($"{Missing(Some(1))} {Missing<int?>(Some(None))} {Missing<int?>(None)}");
+Console.Print(Tally(["a", "b", "a"])["a"]);
+let index = Index<Point>();
+index.Add(Point(1, 2));
+Console.Print($"{index.Has([Point(1, 2)])} {index.Has([Point(2, 1), Point(2, 1)])}");

@@ -2329,6 +2329,19 @@ impl FnGen<'_, '_> {
         Ok(t.clone())
     }
 
+    /// For the `Option` on the stack: leaves whether it is `None`, or for `!=`, whether it isn't.
+    pub(super) fn is_absent(&mut self, op: crate::syntax::ast::BinOp, t: &Ty) {
+        let base = self.m.struct_index(t);
+        self.emit(I::StructGet {
+            struct_type_index: base,
+            field_index: 0,
+        });
+        // The cases are numbered as they are declared: `Some`, then `None`.
+        if op == crate::syntax::ast::BinOp::Ne {
+            self.emit(I::I32Eqz);
+        }
+    }
+
     /// For the `Option` or `Result` in local `v`: leaves `true` if it's `Some` or `Ok`.
     pub(super) fn has_value(&mut self, t: &Ty, v: u32) {
         let base = self.m.struct_index(t);

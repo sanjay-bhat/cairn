@@ -43,7 +43,7 @@ Any of the three can be `opaque`: outside the file that declares it, nothing suc
 
 ### Equality and printing
 
-`==` compares records, enum cases, tuples, `Option`, `Result`, `List`, `Map` and `Set` **by value**: the same type (or case) with equal fields, compared by these same rules. Classes compare **by identity**. Numbers inside compare as numbers, so `NaN` is never equal to anything (decision 0015).
+`==` compares records, enum cases, tuples, `Option`, `Result`, `List`, `Map` and `Set` **by value**: the same type (or case) with equal fields, compared by these same rules. Classes compare **by identity**. Numbers inside compare as numbers, so `NaN` is never equal to anything (decision 0015). Functions, tasks, streams, deques, secrets and the values of an interface have no `==`, nor has what holds one (C0204). `x == None` asks only whether there is a value, so it works whatever an option holds.
 
 A value prints as the code that would make it, with field names. Strings inside are quoted, and every control character in them is written as its escape (`\n`, `\u{1b}`), the C1 controls and U+2028 and U+2029 included, so a printed value is always one line that a terminal or a log reader takes as text ([decision 0073](../docs/decisions/0073-logging.md)); a string on its own isn't quoted, and is printed as it is. A type can declare `public string ToString()` to choose its own text. One without `public` is a method like any other, which printing doesn't use, and gets a warning (C0322, [decision 0139](../docs/decisions/0139-a-tostring-that-printing-doesnt-use.md)); `private` says it is meant, and gets none.
 
@@ -308,9 +308,25 @@ public T Max<T>(List<T> items) where T : Comparable<T> { ... }
 ```
 
 - Generics are compiled once per concrete type (decision 0004).
-- Bounds use `where T : Interface`. Several bounds: `where T : Comparable<T>, Display`.
+- Bounds use `where T : Interface`. Several bounds: `where T : Comparable<T>, Display`. A method of a generic type can say what it needs of the type's own `T`; a property and a constructor can't.
+- **Generic code says what it needs of `T`, and each call is held to it** (error C0229, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). Two bounds are not interfaces but what a type is by what it is made of, so no type claims them:
+  - `Equatable`: values of it can be compared with `==`, which `Assert.Equal` and a list's `Contains` and `IndexOf` do too.
+  - `Hashable`: it can be a key, an item of a `Set`, or what `Distinct` compares ([maps, sets and deques](#maps-sets-and-deques)). A key can be compared, so `Hashable` is `Equatable` as well.
+
+  Where a signature has a `Map<K, V>` or a `Set<K>` in it, or a type has a field of one, `K` is `Hashable` without a word. A generic function that calls another passes on what that one needs, `Comparable<T>` and the program's own interfaces included. `cairn fix` writes a bound that is missing.
 - No variance annotations in v0. `List<Cat>` is not a `List<Animal>`.
-- No mutable statics in generic items, and function values can't be compared with `==` (decision 0004).
+- No mutable statics in generic items (decision 0004).
+
+```cairn
+int? Place<T>(List<T> items, T wanted) where T : Equatable => items.IndexOf(wanted);
+int Kinds<T>(List<T> items) where T : Hashable => items.Distinct().Count;
+
+Map<K, int> Tally<K>(List<K> items) {   // the `Map<K, int>` says that `K` is a key
+    let seen: Map<K, int> = [:];
+    foreach (item in items) { seen[item] = (seen.Get(item) ?? 0) + 1; }
+    return seen;
+}
+```
 
 ## Interfaces
 
@@ -327,7 +343,9 @@ public interface Display {
 - **A method that implements an interface's method names its parameters as the interface does** ([decision 0067](../docs/decisions/0067-ideas-from-php-and-laravel.md)). A call may name its arguments, so a method that swapped them would make one call mean two things: error C0291, whose certain fix renames each parameter and every use of it, named arguments included. An editor's rename renames them together.
 - An interface used as a type (`let d: Display = point;`) is a value that carries its implementation. Generic code with a bound (`where T : Display`) is compiled per type instead and has no indirection. A parameter that the interface gives a default may be left out there, also where the type's own method gives it none.
 
-Standard interfaces: `Equatable<T>`, `Comparable<T>`, `Hashable`, `Display`, `From<T>`, `Iterable<T>`, `Schema` (chapter 5).
+A method may not ask more of `T` in its `where` than the interface's does: whoever calls through the interface was asked only for that (C0229).
+
+Standard interfaces: `Comparable<T>`, `Display`, `From<T>`, `Iterable<T>`, `Schema` (chapter 5).
 
 ## Type inference
 

@@ -4740,6 +4740,19 @@ impl<'g, 'a> FnGen<'g, 'a> {
             operand = self.ty(rhs);
         }
         self.valtype(&operand, lhs.span)?;
+        // `found == None` asks only which case it is, whatever it would hold.
+        if let (BinOp::Eq | BinOp::Ne, Ty::Option(_)) = (op, &operand) {
+            let asked = match (crate::check::is_none(lhs), crate::check::is_none(rhs)) {
+                (_, true) => Some(lhs),
+                (true, _) => Some(rhs),
+                _ => None,
+            };
+            if let Some(asked) = asked {
+                self.expr_as(asked, &operand)?;
+                self.is_absent(op, &operand);
+                return Ok(Ty::Bool);
+            }
+        }
         self.expr_as(lhs, &operand)?;
         self.expr_as(rhs, &operand)?;
         match op {

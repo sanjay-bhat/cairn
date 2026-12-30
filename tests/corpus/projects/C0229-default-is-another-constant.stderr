@@ -1,0 +1,28 @@
+error[C0229]: `Door.Ring` gives `times` the default `Acme.Shop.Usual`, and `IRing` gives it `Acme.Bells.Usual`
+  --> src/shop/door.crn:7:74
+   |
+ 7 | public record Door(string Name) : IRing { public string Ring(int times = Usual) => $"{Name} {times}"; }
+   |                                                                          ^^^^^ isn't the interface's
+   = note: a call that leaves it out would mean one thing on the type and another through the interface
+help: give it the interface's
+ 7 | public record Door(string Name) : IRing { public string Ring(int times = Acme.Bells.Usual) => $"{Name} {times}"; }
+
+error[C0229]: `Gate.Ring` gives `times` the default `Twice`, and `IRing` gives it `Usual`
+  --> src/shop/door.crn:10:74
+   |
+10 | public record Gate(string Name) : IRing { public string Ring(int times = Twice) => $"{Name} {times}"; }
+   |                                                                          ^^^^^ isn't the interface's
+   = note: a call that leaves it out would mean one thing on the type and another through the interface
+help: give it the interface's
+10 | public record Gate(string Name) : IRing { public string Ring(int times = Acme.Bells.Usual) => $"{Name} {times}"; }
+
+error[C0229]: `Tower.Ring` gives `times` the default `9`, and `IRing` gives it `Usual`
+  --> src/shop/door.crn:15:67
+   |
+15 | public record Tower(string Name) { public string Ring(int times = 9) => $"{Name} {times}"; }
+   |                                                                   ^ isn't the interface's
+   = note: a call that leaves it out would mean one thing on the type and another through the interface
+help: give it the interface's
+15 | public record Tower(string Name) { public string Ring(int times = Acme.Bells.Usual) => $"{Name} {times}"; }
+
+Checked 3 files: 3 errors.

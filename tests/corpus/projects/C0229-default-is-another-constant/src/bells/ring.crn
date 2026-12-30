@@ -1,0 +1,2 @@
+public let Usual: int = 2;
+public interface IRing { string Ring(int times = Usual); }

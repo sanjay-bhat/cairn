@@ -1,0 +1,7 @@
+using Acme.Bells;
+using Acme.Shop;
+
+extend Tower : IRing {}
+
+let bells: List<IRing> = [Door("door"), Hall("hall"), Tower("tower")];
+foreach (bell in bells) { Console.Print(bell.Ring()); }

@@ -342,6 +342,7 @@ public interface INamed {
 - Interfaces can have default method bodies.
 - **A method that implements an interface's method names its parameters as the interface does** ([decision 0067](../docs/decisions/0067-ideas-from-php-and-laravel.md)). A call may name its arguments, so a method that swapped them would make one call mean two things: error C0291, whose certain fix renames each parameter and every use of it, named arguments included. An editor's rename renames them together.
 - An interface used as a type (`let place: INamed = city;`) is a value that carries its implementation. Generic code with a bound (`where T : INamed`) is compiled per type instead and has no indirection. A parameter that the interface gives a default may be left out there, also where the type's own method gives it none.
+- **A default is the interface's** ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). Where a method and the interface's both give a parameter a default, it is the same literal or the same constant, or a call that leaves it out would mean one thing on the type and another through the interface (C0229). A method may give none, and one may give a default where the interface has none. Two interfaces of one type give a parameter of the same method the same default, if they both give one.
 
 A method may not ask more of `T` in its `where` than the interface's does: whoever calls through the interface was asked only for that (C0229).
 

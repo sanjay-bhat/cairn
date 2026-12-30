@@ -1,0 +1,15 @@
+using Acme.Bells;
+
+// Of the same name, and another constant: here `Usual` is this file's own.
+public let Usual: int = 3;
+public let Twice: int = 2;
+
+public record Door(string Name) : IRing { public string Ring(int times = Usual) => $"{Name} {times}"; }
+
+// The same value today, and nothing says that it stays so.
+public record Gate(string Name) : IRing { public string Ring(int times = Twice) => $"{Name} {times}"; }
+
+public record Hall(string Name) : IRing { public string Ring(int times = Acme.Bells.Usual) => $"{Name} {times}"; }
+
+// `main.crn` says that this is one.
+public record Tower(string Name) { public string Ring(int times = 9) => $"{Name} {times}"; }

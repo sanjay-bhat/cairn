@@ -1,0 +1,18 @@
+// Two interfaces, two defaults for the same parameter: the same call would mean one thing
+// through each, whether the type's own method gives a default, gives none or isn't there
+// (decision 0141).
+interface Morning { int Go(int hour = 7); }
+interface Evening { int Go(int hour = 19); }
+interface Dawn { int Go(int hour = 7); }
+interface Rest { string Nap(string how = "long") => how; }
+interface Break { string Nap(string how = "short") => how; }
+
+record Walk(string Where) : Morning, Evening { public int Go(int hour) => hour; }
+record Run(string Where) : Morning, Evening { public int Go(int hour = 7) => hour; }
+record Cat(string Name) : Rest, Break;
+
+// The same default in both is one default.
+record Swim(string Where) : Morning, Dawn { public int Go(int hour) => hour; }
+
+int Early<T>(T walk) where T : Morning => walk.Go();
+Console.Print(Early(Walk("park")) + Early(Swim("lake")));

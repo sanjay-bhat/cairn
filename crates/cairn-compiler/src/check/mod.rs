@@ -7,6 +7,7 @@
 pub(crate) mod attrs;
 pub mod consts;
 pub mod db;
+pub mod defaults;
 pub mod early;
 pub mod evals;
 pub mod exhaust;
@@ -1882,7 +1883,7 @@ impl Checker<'_> {
                 .map(|(i, ty)| ParamSig {
                     name: format!("#{i}"),
                     ty,
-                    has_default: false,
+                    default: None,
                     span: Span::new(0, 0),
                 })
                 .collect(),
@@ -4441,6 +4442,7 @@ impl Checker<'_> {
                 }
             }
         }
+        let unsettled = self.interfaces_at_odds(&def, span, said);
         for iface in &def.implements {
             let Ty::Named(iname, _) = iface else { continue };
             let Some(idef) = self.def(iname).cloned() else {
@@ -4477,7 +4479,9 @@ impl Checker<'_> {
             }
             for m in &idef.methods {
                 if let Some(x) = def.method(&m.name) {
-                    self.compare_to_interface(ty_name, x, iface, m, &subst);
+                    if self.compare_to_interface(ty_name, x, iface, m, &subst) {
+                        self.compare_defaults(ty_name, x, iface, m, &unsettled);
+                    }
                     continue;
                 }
                 // A field or property can't stand for a method: `Hello` would mean one
@@ -4521,6 +4525,146 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether two parameters are the same when a call leaves them out. A constant is the one
+    /// its own file means by the name; of a name that is no constant, a case or a mistake, only
+    /// the end is sure to be written alike in two files.
+    fn same_default(&self, a: &defaults::WhenLeftOut, b: &defaults::WhenLeftOut) -> bool {
+        match (&a.name, &b.name, self.names) {
+            (Some(x), Some(y), Some(names)) => {
+                let (full_x, full_y) = (names.full(x, a.span), names.full(y, b.span));
+                let known = [full_x, full_y].map(|n| self.syms.consts.contains_key(n));
+                let last = |n: &str| n.rsplit('.').next().map(str::to_string);
+                full_x == full_y || (known != [true, true] && last(x) == last(y))
+            }
+            _ => a.key == b.key,
+        }
+    }
+
+    /// A default as a message says it, a constant with its namespace.
+    fn says_default(&self, d: &defaults::WhenLeftOut) -> Option<String> {
+        let full = |n: &String| match self.names {
+            Some(names) => names.full(n, d.span).to_string(),
+            None => n.clone(),
+        };
+        let text = d.text.clone().or_else(|| d.name.as_ref().map(full))?;
+        let mut shown: String = text.chars().take(40).collect();
+        if shown.len() < text.len() {
+            shown.push_str("...");
+        }
+        Some(format!("`{shown}`"))
+    }
+
+    /// Two interfaces of one type that give a parameter of the same method different defaults:
+    /// no default of the type's own could be both, and a call through a bound would have to
+    /// pick. Gives the parameters it told of, by method and place.
+    fn interfaces_at_odds(
+        &mut self,
+        def: &TypeDef,
+        span: Span,
+        said: impl Fn(&str) -> bool,
+    ) -> std::collections::HashSet<(String, usize)> {
+        let mut told = std::collections::HashSet::new();
+        let mut given: Vec<(String, usize, String, defaults::WhenLeftOut)> = Vec::new();
+        for iface in &def.implements {
+            let Ty::Named(iname, _) = iface else { continue };
+            let Some(idef) = self.def(iname).cloned() else {
+                continue;
+            };
+            if idef.kind != DefKind::Interface {
+                continue;
+            }
+            for m in &idef.methods {
+                for (k, p) in m.params.iter().enumerate() {
+                    let Some(d) = &p.default else { continue };
+                    let before = (given.iter()).find(|(n, j, ..)| *n == m.name && *j == k);
+                    let Some((_, _, other, first)) = before else {
+                        given.push((m.name.clone(), k, iname.clone(), d.clone()));
+                        continue;
+                    };
+                    if self.same_default(first, d)
+                        || first.of_another_kind(d)
+                        || !(said(iname) || said(other))
+                        || !told.insert((m.name.clone(), k))
+                    {
+                        continue;
+                    }
+                    let short = crate::project::short(&def.name);
+                    let title = match (self.says_default(first), self.says_default(d)) {
+                        (Some(a), Some(b)) => format!(
+                            "`{}` of `{short}.{}` is {a} in `{other}` and {b} in `{iname}` when a call leaves it out",
+                            p.name, m.name
+                        ),
+                        _ => format!(
+                            "`{other}` and `{iname}` give `{}` of `{short}.{}` different defaults",
+                            p.name, m.name
+                        ),
+                    };
+                    self.err(
+                        Diagnostic::error("C0229", title, span)
+                            .with_label("the two interfaces disagree")
+                            .with_note("the same call would mean one thing through the one and another through the other: give it one default in both, or none in one of them"),
+                    );
+                }
+            }
+        }
+        told
+    }
+
+    /// The defaults of a method are its interface's, where both give one: a call that leaves an
+    /// argument out would mean one thing on the type and another through the interface.
+    fn compare_defaults(
+        &mut self,
+        ty_name: &str,
+        x: &FnSig,
+        iface: &Ty,
+        m: &FnSig,
+        told: &std::collections::HashSet<(String, usize)>,
+    ) {
+        for (k, (p, w)) in x.params.iter().zip(&m.params).enumerate() {
+            let (Some(mine), Some(theirs)) = (&p.default, &w.default) else {
+                continue;
+            };
+            if self.same_default(mine, theirs)
+                || mine.of_another_kind(theirs)
+                || told.contains(&(m.name.clone(), k))
+            {
+                continue;
+            }
+            let gives = format!("`{ty_name}.{}` gives `{}`", x.name, p.name);
+            let title = match (self.says_default(mine), self.says_default(theirs)) {
+                (Some(a), Some(b)) => {
+                    format!("{gives} the default {a}, and `{iface}` gives it {b}")
+                }
+                (None, Some(b)) => {
+                    format!("{gives} another default than `{iface}`, which gives it {b}")
+                }
+                _ => format!("{gives} another default than `{iface}` does"),
+            };
+            let mut d = Diagnostic::error("C0229", title, mine.span)
+                .with_label("isn't the interface's")
+                .with_note("a call that leaves it out would mean one thing on the type and another through the interface");
+            // A name means the same in the file that wrote it, and in any other in full. Of a
+            // `private` one the full name is nobody's to write.
+            let name = (theirs.name.clone()).and_then(|n| match self.names {
+                Some(names) if mine.span.file() != theirs.span.file() => {
+                    let full = names.full(&n, theirs.span).to_string();
+                    (!full.contains('<')).then_some(full)
+                }
+                _ => Some(n),
+            });
+            if let Some(text) = theirs.text.clone().or(name) {
+                d = d.with_fix(
+                    "give it the interface's",
+                    vec![Edit {
+                        span: mine.span,
+                        replacement: text,
+                    }],
+                );
+            }
+            self.err(d);
+        }
+    }
+
     /// What the method `x` of `ty_name` asks of a generic parameter that the interface's `m`
     /// doesn't say: whoever calls through the interface was asked only for that.
     fn asks_more(
@@ -4559,7 +4703,8 @@ impl Checker<'_> {
         })
     }
 
-    /// A method that implements an interface method must have the same shape.
+    /// A method that implements an interface method must have the same shape. Says whether it
+    /// has.
     fn compare_to_interface(
         &mut self,
         ty_name: &str,
@@ -4567,7 +4712,7 @@ impl Checker<'_> {
         iface: &Ty,
         m: &FnSig,
         subst: &[(String, Ty)],
-    ) {
+    ) -> bool {
         let want_ret = m.ret.subst(subst);
         let want_params: Vec<Ty> = m.params.iter().map(|p| p.ty.subst(subst)).collect();
         let same_ty = |c: &Self, a: &Ty, b: &Ty| c.assignable(a, b) && c.assignable(b, a);
@@ -4688,6 +4833,7 @@ impl Checker<'_> {
                 .with_note("an implementation may use fewer capabilities than its interface declares, never more: add it to the interface's method, or do without it here"),
             );
         }
+        matches
     }
 
     fn member_ctx(&mut self, owner: &str, is_static: bool, ret: Option<Ty>) -> FnCtx {
@@ -11166,7 +11312,7 @@ impl Checker<'_> {
                         .map(|(i, t)| ParamSig {
                             name: format!("#{i}"),
                             ty: t.clone(),
-                            has_default: false,
+                            default: None,
                             span: Span::new(0, 0),
                         })
                         .collect();
@@ -11936,7 +12082,7 @@ impl Checker<'_> {
                     .map(|(i, t)| ParamSig {
                         name: format!("#{i}"),
                         ty: t.clone(),
-                        has_default: false,
+                        default: None,
                         span: Span::new(0, 0),
                     })
                     .collect();
@@ -12128,13 +12274,16 @@ impl Checker<'_> {
                 self.wants.insert((at.start, at.end), wanted);
             }
         }
-        let required = params.iter().filter(|p| !p.has_default).count();
+        let required = params.iter().filter(|p| p.default.is_none()).count();
         // As many as it takes, and one was given a name where they have none: that is told.
         let named = args.iter().any(|a| a.name.is_some());
         let told = named
             && (required..=params.len()).contains(&args.len())
             && params.iter().all(|p| p.name.starts_with('#'));
-        let short = filled.iter().zip(params).any(|(f, p)| !f && !p.has_default);
+        let short = filled
+            .iter()
+            .zip(params)
+            .any(|(f, p)| !f && p.default.is_none());
         if !told && (too_many || short) {
             let expected = if required == params.len() {
                 format!("{}", params.len())
@@ -12149,7 +12298,7 @@ impl Checker<'_> {
             let missing: Vec<&str> = filled
                 .iter()
                 .zip(params)
-                .filter(|(f, p)| !**f && !p.has_default)
+                .filter(|(f, p)| !**f && p.default.is_none())
                 .map(|(_, p)| p.name.as_str())
                 .filter(|n| !n.starts_with('#'))
                 .collect();

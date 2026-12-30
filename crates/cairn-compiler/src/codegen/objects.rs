@@ -359,20 +359,6 @@ pub(super) fn ref_to(idx: u32) -> ValType {
 
 // -------------------------------------------------------------------------------- the module
 
-/// Whether two parameters have the same default, as far as one that can be built shows: a
-/// literal, or `None`.
-fn same_default(a: &Expr, b: &Expr) -> bool {
-    match (&a.kind, &b.kind) {
-        (ExprKind::Lit(a), ExprKind::Lit(b)) => a == b,
-        (ExprKind::Name(a), ExprKind::Name(b)) => a.name == b.name,
-        // `-1`.
-        (ExprKind::Unary { op: x, expr: a }, ExprKind::Unary { op: y, expr: b }) => {
-            x == y && same_default(a, b)
-        }
-        _ => false,
-    }
-}
-
 impl<'a> Gen<'a> {
     pub(super) fn declare_type(&mut self, item: &'a Item) {
         let syms: &'a Symbols = self.syms;
@@ -803,7 +789,7 @@ impl<'a> Gen<'a> {
                         held.then(|| ParamSig {
                             name: String::new(),
                             ty: ty.clone(),
-                            has_default: false,
+                            default: None,
                             span: crate::diag::Span::new(0, 0),
                         })
                         .into_iter()
@@ -1050,23 +1036,20 @@ impl<'a> Gen<'a> {
             .or_else(|| self.own_decl(&self.default_from(t, name)?, name))
     }
 
-    /// The defaults that the interfaces of `t` give parameter `k` of their method `name`.
-    fn interface_defaults(&self, t: &Ty, name: &str, k: usize) -> Vec<&'a Expr> {
+    /// The default that an interface of `t` gives parameter `k` of its method `name`: the same
+    /// in each that gives one, which the checker holds a type to (C0229).
+    fn interface_default(&self, t: &Ty, name: &str, k: usize) -> Option<&'a Expr> {
         let own;
         let implements = match self.syms.ext(t) {
             Some(added) => &added.implements,
             None => {
-                own = self.def_of(t).map(|d| d.implements.clone());
-                match &own {
-                    Some(them) => them,
-                    None => return Vec::new(),
-                }
+                own = self.def_of(t)?.implements.clone();
+                &own
             }
         };
         implements
             .iter()
-            .filter_map(|i| self.own_decl(i, name)?.1.params.get(k)?.default.as_ref())
-            .collect()
+            .find_map(|i| self.own_decl(i, name)?.1.params.get(k)?.default.as_ref())
     }
 
     /// Whether the type chooses its own text with `public string ToString()`.
@@ -2126,7 +2109,7 @@ impl FnGen<'_, '_> {
         let targs = self.type_args(&sig.generics, call, span)?;
         let subst: Vec<(String, Ty)> = sig.generics.iter().cloned().zip(targs.clone()).collect();
         let params: Vec<Ty> = sig.params.iter().map(|p| p.ty.subst(&subst)).collect();
-        let given = self.with_defaults(owner, name, &decl.params, args, span)?;
+        let given = self.with_defaults(owner, name, &decl.params, args);
         if !self.call_args(&given, &params, args)? {
             return Ok(Ty::Never);
         }
@@ -2153,13 +2136,12 @@ impl FnGen<'_, '_> {
     /// default here has its interface's: the checker read that where the method is called on
     /// a `T` that is only known to be a `Shop` (`where T : Shop`).
     fn with_defaults<'p>(
-        &mut self,
+        &self,
         owner: &Ty,
         name: &str,
         params: &'p [Param],
         args: &[Arg],
-        span: Span,
-    ) -> R<Cow<'p, [Param]>> {
+    ) -> Cow<'p, [Param]> {
         let unnamed = args.iter().filter(|a| a.name.is_none()).count();
         let left_out = |k: usize, p: &Param| {
             k >= unnamed
@@ -2169,24 +2151,12 @@ impl FnGen<'_, '_> {
                     .any(|a| a.name.as_ref().is_some_and(|n| n.name == p.name.name))
         };
         let mut out = Cow::Borrowed(params);
-        for (k, p) in params.iter().enumerate().filter(|(k, p)| left_out(*k, p)) {
-            let found = self.m.interface_defaults(owner, name, k);
-            let Some((first, rest)) = found.split_first() else {
-                continue;
-            };
-            if !rest.iter().all(|d| same_default(first, d)) {
-                return self.unsupported(
-                    &format!(
-                        "leaving out `{}`, which two interfaces of `{owner}` give different defaults,",
-                        p.name.name
-                    ),
-                    2,
-                    span,
-                );
+        for (k, _) in params.iter().enumerate().filter(|(k, p)| left_out(*k, p)) {
+            if let Some(given) = self.m.interface_default(owner, name, k) {
+                out.to_mut()[k].default = Some(given.clone());
             }
-            out.to_mut()[k].default = Some((*first).clone());
         }
-        Ok(out)
+        out
     }
 
     /// The types a generic function's or method's parameters stand for at the call at

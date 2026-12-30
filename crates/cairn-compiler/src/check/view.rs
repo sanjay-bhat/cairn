@@ -7,6 +7,7 @@
 //! file's spans moved back to its text. A project layer (`db.rs`) then joins the answers
 //! of several files by turning each file's names back into full ones.
 
+use super::defaults::WhenLeftOut;
 use super::symbols::{CaseSig, FieldSig, FnSig, ParamSig, Symbols, TypeDef};
 use super::ty::Ty;
 use super::{Analysis, LocalDef, Locals, Named, Types};
@@ -63,7 +64,10 @@ impl Local<'_> {
         ParamSig {
             name: p.name.clone(),
             ty: self.ty(&p.ty),
-            has_default: p.has_default,
+            default: p.default.as_ref().map(|d| WhenLeftOut {
+                span: self.span(d.span),
+                ..d.clone()
+            }),
             span: self.span(p.span),
         }
     }

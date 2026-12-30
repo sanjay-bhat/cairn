@@ -1,6 +1,7 @@
 //! Declarations: what types and functions a file declares, and their signatures.
 //! Built before any function body is checked, so declarations can appear in any order.
 
+use super::defaults::WhenLeftOut;
 use super::ty::{
     instead_of, Caps, Declared, Ty, CAPABILITIES, GONE, NEWER, PRIMITIVE_NAMES, STD_TYPES,
 };
@@ -12,7 +13,8 @@ use std::collections::{HashMap, HashSet};
 pub struct ParamSig {
     pub name: String,
     pub ty: Ty,
-    pub has_default: bool,
+    /// What it is when a call leaves it out, if a call may.
+    pub default: Option<WhenLeftOut>,
     /// Where the name is written (empty for a parameter with no name of its own).
     pub span: Span,
 }
@@ -166,7 +168,7 @@ pub fn patch_def() -> TypeDef {
     let value = ParamSig {
         name: "Value".to_string(),
         ty: Ty::Param("T".into()),
-        has_default: false,
+        default: None,
         span: Span::new(0, 0),
     };
     let case = |name: &str, fields: Option<Vec<ParamSig>>| CaseSig {
@@ -257,7 +259,7 @@ pub fn js_error_def() -> TypeDef {
     let param = |name: &str| ParamSig {
         name: name.to_string(),
         ty: Ty::Str,
-        has_default: false,
+        default: None,
         span: Span::new(0, 0),
     };
     TypeDef {
@@ -1786,7 +1788,7 @@ fn param_sigs(
                 .as_ref()
                 .map(|t| r.resolve_in(t, generics, diags, borrows))
                 .unwrap_or(Ty::Unknown),
-            has_default: p.default.is_some(),
+            default: p.default.as_ref().map(WhenLeftOut::of),
             span: p.name.span,
         });
     }

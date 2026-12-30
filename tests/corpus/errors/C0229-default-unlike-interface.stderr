@@ -1,0 +1,61 @@
+error[C0229]: `Loud.Hi` gives `name` the default `"YOU"`, and `IGreet` gives it `"you"`
+  --> errors/C0229-default-unlike-interface.crn:10:36
+   |
+10 |     public string Hi(string name = "YOU", int times = 2, double pause = -1.0, string? title = Some("Dr")) => name;
+   |                                    ^^^^^ isn't the interface's
+   = note: a call that leaves it out would mean one thing on the type and another through the interface
+help: give it the interface's
+10 |     public string Hi(string name = "you", int times = 2, double pause = -1.0, string? title = Some("Dr")) => name;
+
+error[C0229]: `Loud.Hi` gives `times` the default `2`, and `IGreet` gives it `1`
+  --> errors/C0229-default-unlike-interface.crn:10:55
+   |
+10 |     public string Hi(string name = "YOU", int times = 2, double pause = -1.0, string? title = Some("Dr")) => name;
+   |                                                       ^ isn't the interface's
+   = note: a call that leaves it out would mean one thing on the type and another through the interface
+help: give it the interface's
+10 |     public string Hi(string name = "YOU", int times = 1, double pause = -1.0, string? title = Some("Dr")) => name;
+
+error[C0229]: `Loud.Hi` gives `pause` the default `-1.0`, and `IGreet` gives it `1.0`
+  --> errors/C0229-default-unlike-interface.crn:10:73
+   |
+10 |     public string Hi(string name = "YOU", int times = 2, double pause = -1.0, string? title = Some("Dr")) => name;
+   |                                                                         ^^^^ isn't the interface's
+   = note: a call that leaves it out would mean one thing on the type and another through the interface
+help: give it the interface's
+10 |     public string Hi(string name = "YOU", int times = 2, double pause = 1.0, string? title = Some("Dr")) => name;
+
+error[C0229]: `Loud.Hi` gives `title` another default than `IGreet`, which gives it `None`
+  --> errors/C0229-default-unlike-interface.crn:10:95
+   |
+10 |     public string Hi(string name = "YOU", int times = 2, double pause = -1.0, string? title = Some("Dr")) => name;
+   |                                                                                               ^^^^^^^^^^ isn't the interface's
+   = note: a call that leaves it out would mean one thing on the type and another through the interface
+help: give it the interface's
+10 |     public string Hi(string name = "YOU", int times = 2, double pause = -1.0, string? title = None) => name;
+
+error[C0229]: `Loud.Most` gives `n` the default `100`, and `IGreet` gives it `1000`
+  --> errors/C0229-default-unlike-interface.crn:11:36
+   |
+11 |     public static int Most(int n = 100) => n;
+   |                                    ^^^ isn't the interface's
+   = note: a call that leaves it out would mean one thing on the type and another through the interface
+help: give it the interface's
+11 |     public static int Most(int n = 1000) => n;
+
+error[C0229]: `Loud.Wait` gives `steps` another default than `IGreet` does
+  --> errors/C0229-default-unlike-interface.crn:12:39
+   |
+12 |     public int Wait(List<int> steps = [1]) => steps.Count;
+   |                                       ^^^ isn't the interface's
+   = note: a call that leaves it out would mean one thing on the type and another through the interface
+
+error[C0229]: `Bell.Hi` gives `times` the default `3`, and `IGreet` gives it `1`
+  --> errors/C0229-default-unlike-interface.crn:26:56
+   |
+26 | class Bell { public string Hi(string name, int times = 3, double pause = 1.0, string? title = None) => name; }
+   |                                                        ^ isn't the interface's
+   = note: a call that leaves it out would mean one thing on the type and another through the interface
+help: give it the interface's
+26 | class Bell { public string Hi(string name, int times = 1, double pause = 1.0, string? title = None) => name; }
+

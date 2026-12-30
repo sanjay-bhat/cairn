@@ -1,0 +1,30 @@
+// A default is the one in the interface: with its own, `greeter.Hi()` said one thing where
+// the type is known and another where only the interface is (decision 0141).
+interface IGreet {
+    string Hi(string name = "you", int times = 1, double pause = 1.0, string? title = None);
+    static int Most(int n = 1_000) => n;
+    int Wait(List<int> steps = []) => steps.Count;
+}
+
+record Loud(string Voice) : IGreet {
+    public string Hi(string name = "YOU", int times = 2, double pause = -1.0, string? title = Some("Dr")) => name;
+    public static int Most(int n = 100) => n;
+    public int Wait(List<int> steps = [1]) => steps.Count;
+}
+
+// Written otherwise and the same, or none here: both are fine.
+record Calm(string Voice) : IGreet {
+    public string Hi(string name = "y\u{6f}u", int times = 1, double pause = 1, string? title = None) => name;
+    public static int Most(int n = 1000) => n;
+    public int Wait(List<int> steps = [ ]) => steps.Count;
+}
+record Quiet(string Voice) : IGreet {
+    public string Hi(string name, int times, double pause, string? title) => name;
+}
+
+// In a block of its own, and in another than the method is in.
+class Bell { public string Hi(string name, int times = 3, double pause = 1.0, string? title = None) => name; }
+extend Bell : IGreet {}
+
+let one: IGreet = Loud("a");
+Console.Print($"{one.Hi()} {Loud("a").Hi()} {Calm("b").Hi()}");

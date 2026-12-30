@@ -375,6 +375,63 @@ impl Checker<'_> {
         ))
     }
 
+    /// A call that leaves out only `outside`, of a function that also takes who says yes to a
+    /// `ToolCall`: `Agent.Run`, a conversation's questions, or a program's own around them.
+    /// Left out, it once meant "nobody else wrote any of this" (decision 0141). Words written
+    /// out in the call are the program's own, so there the answer is certain; anywhere else
+    /// the one offered is the one that asks first.
+    pub(super) fn outside_unsaid(
+        &self,
+        label: &str,
+        missing: &[&str],
+        params: &[ParamSig],
+        args: &[Arg],
+        span: Span,
+    ) -> Option<Diagnostic> {
+        let asks = |p: &ParamSig| match &p.ty {
+            Ty::Func(given, ..) => given.iter().any(|t| t.to_string() == "ToolCall"),
+            _ => false,
+        };
+        if missing != ["outside"] || !params.iter().any(asks) {
+            return None;
+        }
+        let last = args.last()?;
+        let named = |a: &&Arg| a.name.as_ref().is_some_and(|n| n.name == "prompt");
+        let first = args.first().filter(|a| a.name.is_none());
+        let own = match &args.iter().find(named).or(first)?.value.kind {
+            ExprKind::Lit(Lit::Str(parts)) => {
+                !parts.iter().any(|p| matches!(p, StrSegment::Expr { .. }))
+            }
+            _ => false,
+        };
+        let add = |what: &str| {
+            vec![Edit {
+                span: Span::at(last.value.span.end),
+                replacement: format!(", outside: {what}"),
+            }]
+        };
+        let d = Diagnostic::error(
+            "C0205",
+            format!("`{label}` isn't told whether its prompt holds text from outside"),
+            span,
+        )
+        .with_label("say `outside: true` or `outside: false`")
+        .with_note(
+            "`true` where somebody else wrote any of it, a customer, a page or a letter: a tool that could change something then waits for a yes from `approve`. `false` where it is all the program's own",
+        );
+        Some(if own {
+            d.with_certain_fix(
+                "add `outside: false`: these words are the program's own",
+                add("false"),
+            )
+        } else {
+            d.with_fix(
+                "add `outside: true`, which asks before a tool changes something",
+                add("true"),
+            )
+        })
+    }
+
     /// `$"hi ${name}"`, JavaScript's way in a string that has Cairn's `$` already: it prints a
     /// `$` before the name (C0131). A `$` is also money's, so this is said only of a plain
     /// name for a `string`, which isn't called what an amount is and wasn't made as one, and

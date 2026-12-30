@@ -31,11 +31,15 @@ async Response Handle(Request request) uses Db, Llm, Agent, EveryOwner {
     };
 }
 
+// The question is in the customer's own words, and what the tools can reach is that
+// customer's own: nobody else has written any of it, so `outside: false`, and an order may be
+// cancelled without asking. A letter that somebody forwards would be `outside: true`.
 async Response Answer(Customer me, string question) uses Db, Llm, Agent {
     let said = await Agent.Run<string>(
         question,
         tools: [ListOrders with { db = db, me = me }, CancelOrder with { db = db, me = me }],
-        system: "You answer a small shop's customers about their orders, in a sentence or two.");
+        system: "You answer a small shop's customers about their orders, in a sentence or two.",
+        outside: false);
     return match said {
         Ok(text) => Response.Text(text),
         Err(why) => Failed($"{why}"),

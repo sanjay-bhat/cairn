@@ -9,6 +9,6 @@ Console.Print($"{await Llm.Text("Hello.")}");
 Console.Print($"{await Llm.Ask<int>("How many?", model: "gpt")}");
 
 // An agent and a conversation name one too.
-Console.Print($"{await Agent.Run<int>("How many?", tools: [], model: "smrt")}");
+Console.Print($"{await Agent.Run<int>("How many?", tools: [], model: "smrt", outside: false)}");
 let chat = Chat(system: "Be brief.", model: "slow");
-Console.Print($"{await chat.Text("Hello.")}, {await Chat([], "Be brief.").Text("Hello.")}");
+Console.Print($"{await chat.Text("Hello.", outside: false)}, {await Chat([], "Be brief.").Text("Hello.", outside: false)}");

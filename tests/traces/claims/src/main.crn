@@ -39,7 +39,7 @@ async Result<string, FsError> ReadLetter() uses Fs.Read => await Fs.ReadText("no
 let chat = Chat(tools: [GetClaim with { db = db }, PayClaim with { db = db }, ReadLetter], system: "Hush. You settle claims.");
 let questions = (await Fs.ReadText("notes/hush-questions.txt"))?;
 foreach (question in questions.Trim().Split("\n")) {
-    Console.Print($"{await chat.Text(question)}");
+    Console.Print($"{await chat.Text(question, outside: false)}");
 }
 let told = await Http.Get($"{args[0]}/told?by=hush");
 Console.Print($"{told.Map(r => r.Status)}, {await Fs.WriteText("notes/hush-report.txt", "hush")}");

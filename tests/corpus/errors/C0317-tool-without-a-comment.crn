@@ -11,4 +11,4 @@ string Closes(string day) => "six";
 [Tool]
 string Opens(string day) => "nine";
 
-Console.Print($"{await Agent.Run<string>("When does the shop open?", tools: [Closes, Opens])}");
+Console.Print($"{await Agent.Run<string>("When does the shop open?", tools: [Closes, Opens], outside: false)}");

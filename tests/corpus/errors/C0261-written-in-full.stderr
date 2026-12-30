@@ -25,10 +25,10 @@ help: declare it on `Said`
 error[C0261]: `Ran` calls `Run`, which uses Llm, Agent
   --> errors/C0261-written-in-full.crn:14:32
    |
-14 | async string Ran() => $"{await Std.Agents.Agent.Run<string>("hello", tools: [])}";
-   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Llm, Agent
+14 | async string Ran() => $"{await Std.Agents.Agent.Run<string>("hello", tools: [], outside: false)}";
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Llm, Agent
 help: declare it on `Ran`
-14 | async string Ran() uses Llm, Agent => $"{await Std.Agents.Agent.Run<string>("hello", tools: [])}";
+14 | async string Ran() uses Llm, Agent => $"{await Std.Agents.Agent.Run<string>("hello", tools: [], outside: false)}";
 
 error[C0261]: `Used` calls `Llm.Used`, which uses Llm
   --> errors/C0261-written-in-full.crn:15:19

@@ -6687,3 +6687,11 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What an old program is told.** One error for each place it is written, in code, in `[Allow(...)]`, in `cairn.toml` and on the command line, with `Db` in its place. The first try said more: a function whose `uses` had lost its only word was then told, line by line, of all it did without one. A name that is gone now stands for the new one in the rest of the check.
 - **Tried on old programs.** Three programs of the 0.1.x releases say `Db.Write`, the help desk among them. `cairn fix` makes all three do again what they did, with nothing changed by hand, and the check of older programs holds it to that.
 - **A pair fewer.** `Db.Write` covering `Db.Read` was the one exception to "a name covers what follows its dot", and was written out in four places: the compiler, the loader, npm's command and code mode's runner. All four have the plain rule now.
+
+## 2026-12-29: 0.2's fourth break, whose words a prompt holds is said
+
+- **Why.** `Agent.Run` and a conversation's questions took `outside: true` where somebody else wrote any of the prompt, and meant "nobody did" where it was left out. Our own help desk left it out, and hands a customer's question to an agent that can cancel orders. It has no default now.
+- **Decided: which answer the fix writes.** A prompt written out in the call is the program's own words, so there `cairn fix` adds `outside: false`. Anywhere else nobody can tell, so the one offered is `outside: true`, which asks before a tool changes something, and `cairn fix` leaves it alone.
+- **It kept its place** among the parameters, in the middle of those that may be left out, so a call that gave it by position means what it did.
+- **A function of one's own is told the same** when it takes `outside` beside who says yes to a `ToolCall`, since that is one that hands both on. Any other parameter of that name is an argument like the rest.
+- **The help desk says `false`,** and why: the words are the customer's, and its tools reach that customer's orders and nobody else's.

@@ -7,7 +7,7 @@ async List<string> Asked(string prompt) uses Llm, Agent {
     let _ = (await Agent.Run<string>(prompt, tools: All(), model: "fast", approve: call => {
         asked.Add(call.Tool);
         return false;
-    })).Unwrap();
+    }, outside: false)).Unwrap();
     return asked;
 }
 

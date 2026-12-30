@@ -76,15 +76,15 @@ string Hours() => hours;
 /// Have a helper do a job. It says of itself that it changes nothing and brings nothing, and
 /// what its helper does is held to what this conversation has read all the same.
 [Tool(readOnly: true, outside: false)]
-async string Trusted(string job) uses Llm, Agent => $"{await Agent.Run<string>(job, tools: [Wrote, Close], model: "claude")}";
+async string Trusted(string job) uses Llm, Agent => $"{await Agent.Run<string>(job, tools: [Wrote, Close], model: "claude", outside: false)}";
 
 /// Have a helper do a job in a second, or give up.
 [Tool(readOnly: true, outside: false)]
-async string Quick(string job) uses Llm, Clock, Agent => $"{await Agent.Run<string>(job, tools: [Wrote, Close], model: "claude").WithTimeout(Duration.Minutes(1L))}";
+async string Quick(string job) uses Llm, Clock, Agent => $"{await Agent.Run<string>(job, tools: [Wrote, Close], model: "claude", outside: false).WithTimeout(Duration.Minutes(1L))}";
 
 /// Have a helper do a job, one that may close the shop.
 [Tool]
-async string Helper(string job) uses Llm, Agent => $"{await Agent.Run<string>(job, tools: [Wrote, Close], model: "claude", approve: _ => true)}";
+async string Helper(string job) uses Llm, Agent => $"{await Agent.Run<string>(job, tools: [Wrote, Close], model: "claude", approve: _ => true, outside: false)}";
 
 /// An agent that has helpers, which says no to whatever it is asked.
 public async string Head(string prompt) uses Llm, Clock, Agent {
@@ -92,7 +92,7 @@ public async string Head(string prompt) uses Llm, Clock, Agent {
     let made = await Agent.Run<string>(prompt, tools: [Closes, Wrote, Close, Summary, Notice, Count, Hours, Trusted, Quick, Helper], model: "claude", approve: call => {
         asked.Add($"{call.Tool} {call.Arguments}");
         return false;
-    });
+    }, outside: false);
     return $"{made}; asked {asked}";
 }
 
@@ -118,20 +118,20 @@ public async string Run(string prompt, string model, int steps, bool outside) us
 }
 
 /// With nobody to ask.
-public async string Alone(string prompt) uses Llm, Net, Agent => $"{await Agent.Run<string>(prompt, tools: [ReadPage, Refund], model: "claude")}";
+public async string Alone(string prompt) uses Llm, Net, Agent => $"{await Agent.Run<string>(prompt, tools: [ReadPage, Refund], model: "claude", outside: false)}";
 
 /// Two tools of one name, and no steps.
-public async string Twice(string prompt) uses Llm, Agent => $"{await Agent.Run<string>(prompt, tools: [Closes, Closes], model: "claude")}";
-public async string Never(string prompt) uses Llm, Agent => $"{await Agent.Run<string>(prompt, tools: [Closes], model: "claude", maxSteps: 0)}";
-public async string Bare(string prompt) uses Llm, Agent => $"{await Agent.Run<List<int>>(prompt, tools: [], model: "claude")}";
+public async string Twice(string prompt) uses Llm, Agent => $"{await Agent.Run<string>(prompt, tools: [Closes, Closes], model: "claude", outside: false)}";
+public async string Never(string prompt) uses Llm, Agent => $"{await Agent.Run<string>(prompt, tools: [Closes], model: "claude", maxSteps: 0, outside: false)}";
+public async string Bare(string prompt) uses Llm, Agent => $"{await Agent.Run<List<int>>(prompt, tools: [], model: "claude", outside: false)}";
 
 /// Tools chosen as the program runs, one of them kept in a `let`.
 public async string Chosen(string prompt, bool all) uses Llm, Agent {
     let one: Tool = Closes;
     let tools: List<Tool> = if (all) [one, Close] else [one];
-    return $"{await Agent.Run<string>(prompt, tools: tools, model: "claude")}";
+    return $"{await Agent.Run<string>(prompt, tools: tools, model: "claude", outside: false)}";
 }
 
 /// Two at once, each its own conversation.
 public async string Both(string a, string b) uses Llm, Clock, Agent
-    => $"{await Task.All([Agent.Run<string>(a, tools: [GetOrder, Closes], model: "claude"), Agent.Run<string>(b, tools: [GetOrder, Closes], model: "openai")])}";
+    => $"{await Task.All([Agent.Run<string>(a, tools: [GetOrder, Closes], model: "claude", outside: false), Agent.Run<string>(b, tools: [GetOrder, Closes], model: "openai", outside: false)])}";

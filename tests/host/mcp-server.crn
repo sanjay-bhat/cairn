@@ -39,7 +39,7 @@ async string Slow(int ms) uses Clock {
 
 /// Have a helper post a parcel, as nobody is there to say yes.
 [Tool(readOnly: false, outside: false)]
-async string Helper(string job) uses Llm, Agent => $"{await Chat(tools: [Post], model: "claude").Text(job)}";
+async string Helper(string job) uses Llm, Agent => $"{await Chat(tools: [Post], model: "claude").Text(job, outside: false)}";
 
 uses Serve, Clock, Llm, Agent, Ffi;
 

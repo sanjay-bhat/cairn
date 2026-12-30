@@ -132,8 +132,8 @@ error[C0316]: a tool is a function marked `[Tool]`, by its name
    = note: a model is told a tool's name, its comment and its parameters, which this hasn't got: write a function with `[Tool]` above it, and name it here
 
 error[C0204]: expected `Tool`, found `int`
-  --> errors/C0316-not-a-tool.crn:67:108
+  --> errors/C0316-not-a-tool.crn:67:124
    |
-67 | Console.Print($"{await Agent.Run<string>("hi", tools: tools)}, {await Agent.Run<string>("hi", tools: [Now, 3])}");
-   |                                                                                                            ^ this is `int`
+67 | Console.Print($"{await Agent.Run<string>("hi", tools: tools, outside: false)}, {await Agent.Run<string>("hi", tools: [Now, 3], outside: false)}");
+   |                                                                                                                            ^ this is `int`
 

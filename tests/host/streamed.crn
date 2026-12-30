@@ -13,7 +13,7 @@ string GetOrder(long id) => $"order {id} is a lid";
 [Tool]
 async string Helper(string job) uses Llm, Agent {
     var said = "";
-    await foreach (part in Chat(model: "claude").Stream(job)) {
+    await foreach (part in Chat(model: "claude").Stream(job, outside: false)) {
         if (part is Ok(ChatPart.Text(text))) said += text;
     }
     return said;
@@ -49,7 +49,7 @@ public string Unread() uses Llm {
 /// what else had come by then goes too.
 public async int Busy(string prompt, string model) uses Llm, Agent, Clock {
     let chat = Chat(tools: [Helper], model: model);
-    await foreach (_ in chat.Stream(prompt)) {
+    await foreach (_ in chat.Stream(prompt, outside: false)) {
         await Time.Sleep(Duration.Milliseconds(400L));
         break;
     }
@@ -61,7 +61,7 @@ public async string Talk(List<string> prompts, string model, int leaveAfter) use
     var all: List<string> = [];
     foreach (prompt in prompts) {
         var parts: List<string> = [];
-        await foreach (part in chat.Stream(prompt, maxSteps: 3)) {
+        await foreach (part in chat.Stream(prompt, maxSteps: 3, outside: false)) {
             parts.Add(match part {
                 Ok(ChatPart.Text(text)) => text,
                 Ok(ChatPart.Tool(name)) => $"[{name}]",
@@ -72,6 +72,6 @@ public async string Talk(List<string> prompts, string model, int leaveAfter) use
         }
         all.Add(parts.Join("|"));
     }
-    let again = await chat.Text("hello");
+    let again = await chat.Text("hello", outside: false);
     return $"{all}, then {again}";
 }

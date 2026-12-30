@@ -11322,6 +11322,11 @@ impl Checker<'_> {
                 .map(|(_, p)| p.name.as_str())
                 .filter(|n| !n.starts_with('#'))
                 .collect();
+            let unsaid = self.outside_unsaid(label, &missing, params, args, span);
+            if let Some(d) = unsaid.filter(|_| !too_many) {
+                self.err(d);
+                return inferred;
+            }
             // Enough arguments, but a named one went somewhere else: say what's missing
             // rather than "takes 2, found 2".
             let message = if !too_many && args.len() >= required && !missing.is_empty() {

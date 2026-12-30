@@ -27,7 +27,7 @@ async string Post(string to) uses Clock {
 
 /// Have a helper do a job, in a conversation of its own.
 [Tool(readOnly: true, outside: false)]
-async string Helper(string job) uses Llm, Agent => $"{await Chat(tools: [Wrote, Close], model: "claude").Text(job)}";
+async string Helper(string job) uses Llm, Agent => $"{await Chat(tools: [Wrote, Close], model: "claude").Text(job, outside: false)}";
 
 List<Tool> Desk() uses Clock, Llm, Agent => [GetOrder, Wrote, Close, Post, Helper];
 
@@ -65,39 +65,39 @@ public async string Kept(List<string> prompts, string model) uses Llm, Clock, Ag
 /// A question for a type, after one for text and before another.
 public async string Typed(string model) uses Llm, Agent {
     let chat = Chat(tools: [GetOrder], model: model);
-    let a = await chat.Text("hello");
-    let order = await chat.Ask<Order>("order one, as a record");
-    let wrong = await chat.Ask<List<int>>("order one, as a record");
-    let b = await chat.Text("hello again");
+    let a = await chat.Text("hello", outside: false);
+    let order = await chat.Ask<Order>("order one, as a record", outside: false);
+    let wrong = await chat.Ask<List<int>>("order one, as a record", outside: false);
+    let b = await chat.Text("hello again", outside: false);
     return $"{a}, {order}, {wrong}, {b}";
 }
 
 /// Stopped while a tool runs, and gone on with.
 public async string Stopped(string prompt, string then) uses Llm, Clock, Agent {
     let chat = Chat(tools: Desk(), model: "claude");
-    let first = await chat.Text(prompt).WithTimeout(Duration.Seconds(1L));
-    return $"{first}, {await chat.Text(then)}";
+    let first = await chat.Text(prompt, outside: false).WithTimeout(Duration.Seconds(1L));
+    return $"{first}, {await chat.Text(then, outside: false)}";
 }
 
 /// Two questions at once of one conversation, and then a third.
 public async string Both(string a, string b, string then) uses Llm, Clock, Agent {
     let chat = Chat(tools: Desk(), model: "claude");
-    let both = await Task.All([a, b], p => chat.Text(p));
-    return $"{both}, {await chat.Text(then)}";
+    let both = await Task.All([a, b], p => chat.Text(p, outside: false));
+    return $"{both}, {await chat.Text(then, outside: false)}";
 }
 
 /// One while the other's tool is still running.
 public async string Late(string a, string b, string then) uses Llm, Clock, Agent {
     let chat = Chat(tools: Desk(), model: "claude");
-    let first = chat.Text(a);
+    let first = chat.Text(a, outside: false);
     await Time.Sleep(Duration.Milliseconds(600L));
-    let second = await chat.Text(b);
-    return $"{await first}, {second}, {await chat.Text(then)}";
+    let second = await chat.Text(b, outside: false);
+    return $"{await first}, {second}, {await chat.Text(then, outside: false)}";
 }
 
 public async string Begin(string prompt, string model) uses Llm, Agent {
     let chat = Chat(tools: [GetOrder, Close], model: model);
-    let _ = await chat.Text(prompt);
+    let _ = await chat.Text(prompt, outside: false);
     return chat.Save();
 }
 
@@ -105,7 +105,7 @@ public async string Begin(string prompt, string model) uses Llm, Agent {
 public async string Grown(List<string> prompts, string model) uses Llm, Clock, Agent {
     let chat = Chat(tools: Desk(), system: "You help at a shop.", model: model);
     foreach (prompt in prompts) {
-        let _ = await chat.Text(prompt);
+        let _ = await chat.Text(prompt, outside: false);
     }
     return chat.Save();
 }
@@ -120,16 +120,16 @@ public async string SavedInside(string prompt, string then) uses Llm, Clock, Age
         return true;
     });
     let after = Chat.Open(kept[0], tools: Desk()).Unwrap();
-    return $"{first}, {await after.Text(then)}";
+    return $"{first}, {await after.Text(then, outside: false)}";
 }
 
 /// Goes on with a saved one, whose tools are the same or others now.
 public async string GoOn(string saved, string prompt, bool same) uses Llm, Clock, Agent
     => match Chat.Open(saved, tools: if (same) Desk() else [GetOrder, Wrote]) {
-        Ok(chat) => $"{await chat.Text(prompt)}",
+        Ok(chat) => $"{await chat.Text(prompt, outside: false)}",
         Err(why) => $"{why}",
     };
 
 /// What a conversation says when it can't begin.
 public async string Never(string prompt) uses Llm, Agent
-    => $"{await Chat(tools: [Close, Close], model: "claude").Text(prompt)}, {await Chat(model: "claude").Ask<int>(prompt, maxSteps: 0)}, {await Chat(model: "nobody").Text(prompt)}";
+    => $"{await Chat(tools: [Close, Close], model: "claude").Text(prompt, outside: false)}, {await Chat(model: "claude").Ask<int>(prompt, maxSteps: 0, outside: false)}, {await Chat(model: "nobody").Text(prompt, outside: false)}";

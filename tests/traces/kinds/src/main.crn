@@ -159,7 +159,7 @@ async string Letter() => "hush";
 [Tool(readOnly: false, outside: false)]
 async string Change(string url) uses Net => await Status(url);
 
-async string Helper(string script) uses Net, Llm, Agent => $"{await Agent.Run<string>(script, tools: [Look, LookTwice])}";
+async string Helper(string script) uses Net, Llm, Agent => $"{await Agent.Run<string>(script, tools: [Look, LookTwice], outside: false)}";
 
 /// Ask two helpers at once.
 [Tool(readOnly: true, outside: false)]
@@ -169,7 +169,7 @@ async string Helpers(string one, string two) uses Net, Llm, Agent {
     return (await a) + (await b);
 }
 
-public async bool Ask(string script) uses Net, Llm, Agent, Clock => (await Agent.Run<string>(script, tools: [Look, LookTwice, LookLate, Letter, Helpers])) is Ok(_);
+public async bool Ask(string script) uses Net, Llm, Agent, Clock => (await Agent.Run<string>(script, tools: [Look, LookTwice, LookLate, Letter, Helpers], outside: false)) is Ok(_);
 
 /// Two agents at once.
 public async bool AskTwo(string one, string two) uses Net, Llm, Agent, Clock {
@@ -181,7 +181,7 @@ public async bool AskTwo(string one, string two) uses Net, Llm, Agent, Clock {
 /// An agent that has to ask before it changes anything, and looks something up to answer,
 /// and then something of the program's own.
 public async bool AskFirst(string script, string url) uses Net, Llm, Agent {
-    let ok = (await Agent.Run<string>(script, tools: [Letter, Change], approve: _ => (await Status(url)) == "200")) is Ok(_);
+    let ok = (await Agent.Run<string>(script, tools: [Letter, Change], approve: _ => (await Status(url)) == "200", outside: false)) is Ok(_);
     return (await Status(url)) != "" && ok;
 }
 

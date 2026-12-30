@@ -1,0 +1,57 @@
+error[C0205]: `Run` isn't told whether its prompt holds text from outside
+  --> errors/C0205-outside-not-said.crn:10:64
+   |
+10 | async string Settle(string letter) uses Llm, Agent => $"{await Agent.Run<string>(letter, tools: [Pay])}";
+   |                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ say `outside: true` or `outside: false`
+   = note: `true` where somebody else wrote any of it, a customer, a page or a letter: a tool that could change something then waits for a yes from `approve`. `false` where it is all the program's own
+help: add `outside: true`, which asks before a tool changes something
+10 | async string Settle(string letter) uses Llm, Agent => $"{await Agent.Run<string>(letter, tools: [Pay], outside: true)}";
+
+error[C0205]: `Chat.Text` isn't told whether its prompt holds text from outside
+  --> errors/C0205-outside-not-said.crn:15:28
+   |
+15 |     Console.Print($"{await chat.Text("Which claims are open?")}");
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ say `outside: true` or `outside: false`
+   = note: `true` where somebody else wrote any of it, a customer, a page or a letter: a tool that could change something then waits for a yes from `approve`. `false` where it is all the program's own
+help: add `outside: false`: these words are the program's own
+15 |     Console.Print($"{await chat.Text("Which claims are open?", outside: false)}");
+
+error[C0205]: `Ask` isn't told whether its prompt holds text from outside
+  --> errors/C0205-outside-not-said.crn:16:28
+   |
+16 |     Console.Print($"{await chat.Ask<int>(maxSteps: 2, prompt: "How many claims are open?")}");
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ say `outside: true` or `outside: false`
+   = note: `true` where somebody else wrote any of it, a customer, a page or a letter: a tool that could change something then waits for a yes from `approve`. `false` where it is all the program's own
+help: add `outside: false`: these words are the program's own
+16 |     Console.Print($"{await chat.Ask<int>(maxSteps: 2, prompt: "How many claims are open?", outside: false)}");
+
+error[C0205]: `Chat.Stream` isn't told whether its prompt holds text from outside
+  --> errors/C0205-outside-not-said.crn:17:28
+   |
+17 |     await foreach (part in chat.Stream($"Is claim {4} paid?")) {
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ say `outside: true` or `outside: false`
+   = note: `true` where somebody else wrote any of it, a customer, a page or a letter: a tool that could change something then waits for a yes from `approve`. `false` where it is all the program's own
+help: add `outside: true`, which asks before a tool changes something
+17 |     await foreach (part in chat.Stream($"Is claim {4} paid?", outside: true)) {
+
+error[C0205]: `Asked` isn't told whether its prompt holds text from outside
+  --> errors/C0205-outside-not-said.crn:25:59
+   |
+25 | async string Desk(string letter) uses Llm, Agent => await Asked(letter, approve: _ => false);
+   |                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ say `outside: true` or `outside: false`
+   = note: `true` where somebody else wrote any of it, a customer, a page or a letter: a tool that could change something then waits for a yes from `approve`. `false` where it is all the program's own
+help: add `outside: true`, which asks before a tool changes something
+25 | async string Desk(string letter) uses Llm, Agent => await Asked(letter, approve: _ => false, outside: true);
+
+error[C0205]: `Walls` takes 2 arguments, found 1
+  --> errors/C0205-outside-not-said.crn:29:15
+   |
+29 | Console.Print(Walls(3));
+   |               ^^^^^^^^ missing outside
+
+error[C0205]: `Run` takes 3 to 9 arguments, found 1
+  --> errors/C0205-outside-not-said.crn:32:50
+   |
+32 | async string Empty() uses Llm, Agent => $"{await Agent.Run<string>("hello")}";
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^ missing tools, outside
+

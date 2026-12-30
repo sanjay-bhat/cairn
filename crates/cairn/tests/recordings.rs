@@ -937,7 +937,7 @@ Result<Order, string> GetOrder(long id) => if (id == 7L) Err("no such order") el
 [Tool]
 string Closes() => "six";
 
-public async Result<string, AgentError> Handle(string prompt) uses Llm, Agent => await Agent.Run<string>(prompt, tools: [GetOrder, Closes], model: "fast");
+public async Result<string, AgentError> Handle(string prompt) uses Llm, Agent => await Agent.Run<string>(prompt, tools: [GetOrder, Closes], model: "fast", outside: false);
 "#;
 
 /// An agent's run (decision 0125): the model's half is in the file, and the tools are run.
@@ -994,7 +994,7 @@ fn an_agents_typed_answer_is_a_question_of_its_own() {
     let Some(p) = Project::new("agent-typed") else {
         return;
     };
-    let typed = "\npublic record Seen(int Stars, long Id);\n\npublic async Result<Seen, AgentError> Judge(string prompt) uses Llm, Agent => await Agent.Run<Seen>(prompt, tools: [GetOrder, Closes], model: \"fast\");\n";
+    let typed = "\npublic record Seen(int Stars, long Id);\n\npublic async Result<Seen, AgentError> Judge(string prompt) uses Llm, Agent => await Agent.Run<Seen>(prompt, tools: [GetOrder, Closes], model: \"fast\", outside: false);\n";
     p.write("src/shop.crn", &format!("{SHOP}{typed}"));
     let body = "    Assert.Equal((await Judge(\"agent\")).Unwrap(), Seen(4, 9007199254740993L));";
     p.tests(&[("an order", body)]);
@@ -1076,7 +1076,7 @@ fn a_conversation_is_recorded_a_question_at_a_time() {
     };
     p.write("src/shop.crn", SHOP);
     let body = |second: &str, more: &str| {
-        format!("    let chat = Chat(tools: [GetOrder], model: \"fast\");\n    Assert.Equal(await chat.Text(\"chat\"), Ok(\"chat (1)\"));\n    Assert.Equal(await chat.Text(\"{second}\"), Ok(\"{second} (5)\"));\n{more}")
+        format!("    let chat = Chat(tools: [GetOrder], model: \"fast\");\n    Assert.Equal(await chat.Text(\"chat\", outside: false), Ok(\"chat (1)\"));\n    Assert.Equal(await chat.Text(\"{second}\", outside: false), Ok(\"{second} (5)\"));\n{more}")
     };
     let tests = |body: &str| {
         p.tests(&[("talks", body)]);
@@ -1105,7 +1105,8 @@ fn a_conversation_is_recorded_a_question_at_a_time() {
 
     // One more question goes on from what is there: only it is asked, with the turns before
     // it as their provider wrote them.
-    let more = "    Assert.Equal(await chat.Text(\"and now?\"), Ok(\"and now? (7)\"));";
+    let more =
+        "    Assert.Equal(await chat.Text(\"and now?\", outside: false), Ok(\"and now? (7)\"));";
     tests(&body("my order?", more));
     let said = p.passes(&["--record"]);
     assert!(said.contains("Recorded 1 answer"), "{said}");
@@ -1186,8 +1187,8 @@ fn an_agents_answer_isnt_a_conversations() {
     };
     let stars = "\npublic record Stars(int Stars, long Id);\n";
     p.write("src/shop.crn", &format!("{SHOP}{stars}"));
-    let agent = "    Assert.True(await Agent.Run<Stars>(\"rate it\", tools: [], model: \"fast\") is Ok(_));";
-    let chat = "    let chat = Chat(model: \"fast\");\n    Assert.True(await chat.Ask<Stars>(\"rate it\") is Ok(_));\n    Assert.True(await chat.Text(\"again\") is Ok(_));";
+    let agent = "    Assert.True(await Agent.Run<Stars>(\"rate it\", tools: [], model: \"fast\", outside: false) is Ok(_));";
+    let chat = "    let chat = Chat(model: \"fast\");\n    Assert.True(await chat.Ask<Stars>(\"rate it\", outside: false) is Ok(_));\n    Assert.True(await chat.Text(\"again\", outside: false) is Ok(_));";
     let write = |tests: &[(&str, &str)]| {
         p.tests(tests);
         let path = "tests/a.crn";

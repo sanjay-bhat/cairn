@@ -8179,14 +8179,25 @@ impl Checker<'_> {
                         def.name.clone(),
                         def.generics.iter().map(|_| Ty::Unknown).collect(),
                     );
-                    return match &case.fields {
-                        None => self_ty,
-                        Some(fs) => Ty::Func(
-                            fs.iter().map(|f| f.ty.erase_params()).collect(),
-                            Box::new(self_ty),
-                            Caps::default(),
-                        ),
+                    let Some(fs) = &case.fields else {
+                        return self_ty;
                     };
+                    // No function either, as `Some` and a record's name aren't.
+                    let made = format!("{}.{}", crate::project::short(&def.name), case.name);
+                    let holds: Vec<String> = (fs.iter()).map(|f| symbols::camel(&f.name)).collect();
+                    let given = holds.join(", ");
+                    let from = match holds.as_slice() {
+                        [one] => one.clone(),
+                        _ => format!("({given})"),
+                    };
+                    self.err(
+                        Diagnostic::error("C0207", format!("`{made}` has to be called"), name.span)
+                            .with_label(format!("it holds {}", count(fs.len(), "value")))
+                            .with_note(format!(
+                                "as in `{made}({given})`; where a function goes, `{from} => {made}({given})`"
+                            )),
+                    );
+                    return Ty::Unknown;
                 }
                 if let Some(m) = def.method(&name.name) {
                     if !m.is_static {

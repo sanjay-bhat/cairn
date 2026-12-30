@@ -46,7 +46,9 @@ test("a database somebody saves to without a pause is copied, as it was at one m
   raw(root, "insert into people (name) with n (i) as (select 1 union all select i + 1 from n where i < 40000) select hex(zeroblob(500)) from n");
   const stop = await saver(root);
   const slow = copyOf(root).then((made) => ({ made }), (why) => ({ why }));
-  const late = new Promise((r) => setTimeout(r, 6_000, { why: new Error("it wasn't done in 6 seconds") }).unref());
+  // One that began again at each save would never end. A slow machine's own copy took more than
+  // six seconds once (Windows, 30 December 2026), so this only has to be less than for ever.
+  const late = new Promise((r) => setTimeout(r, 30_000, { why: new Error("it wasn't done in 30 seconds") }).unref());
   const { made, why } = await Promise.race([slow, late]);
   const now = people(root);
   await stop();

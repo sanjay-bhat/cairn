@@ -340,6 +340,22 @@ test("a folder swapped for a link while it is written to has nothing written out
   yes(good > 0, "it never wrote anything");
 });
 
+test("a file that is saved again while it is looked at is looked at again", async () => {
+  const root = project();
+  const at = join(root, "data/a.txt");
+  const sys = await filesSystem("after");
+  let gone = 1;
+  const realpath = async (p, ...more) => {
+    if (p === at && gone-- > 0) throw Object.assign(new Error("no such file"), { code: "ENOENT" });
+    return await sys.fs.realpath(p, ...more);
+  };
+  const f = makeFiles({ ...sys, fs: { ...sys.fs, realpath } }, { grants: await filesGrants(sys, ["Fs(./data)"], root, ["cairn.toml", "src"]), base: root });
+  same(await f.text("data/a.txt", []), "inside");
+  yes(gone < 0, "it was looked at once");
+  // One that isn't there at all is still said not to be.
+  await fails(f.text("data/none.txt", []), "NotFound", /^data\/none\.txt$/);
+});
+
 test("a folder swapped between two looks at what was opened gives nothing from outside", async () => {
   for (const sys of windows ? [system] : [system, await filesSystem("after")]) {
     const root = project();
@@ -1239,6 +1255,7 @@ const DEFENCES = {
     cut("it is written beside its place", "const h = await open(folder, made, p, MAKE, mode);", "const h = await fs.open(folder.of(last(p)), \"w\"); await fs.writeFile(folder.of(made), bytes);"),
     cut("who may read it is kept", "const mode = was === null ? 0o666 : Number(was.mode & 0o777n);", "const mode = 0o666;"),
   ],
+  "a file that is saved again while it is looked at is looked at again": [cut("one that has gone is opened once more", 'if (e?.code === "ENOENT") return false;', "")],
   "a folder swapped between two looks at what was opened gives nothing from outside": [cut("it is looked at more than once", "const FILES_LOOKS = 5;", "const FILES_LOOKS = 1;")],
   "a folder swapped between the two names a save is given has nothing put outside": [
     cut("its name is said from the folder it was made in", "folder.of(apart ? `${part}/../${last(p)}` : last(p))", "folder.of(last(p))"),

@@ -377,11 +377,17 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
   // it should be. So both are asked several times over: each time more, another program has to
   // swap it twice more, each at its moment.
   const named = async (is, full, name) => {
-    for (let i = 0; i < FILES_LOOKS; i++) {
-      if (!(await direct(full))) throw linked(name);
-      if (!same(is, await fs.lstat(full, { bigint: true }))) return false;
+    try {
+      for (let i = 0; i < FILES_LOOKS; i++) {
+        if (!(await direct(full))) throw linked(name);
+        if (!same(is, await fs.lstat(full, { bigint: true }))) return false;
+      }
+      return true;
+    } catch (e) {
+      // Gone, or another has just taken its place, of which Bun says the same: opening it again tells.
+      if (e?.code === "ENOENT") return false;
+      throw e;
     }
-    return true;
   };
 
   // Gives `f` a way to spell a name in the folder that `parts` leads to, for as long as it runs.

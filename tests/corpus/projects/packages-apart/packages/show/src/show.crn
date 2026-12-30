@@ -1,0 +1,20 @@
+using Shapes;
+
+public interface IShow {
+    string Show();
+    string Loud() => Show() + "!";
+    string Label => "show " + Show();
+}
+extend Dot : IShow {
+    public string Show() => $"dot at {X()}";
+    int X() => this.Sum;
+}
+extend Box<T> : IShow {
+    public string Show() => "a box";
+}
+public string All<T>(List<T> xs) where T : IShow {
+    var out = "";
+    foreach (x in xs) { out = out + x.Show() + " " + x.Loud() + " " + x.Label + "; "; }
+    return out;
+}
+public string One(IShow x) => x.Show() + x.Loud() + x.Label;

@@ -169,7 +169,11 @@ impl Check<'_> {
                 let target = self.level_of(&x.target).unwrap_or(Vis::Public);
                 if let TypeKind::Named { path, .. } = &x.target.kind {
                     let name = path.to_string();
-                    self.types(&x.implements, short(&name), target);
+                    // That another package's type is one of an interface of this one's is no
+                    // part of what that package offers, and is seen where the interface is.
+                    if !self.names.is_another_s(&name, path.span) {
+                        self.types(&x.implements, short(&name), target);
+                    }
                 }
                 self.members(&x.members, target);
             }

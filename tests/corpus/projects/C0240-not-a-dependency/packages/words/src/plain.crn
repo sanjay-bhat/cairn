@@ -1,0 +1,4 @@
+extend string {
+    public string Plain() => this.ToLower();
+}
+public int Count() => 1;

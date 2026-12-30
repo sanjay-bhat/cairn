@@ -112,6 +112,8 @@ pub struct TypeDef {
     /// written in a pattern and on a line of JSON too: ask with `seen_field` and `seen_case`
     /// what `x.Name` is.
     pub own: HashSet<String>,
+    /// What it has from others than its own package (decision 0145).
+    pub apart: super::packages::Apart,
 }
 
 /// The places of a type's members in its lists, made the first time one is asked for. Reading
@@ -155,6 +157,7 @@ pub fn js_value_def() -> TypeDef {
         opaque: false,
         places: Places::default(),
         own: HashSet::new(),
+        apart: Default::default(),
     }
 }
 
@@ -195,6 +198,7 @@ pub fn patch_def() -> TypeDef {
         opaque: false,
         places: Places::default(),
         own: HashSet::new(),
+        apart: Default::default(),
     }
 }
 
@@ -281,6 +285,7 @@ pub fn js_error_def() -> TypeDef {
         opaque: false,
         places: Places::default(),
         own: HashSet::new(),
+        apart: Default::default(),
     }
 }
 
@@ -312,6 +317,13 @@ impl TypeDef {
 
     pub fn field_at(&self, name: &str) -> Option<usize> {
         self.place(0, &self.fields, name, |f| &f.name)
+    }
+
+    /// The interfaces whose defaults give it members, to the file whose view this is: not one
+    /// that a package made it in a namespace the file doesn't open (decision 0145).
+    pub fn seen_interfaces(&self) -> impl Iterator<Item = &Ty> {
+        let shut = |i: &Ty| matches!(i, Ty::Named(n, _) if self.apart.unopened.contains(n));
+        self.implements.iter().filter(move |i| !shut(i))
     }
 
     /// The field `x.Name` reads, unless the program gave the type a member of that name.
@@ -384,7 +396,7 @@ pub struct ConstSig {
     pub span: Span,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Symbols {
     /// Shared, as each use of a type reads all of it.
     pub types: HashMap<String, std::sync::Arc<TypeDef>>,
@@ -1435,11 +1447,19 @@ fn wheres(r: &Resolver, f: &ast::FnDecl, generics: &[String], diags: &mut Vec<Di
 
 /// The error for a name that a namespace has and keeps from the file it is written in
 /// (decision 0039): it is `private` to another file, or the entry file's.
-pub fn out_of_reach(name: &str, unseen: &crate::project::Unseen, span: Span) -> Diagnostic {
+pub fn out_of_reach(name: &str, unseen: crate::project::Unseen, span: Span) -> Diagnostic {
     let name = crate::project::short(name);
     let path = &unseen.path;
     match unseen.why {
         crate::project::Why::Private => private_to(name, path, span),
+        crate::project::Why::Package => not_public(name, path, span),
+        crate::project::Why::NotNeeded => Diagnostic::error(
+            "C0240",
+            format!("`{name}` is in the package `{path}`, which this one doesn't use"),
+            span,
+        )
+        .with_label("not in this package's `[dependencies]`")
+        .with_note(format!("a package can name only what its own `cairn.toml` names: add `{path}` under `[dependencies]` there")),
         crate::project::Why::Entry => Diagnostic::error(
             "C0245",
             format!("`{name}` is declared in {path}, the entry file, and no other file sees the entry file"),
@@ -1448,6 +1468,18 @@ pub fn out_of_reach(name: &str, unseen: &crate::project::Unseen, span: Span) -> 
         .with_label("out of reach from here")
         .with_note("the entry file is the top of the program; what other files need belongs in another file"),
     }
+}
+
+/// The error for a use of something that another package has and doesn't call `public`: `what`
+/// is its name, or `Type.Member`.
+pub fn not_public(what: &str, package: &str, span: Span) -> Diagnostic {
+    let whose = match package {
+        "" => "the program that uses this package".to_string(),
+        name => format!("the package `{name}`"),
+    };
+    Diagnostic::error("C0246", format!("`{what}` is {whose}'s own"), span)
+        .with_label("it isn't `public`")
+        .with_note("what a package doesn't call `public`, only its own files can use")
 }
 
 /// The error for a use of something written `private` in another file: `what` is its
@@ -1612,6 +1644,7 @@ fn collect_all(
                     opaque: item.opaque,
                     places: Places::default(),
                     own: HashSet::new(),
+                    apart: Default::default(),
                 };
                 let mut taken = names_of(&def);
                 members(
@@ -1643,6 +1676,7 @@ fn collect_all(
                     opaque: item.opaque,
                     places: Places::default(),
                     own: HashSet::new(),
+                    apart: Default::default(),
                 };
                 let mut taken = names_of(&def);
                 members(
@@ -1723,6 +1757,10 @@ fn collect_all(
                     opaque: item.opaque,
                     places: Places::default(),
                     own: HashSet::new(),
+                    apart: super::packages::Apart {
+                        grows: (item.attrs.iter()).any(|a| a.path.to_string() == "MayGrow"),
+                        ..Default::default()
+                    },
                 };
                 let mut taken = names_of(&def);
                 members(
@@ -1753,6 +1791,7 @@ fn collect_all(
                     opaque: false,
                     places: Places::default(),
                     own: HashSet::new(),
+                    apart: Default::default(),
                 };
                 let mut taken = names_of(&def);
                 members(
@@ -1777,12 +1816,10 @@ fn collect_all(
     // And of a type of the library's, the names it has without the program. The library's own
     // blocks come first, so that they are among them.
     let mut had: HashMap<String, HashSet<String>> = HashMap::new();
+    // What a package gave a type that isn't its own, by the type and the package.
+    let mut taken_apart: HashMap<(String, usize), HashSet<String>> = HashMap::new();
     let ours = |item: &&&ast::Item| super::std_ns::is_std(item.span);
-    let library = items.iter().filter(ours);
-    for item in library.chain(items.iter().filter(|i| !ours(i))) {
-        let ItemKind::Extend(x) = &item.kind else {
-            continue;
-        };
+    let named = |x: &ast::ExtendDecl| {
         // `extend int?`, `extend (int, int)`: no name, so not a type the program declared.
         let name = match &x.target.kind {
             AstTypeKind::Named { path, .. } => match names {
@@ -1793,10 +1830,59 @@ fn collect_all(
         };
         // `extend Std.Time.Duration`: the same type as by its short name (decision 0081).
         let known = |name: &str| type_names.contains_key(name);
-        let name = match std_in_full(&name, known) {
+        match std_in_full(&name, known) {
             Some(short) if known(&short) => short,
             _ => name,
+        }
+    };
+    let packages = names.filter(|n| n.has_packages());
+    // The package a type is of, or none for one of the library's.
+    let owner = |symbols: &Symbols, n: &crate::project::Names, name: &str| {
+        let def = symbols.types.get(name)?;
+        (!def.is_the_librarys()).then(|| n.package(def.span))
+    };
+    let library = items.iter().filter(ours);
+    let mut others: Vec<&&ast::Item> = items.iter().filter(|i| !ours(i)).collect();
+    if let Some(n) = packages {
+        // What a type's own package gives it first: that is its own to the others.
+        others.sort_by_key(|i| match &i.kind {
+            ItemKind::Extend(x) => owner(&symbols, n, &named(x)) != Some(n.package(i.span)),
+            _ => false,
+        });
+    }
+    for item in library.chain(others) {
+        let ItemKind::Extend(x) = &item.kind else {
+            continue;
         };
+        let name = named(x);
+        // The names, where the block is about a type of somebody else's, and there are
+        // packages for it to matter to.
+        let apart = packages.filter(|n| {
+            !super::std_ns::is_std(item.span)
+                && owner(&symbols, n, &name) != Some(n.package(item.span))
+        });
+        let mut implements: Vec<ast::Type> = x.implements.clone();
+        if let Some(n) = apart {
+            let here = n.package(item.span);
+            let of = owner(&symbols, n, &name);
+            // One of the language's own types is no interface at all, which C0229 says.
+            let declared = symbols.types.contains_key(&name);
+            implements.retain(|t| {
+                let AstTypeKind::Named { path, .. } = &t.kind else {
+                    return true;
+                };
+                let written = path.to_string();
+                let i = n.full(&written, path.span);
+                let theirs = owner(&symbols, n, i);
+                let both_the_librarys = here == 0 && of.is_none() && theirs.is_none();
+                let may = theirs == Some(here) || both_the_librarys;
+                if may || !declared || resolver.gone(t, &[]).is_some() {
+                    return true;
+                }
+                diags.push(neither(n, &name, of, i, theirs, t.span));
+                false
+            });
+        }
         let Some(def) = symbols.types.get_mut(&name) else {
             if type_names.contains_key(&name) {
                 continue;
@@ -1839,6 +1925,7 @@ fn collect_all(
                         opaque: false,
                         places: Places::default(),
                         own: HashSet::new(),
+                        apart: Default::default(),
                     };
                     let i = symbols.std_ext.len();
                     symbols.std_ext_of.insert(target.clone(), i);
@@ -1850,6 +1937,15 @@ fn collect_all(
             symbols.std_ext_at.insert(x.target.span, at);
             let def = &mut symbols.std_ext[at].1;
             def.places = Places::default();
+            if let Some(n) = apart {
+                let here = n.package(item.span);
+                let has = |name: &str| super::stdlib::has_member(&target, name);
+                let taken = taken_apart.entry((def.name.clone(), here)).or_default();
+                let whose = (here, true);
+                let block = given_apart(def, x, &resolver, &[], &has, whose, taken, diags);
+                super::packages::keep_apart(def, &block, &x.members, n);
+                continue;
+            }
             let taken = taken_by.entry(def.name.clone()).or_default();
             for name in x.members.iter().filter_map(member_name) {
                 if super::stdlib::EVERY.contains(&name.name.as_str()) {
@@ -1857,7 +1953,7 @@ fn collect_all(
                 } else if super::stdlib::has_member(&target, &name.name)
                     && !taken.contains(&name.name)
                 {
-                    diags.push(hides(&target.to_string(), name));
+                    diags.push(hides(&target.to_string(), name, true));
                     def.own.insert(name.name.clone());
                 }
             }
@@ -1871,22 +1967,39 @@ fn collect_all(
         let already = def.implements.clone();
         resolver.said_twice(
             &name,
-            &x.implements,
+            &implements,
             &generics,
             &already,
             x.target.span.end,
             diags,
         );
-        def.implements
-            .extend(resolver.implements(&x.implements, &generics, diags));
+        let implements = resolver.implements(&implements, &generics, diags);
+        if apart.is_some() {
+            let by = implements.iter().map(|i| (i.clone(), x.target.span));
+            def.apart.by.extend(by);
+        }
+        def.implements.extend(implements);
+        if let Some(n) = apart {
+            let here = n.package(item.span);
+            // What it keeps to its own package is nothing to this one.
+            let had = had.entry(name.clone()).or_insert_with(|| {
+                let kept = |n: &String| {
+                    def.private_members.contains_key(n) || def.apart.inside.contains_key(n)
+                };
+                every_name(def).into_iter().filter(|n| !kept(n)).collect()
+            });
+            let has = |name: &str| had.contains(name);
+            let whose = (here, def.is_the_librarys());
+            let taken = taken_apart.entry((name, here)).or_default();
+            let block = given_apart(def, x, &resolver, &generics, &has, whose, taken, diags);
+            super::packages::keep_apart(def, &block, &x.members, n);
+            continue;
+        }
         let taken = taken_by
             .entry(name.clone())
             .or_insert_with(|| names_of(def));
         if def.is_the_librarys() && !super::std_ns::is_std(x.target.span) {
-            let had = had.entry(name).or_insert_with(|| {
-                let cases = def.cases.iter().map(|c| c.name.clone());
-                names_of(def).into_iter().chain(cases).collect()
-            });
+            let had = had.entry(name).or_insert_with(|| every_name(def));
             for name in x.members.iter().filter_map(member_name) {
                 if had.remove(&name.name) {
                     give_way(def, name, taken, diags);
@@ -2161,7 +2274,12 @@ fn members(
         // What the standard library doesn't call public is its own, though it can't say
         // `private` of what another of its files uses: a program that used it would break
         // when it went.
-        if m.private || (!m.public && super::std_ns::is_std(m.span)) {
+        let private = m.private || (!m.public && super::std_ns::is_std(m.span));
+        // Without a word it is its package's own, which says something where there are others.
+        // What an interface asks for is as `public` as it is, and is written without the word.
+        let packages = r.names.is_some_and(|n| n.has_packages());
+        let inside = packages && !m.public && def.kind != DefKind::Interface;
+        if private || inside {
             let at = match &m.kind {
                 ItemKind::Function(f) | ItemKind::Extern(f) => {
                     Some((f.name.name.as_str(), f.name.span))
@@ -2172,7 +2290,11 @@ fn members(
                 _ => None,
             };
             if let Some((name, span)) = at {
-                def.private_members.entry(name.to_string()).or_insert(span);
+                let kept = match private {
+                    true => &mut def.private_members,
+                    false => &mut def.apart.inside,
+                };
+                kept.entry(name.to_string()).or_insert(span);
             }
         }
         match &m.kind {
@@ -2249,7 +2371,7 @@ fn give_way(
     let inside = def.opaque && (def.field(n).is_some() || def.case(n).is_some());
     let offered = !inside && !def.private_members.contains_key(n);
     if offered {
-        diags.push(hides(&def.name, name));
+        diags.push(hides(&def.name, name, true));
     }
     let apart = super::std_ns::unsaid(n);
     for m in def.methods.iter_mut().filter(|m| m.name == *n) {
@@ -2292,17 +2414,127 @@ fn kept_member(owner: &str, name: &ast::Ident) -> Diagnostic {
     )
 }
 
-fn hides(owner: &str, name: &ast::Ident) -> Diagnostic {
+/// `library_s`: what it hides is the library's, and not another package's.
+fn hides(owner: &str, name: &ast::Ident, library_s: bool) -> Diagnostic {
     let n = &name.name;
+    let whose = match library_s {
+        true => "the library's",
+        false => "the type's own",
+    };
     Diagnostic::warning(
         "C0324",
         format!("`{owner}` already has a member `{n}`, and this one is used in its place"),
         name.span,
     )
-    .with_label("hides the library's")
+    .with_label(format!("hides {whose}"))
     .with_note(format!(
-        "all of this program's code means this one by `.{n}`, its own body too: take it out if the library's does the same, or give it a name of its own"
+        "all of this program's code means this one by `.{n}`, its own body too: take it out if {whose} does the same, or give it a name of its own"
     ))
+}
+
+/// C0211: a package adds a `public` member to a type that has one by that name. Whoever opened
+/// the package would have got it for the one they know, so there is no such package.
+fn in_its_place(owner: &str, name: &ast::Ident) -> Diagnostic {
+    Diagnostic::error(
+        "C0211",
+        format!("`{owner}` already has a member `{}`", name.name),
+        name.span,
+    )
+    .with_label("and a package can't put another in its place")
+    .with_note("whoever opened the package would get this one for the one they know: give it a name of its own, or leave out `public` to keep it to the package")
+}
+
+/// C0328: a block says that a type implements an interface, and neither is its package's
+/// (decision 0145). Two packages could say it, each its own way.
+fn neither(
+    n: &crate::project::Names,
+    ty: &str,
+    of: Option<usize>,
+    interface: &str,
+    theirs: Option<usize>,
+    at: Span,
+) -> Diagnostic {
+    let whose = |of: Option<usize>| match of {
+        None => "the library's".to_string(),
+        Some(0) => "the program's".to_string(),
+        Some(p) => format!("the package `{}`'s", n.package_name(p)),
+    };
+    let (ty, interface) = (crate::project::short(ty), crate::project::short(interface));
+    Diagnostic::error(
+        "C0328",
+        format!("`{ty}` can't be made `{interface}` here"),
+        at,
+    )
+    .with_label(format!(
+        "`{ty}` is {}, and `{interface}` is {}",
+        whose(of),
+        whose(theirs)
+    ))
+    .with_note(format!(
+        "only the package that has the type or the interface says so, or two could, each in its own way: put the `{ty}` in a record of your own, and make that `{interface}`"
+    ))
+}
+
+/// Every name a type has something by: its members and its cases.
+fn every_name(def: &TypeDef) -> HashSet<String> {
+    let cases = def.cases.iter().map(|c| c.name.clone());
+    names_of(def).into_iter().chain(cases).collect()
+}
+
+/// The members of a block by which a package, or the program, extends a type that isn't its
+/// own, on their own. `has` says whether the type has one by a name already; `whose` is the
+/// number of the package that extends it, and whether the type is the library's; `taken` is
+/// what the package gave it before.
+#[allow(clippy::too_many_arguments)]
+fn given_apart(
+    def: &TypeDef,
+    x: &ast::ExtendDecl,
+    r: &Resolver,
+    generics: &[String],
+    has: &dyn Fn(&str) -> bool,
+    (here, library_s): (usize, bool),
+    taken: &mut HashSet<String>,
+    diags: &mut Vec<Diagnostic>,
+) -> TypeDef {
+    let owner = crate::project::short(&def.name);
+    for item in &x.members {
+        let Some(id) = member_name(item) else {
+            continue;
+        };
+        // Every value has these, and the language calls them itself: only the package that has
+        // the type says what they do.
+        if super::stdlib::EVERY.contains(&id.name.as_str()) {
+            diags.push(kept_member(owner, id));
+            continue;
+        }
+        if !has(&id.name) {
+            continue;
+        }
+        if here != 0 && library_s && item.public && !super::packages::later(&def.name, &id.name) {
+            diags.push(in_its_place(owner, id));
+        } else {
+            diags.push(hides(owner, id, library_s));
+        }
+    }
+    let mut block = TypeDef {
+        name: def.name.clone(),
+        kind: def.kind,
+        generics: def.generics.clone(),
+        fields: Vec::new(),
+        cases: Vec::new(),
+        methods: Vec::new(),
+        properties: Vec::new(),
+        ctor: None,
+        implements: Vec::new(),
+        span: def.span,
+        private_members: HashMap::new(),
+        opaque: false,
+        places: Places::default(),
+        own: HashSet::new(),
+        apart: Default::default(),
+    };
+    members(r, &x.members, generics, &mut block, taken, diags);
+    block
 }
 
 /// The names of a type's fields, properties and methods, which share one space.

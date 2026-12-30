@@ -2581,6 +2581,8 @@ struct FnGen<'g, 'a> {
     returns_this: bool,
     /// In generic code: what each generic parameter stands for in this copy.
     subst: Vec<(String, Ty)>,
+    /// And what each has to be (`where T : IShow`).
+    bounds: Vec<(String, Vec<Ty>)>,
     /// Values are going to or from the project's database (`db.rs`).
     stored: bool,
     /// Expressions whose type arguments came from where they're used (see `expr_inner`).
@@ -2645,6 +2647,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             home: None,
             returns_this: false,
             subst: Vec::new(),
+            bounds: Vec::new(),
             stored: false,
             refined: HashMap::new(),
             hidden: 0,
@@ -2669,7 +2672,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             locals: self.locals,
             code: self.code,
             marks: self.marks,
-            name,
+            name: crate::project::written(&name).into_owned(),
             type_index: None,
         }
     }
@@ -3279,6 +3282,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return true;
         }
         self.home.as_ref().is_some_and(|home| {
+            let name = &*self.m.member_name(home, name, Span::at(self.at));
             self.m.property_of(home, name).is_none() && self.m.method_sig(home, name).is_none()
         })
     }
@@ -3298,7 +3302,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return self.global(name);
         }
         if let (Some(obj), Some(owner)) = (self.this, &self.owner) {
-            let hidden = self.m.hidden(owner, name, Span::at(self.at));
+            let (goes, hidden) = self.goes(None, owner, name, Span::at(self.at));
             if let Some((field, ty)) = self.m.field_of(owner, name).filter(|_| !hidden) {
                 return Some(Var::Field {
                     obj,
@@ -3307,7 +3311,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     ty,
                 });
             }
-            if self.m.property_of(owner, name).is_some() || self.m.method_sig(owner, name).is_some()
+            if self.m.property_of(owner, &goes).is_some()
+                || self.m.method_sig(owner, &goes).is_some()
             {
                 return None;
             }
@@ -3513,10 +3518,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// `typed` says that the call has type arguments (`Buffer<int>(n)`).
     pub(super) fn language_s_own(&self, name: &str, typed: bool) -> bool {
         let method = match (&self.owner, self.not_the_interfaces(name)) {
-            (Some(owner), false) => self
-                .m
-                .method_sig(owner, name)
-                .is_some_and(|sig| !typed || !sig.generics.is_empty()),
+            (Some(owner), false) => {
+                let (goes, _) = self.goes(None, owner, name, Span::at(self.at));
+                (self.m.method_sig(owner, &goes))
+                    .is_some_and(|sig| !typed || !sig.generics.is_empty())
+            }
             _ => false,
         };
         self.called(name, typed).is_none()
@@ -4355,10 +4361,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if let Some(written) = self.constant(&id.name, span) {
                     return written;
                 }
-                let method = self
-                    .owner
-                    .clone()
-                    .is_some_and(|o| self.m.method_sig(&o, &id.name).is_some());
+                let method = self.owner.clone().is_some_and(|o| {
+                    let (goes, _) = self.goes(None, &o, &id.name, span);
+                    self.m.method_sig(&o, &goes).is_some()
+                });
                 let what = match id.name.as_str() {
                     "None" => "optional values".to_string(),
                     _ if method => "a method used as a value".to_string(),
@@ -5453,7 +5459,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 // Inside a method, the type's own methods come next, as in the checker.
                 let mine = !self.not_the_interfaces(&id.name);
                 if let (Some(this), Some(owner), true) = (self.this, self.owner.clone(), mine) {
-                    let name = self.m.member_name(&owner, &id.name, id.span);
+                    let (name, _) = self.goes(None, &owner, &id.name, id.span);
                     let sig = self.m.method_sig(&owner, &name);
                     if let Some(sig) = sig.filter(|s| !typed || !s.generics.is_empty()) {
                         if !sig.is_static {
@@ -5594,11 +5600,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     Ty::TypeName(tn) => Ty::Named(tn.clone(), Vec::new()),
                     t => t.clone(),
                 };
+                let written = &name.name;
+                let (goes, hidden) = self.goes(Some(base), &known, written, name.span);
                 let name = &Ident {
-                    name: (self.m.member_name(&known, &name.name, name.span)).into_owned(),
+                    name: goes,
                     span: name.span,
                 };
-                let hidden = self.m.hidden(&known, &name.name, name.span);
                 // `await task.WithTimeout(limit)` (decision 0077): `Std.Time`'s
                 // `Time.Bound(task, limit)`, as the checker has it.
                 if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" && !added {
@@ -5769,12 +5776,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     };
                     if let Some((t, def)) = added {
                         let t = t.clone();
-                        if def
-                            .methods
-                            .iter()
-                            .any(|m| m.name == name.name && m.is_static)
-                        {
-                            return self.method_call(&t, &name.name, args, callee.span, span);
+                        let goes = self.m.member_name(&t, written, name.span).into_owned();
+                        if def.methods.iter().any(|m| m.name == goes && m.is_static) {
+                            return self.method_call(&t, &goes, args, callee.span, span);
                         }
                     }
                 }

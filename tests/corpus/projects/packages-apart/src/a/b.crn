@@ -1,0 +1,7 @@
+using Shapes;
+using Show;
+
+public string Other(Dot d) => d.Show() + "|" + d.Loud() + "|" + d.Label + "|" + d.Mine();
+extend Dot {
+    public string Mine() => "mine " + Name();
+}

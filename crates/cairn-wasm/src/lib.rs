@@ -378,7 +378,13 @@ pub fn request(input: &str) -> Reply {
             tree = format!(",\"tree\":[{}]", all.join(","));
         }
         return Reply {
-            json: format!("{{\"ok\":true,\"npm\":[{}]{tree}}}", names.join(",")),
+            json: format!(
+                "{{\"ok\":true,\"npm\":[{}],\"packages\":[{}]{tree}}}",
+                names.join(","),
+                (manifest.dependencies.iter().map(|d| json_str(&d.path)))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
             wasm: Vec::new(),
         };
     }
@@ -422,33 +428,14 @@ pub fn request(input: &str) -> Reply {
             Ok(m) => m,
             Err(why) => return broken(why),
         };
-        let mut found = Vec::new();
-        for f in p.get("files").as_array() {
-            let path = f.get("path").as_str().unwrap_or("").to_string();
-            db.set_file(&path, f.get("text").as_str().unwrap_or(""));
-            found.push(cairn_compiler::manifest::Found {
-                folders: f
-                    .get("folders")
-                    .as_array()
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect(),
-                path,
-                folder: f.get("folder").as_str().unwrap_or("").to_string(),
-                test: f.get("test").as_bool() == Some(true),
-            });
-        }
-        let layout =
-            match cairn_compiler::manifest::layout(&manifest, found, &shown).and_then(|l| {
-                cairn_compiler::manifest::with_database(l, &manifest, || {
-                    migrations(p.get("migrations"))
-                })
-            }) {
-                Ok(l) => l,
-                Err(why) => return broken(why),
-            };
-        let paths: Vec<String> = layout.members.iter().map(|m| m.path.clone()).collect();
+        let mut keep = |path: &str, text: &str| {
+            db.set_file(path, text);
+        };
+        let layout = match layout_of(p, &manifest, &shown, &mut keep) {
+            Ok(l) => l,
+            Err(why) => return broken(why),
+        };
+        let paths: Vec<String> = layout.own().map(|m| m.path.clone()).collect();
         db.set_project(layout);
         // What npm installed, held to the pins, where the command needs the modules.
         if req.get("pins").as_bool() == Some(true) {
@@ -567,6 +554,16 @@ pub fn request(input: &str) -> Reply {
         }
     }
     if command == "check" {
+        // A package's file that doesn't build is no file of this project's, and stops it.
+        for (path, diags) in db.broken_packages() {
+            errors += diags.len();
+            let source = SourceFile::new(path.clone(), db.text(&path).to_string());
+            for d in &diags {
+                stderr.push_str(&d.render(&source));
+                stderr.push('\n');
+                items.push(d.to_json(&source));
+            }
+        }
         // `--format json`, as the native command writes it.
         let report = format!(
             "{{\"checked\":{},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]}}\n",
@@ -611,7 +608,7 @@ pub fn request(input: &str) -> Reply {
             };
             match built {
                 Ok(w) => {
-                    let members = db.layout().map_or(&[][..], |l| &l.members);
+                    let members = db.layout().into_iter().flat_map(|l| l.own());
                     for m in members {
                         if m.role != cairn_compiler::project::Role::Test {
                             let source =
@@ -950,27 +947,13 @@ pub fn test_request(input: &str) -> Reply {
             continue;
         }
         let shown = p.get("shown").as_str().unwrap_or("cairn.toml").to_string();
-        let found: Vec<cairn_compiler::manifest::Found> = p
-            .get("files")
-            .as_array()
-            .iter()
-            .map(|f| {
-                let (path, text) = text_of(f);
-                texts.insert(path.clone(), text);
-                cairn_compiler::manifest::Found {
-                    folders: strings(f.get("folders")),
-                    path,
-                    folder: f.get("folder").as_str().unwrap_or("").to_string(),
-                    test: f.get("test").as_bool() == Some(true),
-                }
-            })
-            .collect();
+        let mut keep = |path: &str, text: &str| {
+            texts.insert(path.to_string(), text.to_string());
+        };
         laid.push(
             cairn_compiler::manifest::read(p.get("manifest").as_str().unwrap_or(""), &shown)
                 .and_then(|m| {
-                    let l = cairn_compiler::manifest::layout(&m, found, &shown)?;
-                    let given = || migrations(p.get("migrations"));
-                    let l = cairn_compiler::manifest::with_database(l, &m, given)?;
+                    let l = layout_of(p, &m, &shown, &mut keep)?;
                     Ok((m, l))
                 })
                 .map_err(String::from),
@@ -1257,7 +1240,60 @@ pub extern "C" fn cairn_out_len(slot: u32) -> usize {
     OUT.with(|o| o.borrow()[(slot as usize).min(1)].len())
 }
 
-/// The strings of a request's list, or none.
+/// The project that `p` holds, as `project.mjs` read it, with its packages: `keep` is given
+/// every file's path and text.
+fn layout_of(
+    p: &cairn_compiler::json::Value,
+    manifest: &cairn_compiler::manifest::Manifest,
+    shown: &str,
+    keep: &mut dyn FnMut(&str, &str),
+) -> Result<cairn_compiler::project::Layout, Broken> {
+    use cairn_compiler::json::Value;
+    use cairn_compiler::packages::{join, leads, Read};
+    let text = |v: &Value, k: &str| v.get(k).as_str().unwrap_or("").to_string();
+    let mut files = |p: &Value| -> Vec<cairn_compiler::manifest::Found> {
+        let found = p.get("files").as_array().iter().map(|f| {
+            let path = text(f, "path");
+            keep(&path, f.get("text").as_str().unwrap_or(""));
+            cairn_compiler::manifest::Found {
+                folders: strings(f.get("folders")),
+                path,
+                folder: text(f, "folder"),
+                test: f.get("test").as_bool() == Some(true),
+            }
+        });
+        found.collect()
+    };
+    let uses = |p: &Value, m: &cairn_compiler::manifest::Manifest, shown: &str| {
+        let at = p.get("uses").as_array();
+        let each = m.dependencies.iter().enumerate();
+        let each = each.map(|(i, d)| {
+            let at = at.get(i).and_then(Value::as_str).map(str::to_string);
+            leads(d, at, &text(p, "folder"), shown)
+        });
+        each.collect::<Result<Vec<_>, Broken>>()
+    };
+    let own = files(p);
+    let used = uses(p, manifest, shown)?;
+    let mut packages = Vec::new();
+    for one in p.get("packages").as_array() {
+        let shown = text(one, "shown");
+        let manifest = cairn_compiler::manifest::read(&text(one, "manifest"), &shown)?;
+        packages.push(Read {
+            folder: text(one, "folder"),
+            files: files(one),
+            uses: uses(one, &manifest, &shown)?,
+            shown,
+            manifest,
+        });
+    }
+    let layout = cairn_compiler::manifest::layout(manifest, own, shown)?;
+    let layout = cairn_compiler::manifest::with_database(layout, manifest, || {
+        migrations(p.get("migrations"))
+    })?;
+    join(layout, &used, shown, packages)
+}
+
 /// The files of a project's `db` folder, as the npm command read them (`project.mjs`).
 fn migrations(given: &cairn_compiler::json::Value) -> Result<Vec<(String, String)>, Broken> {
     let text =
@@ -1269,6 +1305,7 @@ fn migrations(given: &cairn_compiler::json::Value) -> Result<Vec<(String, String
         .collect())
 }
 
+/// The strings of a request's list, or none.
 fn strings(v: &cairn_compiler::json::Value) -> Vec<String> {
     v.as_array()
         .iter()

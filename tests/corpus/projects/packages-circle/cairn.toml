@@ -1,0 +1,5 @@
+[package]
+name = "site"
+
+[dependencies]
+one = { path = "packages/one" }

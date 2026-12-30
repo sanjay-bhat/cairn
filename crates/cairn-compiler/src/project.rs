@@ -14,6 +14,12 @@
 //! under `tests/` are guests: they see their namespace, and nothing sees them, so their
 //! declarations get a full name no other file can write. So does a declaration written
 //! `private`, which is its file's own.
+//!
+//! **Packages** (decision 0145). The files of the packages a program uses are members of its
+//! project too, each with its package's number; the program's own have 0. A package's
+//! declarations have full names that no file can write (`Slugs.<package>.Find`), and what a
+//! file writes, `Find` or `Slugs.Find`, means one only if the file is its package's, or the
+//! declaration is `public` and the file's package names that one in its `cairn.toml`.
 
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{
@@ -41,6 +47,20 @@ pub struct Member {
     /// The namespace its folder gives it: `Acme.Orders`.
     pub namespace: String,
     pub role: Role,
+    /// Which package it is of: 0 is the program's own, and 1 the first of
+    /// `Layout::packages`.
+    pub package: usize,
+}
+
+/// A package the program uses (decision 0145), or one that such a package uses.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Package {
+    /// The name its `cairn.toml` gives it, and the `[dependencies]` of those who use it.
+    pub name: String,
+    /// Its root namespace, which is its name's.
+    pub root: String,
+    /// The packages whose `[dependencies]` name it, by number: 0 is the program's own.
+    pub needed_by: Vec<usize>,
 }
 
 /// A project's files, in the order that gives each its number (and so its range of
@@ -65,6 +85,8 @@ pub struct Layout {
     pub package: Option<(String, String)>,
     /// `[log]`'s settings (decision 0087), and whether this is a release build.
     pub log: LogSettings,
+    /// The packages the program uses, those that they use among them. The first is number 1.
+    pub packages: Vec<Package>,
 }
 
 /// `cairn.toml`'s `[log]`: the level a release build keeps from (`release = "info"`), and
@@ -82,6 +104,16 @@ impl Layout {
     pub fn index(&self, path: &str) -> Option<usize> {
         self.members.iter().position(|m| m.path == path)
     }
+
+    /// The program's own files, without its packages'.
+    pub fn own(&self) -> impl Iterator<Item = &Member> {
+        self.members.iter().filter(|m| m.package == 0)
+    }
+
+    /// Whether the file at `path` is a package's, and not the program's own.
+    pub fn is_a_packages(&self, path: &str) -> bool {
+        (self.index(path)).is_some_and(|i| self.members[i].package != 0)
+    }
 }
 
 impl Member {
@@ -90,7 +122,8 @@ impl Member {
     /// the middle of it.
     pub fn full(&self, name: &str, private: bool) -> String {
         match self.role {
-            Role::Source if !private => self.offered(name),
+            Role::Source if !private && self.package == 0 => self.offered(name),
+            Role::Source if !private => format!("{}{WALL}.{name}", self.namespace),
             _ => format!("{}.<{}>.{name}", self.namespace, self.path),
         }
     }
@@ -114,6 +147,19 @@ pub fn prelude_name(name: &str) -> bool {
             "Option", "Result", "List", "Map", "Set", "Some", "None", "Ok", "Err",
         ]
         .contains(&name)
+}
+
+/// What the full names of a package's declarations have before the last part, so that no file
+/// can write one: what a file writes is looked up (`Names::full`), and that is where it is
+/// seen whether the file may.
+const WALL: &str = ".<package>";
+
+/// A message with a package's full names in it as a file would write them.
+pub fn written(text: &str) -> std::borrow::Cow<'_, str> {
+    match text.contains(WALL) {
+        true => text.replace(WALL, "").into(),
+        false => text.into(),
+    }
 }
 
 /// A full name as a person wrote it: its last part.
@@ -142,6 +188,8 @@ pub struct Declared<'a> {
     pub span: Span,
     /// Written `private`: the file's own.
     pub private: bool,
+    /// Written `public`: other packages' too.
+    pub public: bool,
     /// A top-level `let` of one name. It is a constant of its namespace if its file is a
     /// source file; in the entry file and in a test file it is a global, which is the
     /// file's own business and no declaration.
@@ -151,15 +199,21 @@ pub struct Declared<'a> {
 /// The name a top-level statement declares, if it has the shape of a constant: `let`,
 /// not `var`, of one name. With whether it is written `private`.
 pub fn constant_name(stmt: &Stmt) -> Option<(&Ident, bool)> {
+    constant(stmt).map(|(id, private, _)| (id, private))
+}
+
+/// The same, with whether it is written `public`.
+fn constant(stmt: &Stmt) -> Option<(&Ident, bool, bool)> {
     match &stmt.kind {
         StmtKind::Let {
             mutable: false,
             scoped: false,
             pat,
             private,
+            public,
             ..
         } => match &pat.kind {
-            PatternKind::Name(id) => Some((id, *private)),
+            PatternKind::Name(id) => Some((id, *private, *public)),
             _ => None,
         },
         _ => None,
@@ -205,10 +259,11 @@ pub fn declared(file: &File) -> Vec<Declared<'_>> {
     file.decls
         .iter()
         .filter_map(|d| match d {
-            TopDecl::Stmt(stmt) => constant_name(stmt).map(|(id, private)| Declared {
+            TopDecl::Stmt(stmt) => constant(stmt).map(|(id, private, public)| Declared {
                 name: id.name.as_str(),
                 span: id.span,
                 private,
+                public,
                 constant: true,
             }),
             TopDecl::Item(item) => {
@@ -224,6 +279,7 @@ pub fn declared(file: &File) -> Vec<Declared<'_>> {
                     name: name.name.as_str(),
                     span: name.span,
                     private: item.private,
+                    public: item.public,
                     constant: false,
                 })
             }
@@ -297,6 +353,18 @@ struct FileNames {
     twice: Vec<(Span, String)>,
     /// Where a new `using` line goes: after the file's last one, or at its start.
     using_at: (Span, bool),
+    /// Whose additions to other people's types the file sees.
+    sight: Sight,
+}
+
+/// Whose additions to other packages' types a file sees (decision 0145): those of its own
+/// package, and those of the namespaces it opens of other packages. Files with the same sight
+/// see the same members on every type.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Sight {
+    pub package: usize,
+    /// In order.
+    pub opened: Vec<String>,
 }
 
 /// A declaration with a name that would hide a namespace (decision 0039). The first part of
@@ -316,6 +384,9 @@ pub struct Clash {
 pub enum Hidden {
     /// A root namespace the package sees: its own, or `Std`.
     Root(String),
+    /// The namespace of a package that this one names in its `cairn.toml`: the first part of
+    /// it, and the package.
+    Package { root: String, package: String },
     /// The namespace a folder gives: its full name, and the folder.
     Folder { namespace: String, folder: String },
 }
@@ -344,6 +415,15 @@ impl Clash {
                     "to keep `{name}`, give the namespace another name: `namespace = \"{root}App\"` under `[package]` in cairn.toml. It comes from the project's name when that line isn't there. Or give the declaration another name"
                 ))
             }
+            Hidden::Package { root, package } => Diagnostic::error(
+                "C0248",
+                format!("`{name}` is the name of the package `{package}`'s namespace"),
+                self.at,
+            )
+            .with_label("a declaration can't take it")
+            .with_note(format!(
+                "a dotted name's first part is looked for as a bare name first, so this would hide every full name under `{root}`; give it another name"
+            )),
             Hidden::Folder { namespace, folder } => Diagnostic::error(
                 "C0249",
                 format!("`{name}` would have the full name `{namespace}`, the namespace of `{folder}`"),
@@ -357,11 +437,21 @@ impl Clash {
     }
 }
 
-/// Why a declaration can't be used from another file, and the file it is in.
+/// Why a declaration can't be used from another file, and the file it is in, or for one that
+/// another package keeps, the package.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unseen {
     pub why: Why,
     pub path: String,
+}
+
+/// A declaration of a package the program uses, by the full name someone would write.
+#[derive(Clone, Debug)]
+struct Outside {
+    package: usize,
+    public: bool,
+    /// The full name it has inside the compiler.
+    full: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -370,6 +460,10 @@ pub enum Why {
     Private,
     /// It is in the entry file, which nothing sees.
     Entry,
+    /// It is another package's, and not written `public`.
+    Package,
+    /// It is in a package that this one doesn't name in its `cairn.toml`.
+    NotNeeded,
 }
 
 /// A file's own declaration (a `private` one, or a guest's) with the name of one its
@@ -383,6 +477,21 @@ pub struct Hides {
     pub other: String,
 }
 
+/// A declaration that a namespace offers.
+struct Offer<'a> {
+    name: &'a str,
+    full: String,
+    /// The number of its file.
+    file: usize,
+    public: bool,
+}
+
+/// The name of package number `package` of `layout`.
+fn name_of(layout: &Layout, package: usize) -> String {
+    let theirs = package.checked_sub(1).and_then(|k| layout.packages.get(k));
+    theirs.map_or_else(String::new, |p| p.name.clone())
+}
+
 /// What every name written in a project means: the answer to "which declaration is `Find`,
 /// written here?".
 #[derive(Clone, Debug, Default)]
@@ -393,10 +502,17 @@ pub struct Names {
     /// By the full name someone would write (`Acme.Orders.Helper`): what no other file
     /// can use, and why.
     unseen: HashMap<String, Unseen>,
-    /// Each name the namespaces offer, with the namespaces that offer it, in order.
-    offers: HashMap<String, Vec<String>>,
+    /// Each name the namespaces offer, with the namespaces that offer it, in order, each with
+    /// its package and whether it offers the name to other packages.
+    offers: HashMap<String, Vec<(String, usize, bool)>>,
     /// The project's root namespace.
     root: String,
+    /// Which package each file is of, and its namespace.
+    package_of: Vec<usize>,
+    namespaces: Vec<String>,
+    packages: Vec<Package>,
+    /// What the packages declare, by the full name someone would write.
+    outside: HashMap<String, Outside>,
 }
 
 impl Names {
@@ -407,7 +523,12 @@ impl Names {
         // and its file's number. Guests and `private` declarations add nothing here:
         // nothing else sees them. They are kept apart, so that a file reaching for one
         // can be told why it can't have it.
-        let mut spaces: HashMap<&str, Vec<(&str, String, usize)>> = HashMap::new();
+        let mut spaces: HashMap<&str, Vec<Offer>> = HashMap::new();
+        let mut outside: HashMap<String, Outside> = HashMap::new();
+        // The package each namespace is of: no two have one in common (`manifest::with_packages`).
+        let owner: HashMap<&str, usize> = (layout.members.iter())
+            .map(|m| (m.namespace.as_str(), m.package))
+            .collect();
         let mut kept: HashMap<&str, Vec<(&str, Unseen, usize)>> = HashMap::new();
         let mut unseen: HashMap<String, Unseen> = HashMap::new();
         for (i, (member, file)) in layout.members.iter().zip(files).enumerate() {
@@ -443,7 +564,21 @@ impl Names {
                 }
                 let why = match member.role {
                     Role::Source if !d.private => {
-                        space.push((d.name, member.full(d.name, false), i));
+                        let full = member.full(d.name, false);
+                        if member.package != 0 {
+                            let what = Outside {
+                                package: member.package,
+                                public: d.public,
+                                full: full.clone(),
+                            };
+                            outside.entry(member.offered(d.name)).or_insert(what);
+                        }
+                        space.push(Offer {
+                            name: d.name,
+                            full,
+                            file: i,
+                            public: d.public,
+                        });
                         continue;
                     }
                     Role::Source => Why::Private,
@@ -463,12 +598,17 @@ impl Names {
         }
         // A name the namespace does offer isn't out of reach, whatever else has it.
         unseen.retain(|full, _| {
-            !spaces
-                .values()
-                .flatten()
-                .any(|(_, offered, _)| offered == full)
+            !outside.contains_key(full) && !spaces.values().flatten().any(|o| o.full == *full)
         });
-        let root = layout.root.as_str();
+        let reaches = |from: usize, to: usize| {
+            from == to
+                || (to.checked_sub(1).and_then(|k| layout.packages.get(k)))
+                    .is_some_and(|p| p.needed_by.contains(&from))
+        };
+        let root_of = |package: usize| match package.checked_sub(1) {
+            Some(k) => layout.packages.get(k).map_or("", |p| p.root.as_str()),
+            None => layout.root.as_str(),
+        };
         // Every namespace a folder under `src/` gives, with the folder, by full name: a
         // folder's own and those of the folders it is in. A guest's folder gives none.
         let mut folders: HashMap<String, String> = HashMap::new();
@@ -476,6 +616,7 @@ impl Names {
             if member.role == Role::Test {
                 continue;
             }
+            let root = root_of(member.package);
             let below: Vec<&str> = match member.namespace.strip_prefix(&format!("{root}.")) {
                 Some(rest) => rest.split('.').collect(),
                 None => continue,
@@ -501,7 +642,7 @@ impl Names {
                     .or_insert_with(|| format!("{folder}/"));
             }
         }
-        let first_root = root.split('.').next().unwrap_or(root);
+        let first = |root: &str| root.split('.').next().unwrap_or(root).to_string();
         // The namespaces a file under `src/` is in.
         let from_src: std::collections::HashSet<&str> = layout
             .members
@@ -516,6 +657,14 @@ impl Names {
             .enumerate()
             .map(|(i, (member, file))| {
                 let mut names = FileNames::default();
+                names.sight.package = member.package;
+                let root = root_of(member.package);
+                let first_root = first(root);
+                // The packages this file's names in its `cairn.toml`.
+                let needed =
+                    (layout.packages.iter()).filter(|p| p.needed_by.contains(&member.package));
+                let needed: Vec<(String, &str)> =
+                    needed.map(|p| (first(&p.root), p.name.as_str())).collect();
                 let own = spaces.get(member.namespace.as_str());
                 // The file's own declarations come first, then its namespace's.
                 for d in declared(file) {
@@ -528,16 +677,16 @@ impl Names {
                     let hidden = own
                         .into_iter()
                         .flatten()
-                        .find(|(name, offered, _)| *name == d.name && *offered != full);
+                        .find(|o| o.name == d.name && o.full != full);
                     match hidden {
                         // From this file too: one name declared twice in one file.
-                        Some((_, _, other)) if *other == i => {
+                        Some(o) if o.file == i => {
                             names.twice.push((d.span, d.name.to_string()));
                         }
-                        Some((_, _, other)) => names.hides.push(Hides {
+                        Some(o) => names.hides.push(Hides {
                             at: d.span,
                             name: d.name.to_string(),
-                            other: layout.members[*other].path.clone(),
+                            other: layout.members[o.file].path.clone(),
                         }),
                         None => {}
                     }
@@ -551,8 +700,19 @@ impl Names {
                     names.one.insert(d.name.to_string(), full);
                 }
                 for d in declared(file) {
-                    let with = if d.name == first_root || d.name == "Std" {
+                    let own_package = (member.package.checked_sub(1)).map(|k| &layout.packages[k]);
+                    let with = if let Some(p) = own_package.filter(|_| d.name == first_root) {
+                        Hidden::Package {
+                            root: root.to_string(),
+                            package: p.name.clone(),
+                        }
+                    } else if d.name == first_root || d.name == "Std" {
                         Hidden::Root(if d.name == "Std" { "Std" } else { root }.to_string())
+                    } else if let Some((root, package)) = needed.iter().find(|n| n.0 == d.name) {
+                        Hidden::Package {
+                            root: root.clone(),
+                            package: package.to_string(),
+                        }
                     } else {
                         let namespace = member.offered(d.name);
                         match folders.get(&namespace) {
@@ -569,15 +729,16 @@ impl Names {
                         with,
                     });
                 }
-                for (name, full, _) in own.into_iter().flatten() {
+                for o in own.into_iter().flatten() {
                     names
                         .one
-                        .entry(name.to_string())
-                        .or_insert_with(|| full.clone());
+                        .entry(o.name.to_string())
+                        .or_insert_with(|| o.full.clone());
                 }
                 // Then what it opens. A name its own namespace has wins; a name two opened
                 // namespaces both have means neither until it is written in full.
-                let mut opened: HashMap<String, Vec<String>> = HashMap::new();
+                // Each with the name someone would write for it in full.
+                let mut opened: HashMap<String, Vec<(String, String)>> = HashMap::new();
                 for decl in &file.decls {
                     let TopDecl::Using(path, span) = decl else {
                         continue;
@@ -585,15 +746,31 @@ impl Names {
                     let wanted = path.to_string();
                     // A namespace that only a folder under `tests/` gives has nothing a
                     // source file could use: for one, it isn't there.
+                    // Nor is one of a package that this file's doesn't name.
+                    let theirs = owner.get(wanted.as_str()).copied().unwrap_or(0);
                     let found = spaces.get(wanted.as_str()).filter(|_| {
-                        member.role == Role::Test || from_src.contains(wanted.as_str())
+                        (member.role == Role::Test || from_src.contains(wanted.as_str()))
+                            && reaches(member.package, theirs)
                     });
                     match found {
                         Some(space) if wanted != member.namespace => {
-                            for (name, full, _) in space {
-                                let all = opened.entry(name.to_string()).or_default();
-                                if !all.contains(full) {
-                                    all.push(full.clone());
+                            let outside = theirs != member.package;
+                            if outside && !names.sight.opened.contains(&wanted) {
+                                names.sight.opened.push(wanted.clone());
+                            }
+                            for o in space {
+                                if outside && !o.public {
+                                    let what = Unseen {
+                                        why: Why::Package,
+                                        path: name_of(layout, theirs),
+                                    };
+                                    names.unseen.entry(o.name.to_string()).or_insert(what);
+                                    continue;
+                                }
+                                let all = opened.entry(o.name.to_string()).or_default();
+                                if !all.iter().any(|(_, full)| *full == o.full) {
+                                    let offered = format!("{wanted}.{}", o.name);
+                                    all.push((offered, o.full.clone()));
                                 }
                             }
                             for (name, what, _) in kept.get(wanted.as_str()).into_iter().flatten() {
@@ -605,7 +782,6 @@ impl Names {
                         }
                         Some(_) => {}
                         // `Std`'s are the checker's to look at (`std_ns::wrong_using`).
-                        // There are no packages of others yet, so any other isn't there.
                         None if crate::check::std_ns::is_std_path(&wanted) => {}
                         None => names.unknown.push((*span, wanted)),
                     }
@@ -615,12 +791,14 @@ impl Names {
                         continue;
                     }
                     if all.len() == 1 {
-                        names.one.insert(name, all.remove(0));
+                        names.one.insert(name, all.remove(0).1);
                     } else {
+                        let mut all: Vec<String> = all.into_iter().map(|(w, _)| w).collect();
                         all.sort();
                         names.several.insert(name, all);
                     }
                 }
+                names.sight.opened.sort();
                 // What its own namespace keeps from it: another file's `private`
                 // declarations, and the entry file's.
                 for (name, what, from) in kept.get(member.namespace.as_str()).into_iter().flatten()
@@ -654,12 +832,13 @@ impl Names {
                 names
             })
             .collect();
-        let mut offers: HashMap<String, Vec<String>> = HashMap::new();
+        let mut offers: HashMap<String, Vec<(String, usize, bool)>> = HashMap::new();
         for (namespace, space) in &spaces {
-            for (name, _, _) in space {
-                let all = offers.entry(name.to_string()).or_default();
-                if !all.iter().any(|n| n == namespace) {
-                    all.push(namespace.to_string());
+            for o in space {
+                let all = offers.entry(o.name.to_string()).or_default();
+                if !all.iter().any(|(n, ..)| n == namespace) {
+                    let package = owner.get(namespace).copied().unwrap_or(0);
+                    all.push((namespace.to_string(), package, o.public));
                 }
             }
         }
@@ -672,7 +851,83 @@ impl Names {
             unseen,
             offers,
             root: layout.root.clone(),
+            package_of: layout.members.iter().map(|m| m.package).collect(),
+            namespaces: layout.members.iter().map(|m| m.namespace.clone()).collect(),
+            packages: layout.packages.clone(),
+            outside,
         }
+    }
+
+    /// Whether the program uses any package. Where it uses none, nothing here says anything
+    /// that it didn't before there were packages.
+    pub fn has_packages(&self) -> bool {
+        !self.packages.is_empty()
+    }
+
+    /// The package of the file `at` is in, by number: 0 is the program's own.
+    pub fn package(&self, at: Span) -> usize {
+        self.package_of.get(at.file()).copied().unwrap_or(0)
+    }
+
+    /// Whether a file with the sight `s` sees what is added in the file `at` is in: one of its
+    /// own package, or of a namespace it opens.
+    pub fn opens(&self, s: &Sight, at: Span) -> bool {
+        self.package(at) == s.package || s.opened.iter().any(|n| n == self.namespace(at))
+    }
+
+    /// The root namespace of package number `package`.
+    pub fn root_of(&self, package: usize) -> &str {
+        match package.checked_sub(1) {
+            Some(k) => self.packages.get(k).map_or("", |p| p.root.as_str()),
+            None => &self.root,
+        }
+    }
+
+    /// Whether what `name`, written at `at`, means is another package's.
+    pub fn is_another_s(&self, name: &str, at: Span) -> bool {
+        let full = written(self.full(name, at));
+        (self.outside.get(&*full)).is_some_and(|o| o.package != self.package(at))
+    }
+
+    /// The namespace of the file `at` is in.
+    pub fn namespace(&self, at: Span) -> &str {
+        self.namespaces.get(at.file()).map_or("", String::as_str)
+    }
+
+    /// The name of package number `package`: for a message.
+    pub fn package_name(&self, package: usize) -> &str {
+        match package.checked_sub(1) {
+            Some(k) => self.packages.get(k).map_or("", |p| p.name.as_str()),
+            None => "",
+        }
+    }
+
+    /// Whether package `from` can use what package `to` offers: it is the same, or its
+    /// `cairn.toml` names it.
+    pub fn reaches(&self, from: usize, to: usize) -> bool {
+        from == to
+            || (to.checked_sub(1).and_then(|k| self.packages.get(k)))
+                .is_some_and(|p| p.needed_by.contains(&from))
+    }
+
+    /// Whose additions the file `at` is in sees.
+    pub fn sight(&self, at: Span) -> Option<&Sight> {
+        self.file(at).map(|f| &f.sight)
+    }
+
+    /// The root namespaces of the project and of every package it uses.
+    pub fn roots(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.root.as_str()).chain(self.packages.iter().map(|p| p.root.as_str()))
+    }
+
+    /// The package that has the namespace `name`, if it is one that the package of `at` doesn't
+    /// name in its `cairn.toml`.
+    pub fn not_needed(&self, name: &str, at: Span) -> Option<&str> {
+        let here = self.package(at);
+        let of = |ns: &str| ns == name || ns.starts_with(&format!("{name}."));
+        let mut all = self.offers.values().flatten();
+        let (_, package, _) = all.find(|(ns, p, _)| of(ns) && !self.reaches(here, *p))?;
+        Some(self.package_name(*package))
     }
 
     /// A name written at `at` that means nothing there, and that a namespace the file
@@ -682,7 +937,28 @@ impl Names {
         let (Some(all), Some(file)) = (self.offers.get(name), self.file(at)) else {
             return d;
         };
-        match all.as_slice() {
+        let here = file.sight.package;
+        let all: Vec<&String> = (all.iter())
+            .filter(|(_, p, public)| *p == here || (*public && self.reaches(here, *p)))
+            .map(|(namespace, ..)| namespace)
+            .collect();
+        self.open_one_of(d, &all, name, "or write the full name", at)
+    }
+
+    /// `d`, about a `name` at `at` that the namespaces `all` have, with how to open one of
+    /// them. `otherwise` is what else could be done where there are several.
+    pub fn open_one_of(
+        &self,
+        d: Diagnostic,
+        all: &[&String],
+        name: &str,
+        otherwise: &str,
+        at: Span,
+    ) -> Diagnostic {
+        let Some(file) = self.file(at) else {
+            return d;
+        };
+        match all {
             [] => d,
             [namespace] => {
                 let (place, after) = file.using_at;
@@ -704,7 +980,7 @@ impl Names {
                 let list: Vec<String> = several.iter().map(|n| format!("`{n}`")).collect();
                 d.with_label("in namespaces this file doesn't open")
                     .with_note(format!(
-                        "{} each have a `{name}`: open one with `using`, or write the full name",
+                        "{} each have a `{name}`: open one with `using`, {otherwise}",
                         list.join(" and ")
                     ))
             }
@@ -718,9 +994,20 @@ impl Names {
     /// The full name of what `name`, written at `at`, means. A name that is already full,
     /// or that means nothing the project declares, comes back as it is.
     pub fn full<'a>(&'a self, name: &'a str, at: Span) -> &'a str {
-        self.file(at)
-            .and_then(|f| f.one.get(name))
-            .map_or(name, String::as_str)
+        let Some(file) = self.file(at) else {
+            return name;
+        };
+        if let Some(full) = file.one.get(name) {
+            return full;
+        }
+        // A package's, written in full by a file that can have it.
+        let theirs = (self.outside.get(name)).filter(|o| self.offered(o, file.sight.package));
+        theirs.map_or(name, |o| o.full.as_str())
+    }
+
+    /// Whether package `here` can use `o`.
+    fn offered(&self, o: &Outside, here: usize) -> bool {
+        o.package == here || (o.public && self.reaches(here, o.package))
     }
 
     /// The declarations `name`, written at `at`, could mean, if two opened namespaces both
@@ -736,9 +1023,13 @@ impl Names {
             .flat_map(|f| f.one.keys().map(String::as_str))
     }
 
-    /// The namespaces a `using` in this project can open, in order.
-    pub fn namespaces(&self) -> Vec<&str> {
-        let mut all: Vec<&str> = self.offers.values().flatten().map(String::as_str).collect();
+    /// The namespaces a `using` in the file `at` is in can open, in order.
+    pub fn namespaces(&self, at: Span) -> Vec<&str> {
+        let here = self.package(at);
+        let mut all: Vec<&str> = (self.offers.values().flatten())
+            .filter(|(_, p, _)| self.reaches(here, *p))
+            .map(|(namespace, ..)| namespace.as_str())
+            .collect();
         all.sort_unstable();
         all.dedup();
         all
@@ -752,11 +1043,21 @@ impl Names {
     /// Why `name`, written at `at` (bare, or in full), can't be used there, if a
     /// namespace has it and keeps it: it is `private` to another file, or the entry
     /// file's.
-    pub fn unseen(&self, name: &str, at: Span) -> Option<&Unseen> {
-        if name.contains('.') {
-            return self.unseen.get(name);
+    pub fn unseen(&self, name: &str, at: Span) -> Option<Unseen> {
+        if !name.contains('.') {
+            return self.file(at)?.unseen.get(name).cloned();
         }
-        self.file(at)?.unseen.get(name)
+        let here = self.package(at);
+        if let Some(o) = self.outside.get(name).filter(|o| !self.offered(o, here)) {
+            return Some(Unseen {
+                why: match self.reaches(here, o.package) {
+                    true => Why::Package,
+                    false => Why::NotNeeded,
+                },
+                path: self.package_name(o.package).to_string(),
+            });
+        }
+        self.unseen.get(name).cloned()
     }
 
     /// For file number `file`: each full name it can write a short name for, and that
@@ -815,6 +1116,7 @@ mod tests {
             path: path.into(),
             namespace: namespace.into(),
             role,
+            package: 0,
         }
     }
 
@@ -836,6 +1138,7 @@ mod tests {
             database: None,
             package: None,
             log: Default::default(),
+            packages: Vec::new(),
             root: "Acme".into(),
             members: vec![
                 member("src/main.crn", "Acme", Role::Entry),
@@ -865,7 +1168,7 @@ mod tests {
         // The entry file's `Helper` is out of its namespace's reach, and the reason is known.
         assert_eq!(
             names.unseen("Helper", at(1)),
-            Some(&Unseen {
+            Some(Unseen {
                 why: Why::Entry,
                 path: "src/main.crn".into()
             })
@@ -914,6 +1217,7 @@ mod tests {
             database: None,
             package: None,
             log: Default::default(),
+            packages: Vec::new(),
             root: "Acme".into(),
             members: vec![
                 member("src/main.crn", "Acme", Role::Entry),
@@ -997,6 +1301,7 @@ mod tests {
             database: None,
             package: None,
             log: Default::default(),
+            packages: Vec::new(),
             root: "Acme".into(),
             members: vec![
                 member("src/orders/a.crn", "Acme.Orders", Role::Source),

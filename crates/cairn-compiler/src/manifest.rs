@@ -38,6 +38,15 @@ pub struct Manifest {
     pub database: Option<Database>,
     /// `[llm.<name>]`: the models its programs ask, by name (decision 0114).
     pub models: Vec<Model>,
+    /// `[dependencies]`: the packages it uses (decision 0145).
+    pub dependencies: Vec<crate::packages::Dependency>,
+}
+
+impl Manifest {
+    /// Its root namespace: the one it says, or the one its name gives.
+    pub fn root(&self) -> String {
+        (self.namespace.clone()).unwrap_or_else(|| crate::packages::namespace_of(&self.name))
+    }
 }
 
 /// Where a module of `[modules]` comes from.
@@ -709,6 +718,7 @@ const TABLES: &[(&str, &[&str])] = &[
     ("run.secrets", &[]),
     ("test", &["grant"]),
     ("modules", &[]),
+    ("dependencies", &[]),
     ("log", &["release", "crumbs"]),
     ("database", services::DATABASE_KEYS),
 ];
@@ -716,7 +726,6 @@ const TABLES: &[(&str, &[&str])] = &[
 /// What the design has and no Cairn reads yet, with what there is instead.
 const NOT_YET: &[(&str, &str)] = &[
     ("package.uses", "`uses` in `[package]` isn't read yet, so it would limit nothing: take it out. What a program may do is its own `uses` lines, and what `[run]`'s `grant` gives it"),
-    ("dependencies", "`[dependencies]` isn't read yet: Cairn has no packages of its own. Take it out; a JavaScript module goes under `[modules]`"),
     ("llm", "a model has a name of its own: write `[llm.fast]`, and ask it with `model: \"fast\"`"),
 ];
 
@@ -902,7 +911,7 @@ fn manifest_for(text: &str, this: &str, reading: &mut Range<usize>) -> Result<Ma
             return Err(format!("`{line}` isn't `name = value`, on one line"));
         };
         known(&table, Some(key.trim()))?;
-        if table != "modules" && table != "run.secrets" {
+        if table != "modules" && table != "run.secrets" && table != "dependencies" {
             once(format!("{table}.{}", key.trim()))?;
         }
         if table == "modules" {
@@ -912,6 +921,14 @@ fn manifest_for(text: &str, this: &str, reading: &mut Range<usize>) -> Result<Ma
                 }
                 m.modules.push((name, from));
             }
+            continue;
+        }
+        if table == "dependencies" {
+            let d = crate::packages::line(line)?;
+            if m.dependencies.iter().any(|o| o.name == d.name) {
+                return Err(format!("`{}` is in `[dependencies]` twice", d.name));
+            }
+            m.dependencies.push(d);
             continue;
         }
         if table == "run.secrets" {
@@ -1038,19 +1055,22 @@ fn manifest_for(text: &str, this: &str, reading: &mut Range<usize>) -> Result<Ma
     m.name = name.ok_or("it has no `name` under `[package]`")?;
     // The name is what a build's files are called (`name.wasm`), so it is a file's name and
     // no path: `../x` would write outside the project.
+    // One with a scope, `@acme/slugs`, is one that others can use, and its files are called by
+    // what is after the scope.
+    let scoped = m.name.starts_with('@') && crate::packages::is_package(&m.name);
     let plain = m.name.len() <= 100
         && m.name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && m.name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
         && !m.name.contains("..");
-    if !plain {
+    if !plain && !scoped {
         return Err(format!(
             "`name = \"{}\"` under `[package]` isn't a package's name: letters, digits, `-`, `_` and `.`, starting with a letter or a digit",
             m.name
         ));
     }
-    let root = m.namespace.clone().unwrap_or_else(|| pascal(&m.name));
+    let root = m.root();
     if !root.split('.').all(is_name) {
         return Err(match &m.namespace {
             Some(n) => format!(
@@ -1092,7 +1112,7 @@ pub struct Found {
 /// which numbers them. `shown` names the manifest in a message. Pure, so the compiler built
 /// for npm makes a project from what its JavaScript read, as the native one does from disk.
 pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, Broken> {
-    let root_space = m.namespace.clone().unwrap_or_else(|| pascal(&m.name));
+    let root_space = m.root();
     let mut members = Vec::new();
     // Which folder gave each namespace, to catch two that give the same one.
     let mut gave: std::collections::HashMap<String, Vec<String>> = Default::default();
@@ -1126,6 +1146,7 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, Br
             path: f.path,
             namespace,
             role,
+            package: 0,
         });
     }
     if let Some((namespace, folders)) = gave.iter().find(|(_, f)| f.len() > 1) {
@@ -1162,6 +1183,7 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, Br
             crumbs: m.log_crumbs,
             building_release: false,
         },
+        packages: Vec::new(),
     })
 }
 
@@ -1437,7 +1459,10 @@ mod tests {
             ("version = \"99999999999.0.0\"", "not `99999999999.0.0`"),
             ("version = \"\"", "not ``"),
             ("uses = [\"Net\"]", "limit nothing"),
-            ("[dependencies]\nx = \"y\"", "isn't read yet"),
+            (
+                "[dependencies]\nx = \"y\"",
+                "names a package and its folder",
+            ),
             ("[llm]", "a name of its own"),
             ("nmae = \"q\"", "did you mean `name`?"),
             ("license = \"MIT\"", "it has `name`, `namespace`"),

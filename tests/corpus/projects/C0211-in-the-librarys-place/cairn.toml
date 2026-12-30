@@ -1,0 +1,5 @@
+[package]
+name = "site"
+
+[dependencies]
+words = { path = "packages/words" }

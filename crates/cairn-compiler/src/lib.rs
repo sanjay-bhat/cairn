@@ -21,6 +21,7 @@ pub mod ide;
 pub mod json;
 pub mod manifest;
 pub mod migrations;
+pub mod packages;
 pub mod project;
 pub mod reach;
 pub mod recordings;

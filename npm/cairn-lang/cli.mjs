@@ -12,7 +12,7 @@ import { constants, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { databaseAlone, databaseOf, installed, project, projectAbove, readManifest, reallyWithin, within } from "./project.mjs";
+import { databaseAlone, databaseOf, installed, projectAbove, projectWhole, readManifest, reallyWithin, within } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -54,7 +54,7 @@ const projectHere = () => (projectAbove(".") === null ? undefined : ".");
 // project's `src` or `tests`, and is otherwise a file on its own, whatever folder it is in.
 // A file that isn't there is refused, never taken for the project around where it would
 // be. `only` is the file named, when it is one of a project's: what `check` reports on.
-function program(target) {
+async function program(target) {
   const isFile = target.endsWith(".crn") || (existsSync(target) && !statSync(target).isDirectory());
   if (!isFile && existsSync(target) && projectAbove(target) === null) {
     throw new Error(`there is no \`cairn.toml\` in or above ${target}: name a \`.crn\` file, or a project's folder`);
@@ -68,7 +68,7 @@ function program(target) {
     // As it was written, as the native command names it.
     return { request: { file: { path: target, name: basename(target), text: readFileSync(target, "utf8") } }, root: null, only: null };
   }
-  return { request: { project: project(root, shown) }, root, only: member ? shown(resolve(target)) : null };
+  return { request: { project: await projectWhole(root, shown, await compile()) }, root, only: member ? shown(resolve(target)) : null };
 }
 
 // A command's arguments, read as the native command reads them: every path, each option
@@ -214,7 +214,7 @@ async function runTests(reply, limit) {
 // `pins`: the command needs the project's npm modules, so what npm installed is held to
 // `cairn.toml`'s pins first, as the native `check` and `run` do.
 async function ask(command, target, pins = false, extra = {}) {
-  const { request, root, only } = program(target);
+  const { request, root, only } = await program(target);
   if (root) {
     const paths = request.project.files.map((f) => f.path);
     const src = paths.some((p) => within(join(resolve(root), "src"), resolve(p)));
@@ -250,7 +250,7 @@ function stepsOf(value) {
 // The files `cairn test` and `cairn eval` read for these paths, and their projects: each file's
 // project, if it is under one's `src` or `tests`, and the path the project knows it by; the
 // projects' files, read once each.
-function testFiles(paths) {
+async function testFiles(paths) {
   const cwd = realpathSync(process.cwd());
   const real = (p) => relative(cwd, p).split("\\").join("/");
   if (paths.length === 0) {
@@ -283,7 +283,7 @@ function testFiles(paths) {
     if (n < 0) {
       n = roots.push(root) - 1;
       try {
-        projects.push(project(root, real));
+        projects.push(await projectWhole(root, real, await compile()));
       } catch (e) {
         projects.push({ error: e.message });
       }
@@ -398,7 +398,7 @@ const commands = {
     const members = [];
     let root = null;
     for (const path of paths) {
-      const named = program(path);
+      const named = await program(path);
       if (named.root === null) files.push(named.request.file);
       else if (named.only !== null && (root === null || resolve(root) === resolve(named.root))) {
         root = named.root;
@@ -415,7 +415,7 @@ const commands = {
     const c = await compile();
     let reply;
     if (root !== null) {
-      const request = { project: project(root, shown) };
+      const request = { project: await projectWhole(root, shown, c) };
       Object.assign(request.project, await installed(root, request.project.manifest, c, shown));
       reply = await c.request({ command: "check", pins: true, ...request, only: members });
     } else reply = await c.request({ command: "check", files });
@@ -724,7 +724,7 @@ const commands = {
       return 1;
     }
     // The program's queries are in its files, and a copy needs nothing but the database's name.
-    const given = { migrate: databaseOf, backup: databaseAlone, plans: project }[asked.does](root, shown);
+    const given = await { migrate: databaseOf, backup: databaseAlone, plans: projectWhole }[asked.does](root, shown, c);
     const reply = await c.request({ command: "db", args, project: given });
     if (!reply.ok) {
       err(reply.stderr);
@@ -821,7 +821,7 @@ const commands = {
         return 2;
       } else paths.push(a);
     }
-    const { files, projects } = testFiles(paths);
+    const { files, projects } = await testFiles(paths);
     const c = await compile();
     const request = { files, projects, grants, record, asked, json, docTests, timeout: limit };
     let reply = await c.test(request);

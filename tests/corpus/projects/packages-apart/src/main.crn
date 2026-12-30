@@ -1,0 +1,17 @@
+using Shapes;
+
+let d = Dot(1, 2);
+Console.Print(d.Name());
+Console.Print(Show.All([d]));
+Console.Print(Show.One(d));
+Console.Print(Tell.Telling(d));
+Console.Print(Tell.Via(d));
+Console.Print(Hard.A.Opened(d));
+Console.Print(Hard.A.Other(d));
+Console.Print(Show.One(Box(3)));
+Console.Print(d.Mine());
+Console.Print(d.Loud());
+
+extend Dot {
+    string Loud() => "mine is loud";
+}

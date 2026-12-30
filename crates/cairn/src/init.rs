@@ -265,7 +265,7 @@ fn granted(grant: &[String]) -> String {
 fn block(found: &Found) -> Result<String, String> {
     let loaded = Loaded::of(found)?;
     let root = &found.root;
-    let members = &found.layout.members;
+    let members: Vec<_> = found.layout.own().collect();
     let rel = |p: &str| from_root(root, p);
     let mut out = String::new();
     let mut say = |s: &str| {

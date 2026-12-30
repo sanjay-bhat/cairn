@@ -17,6 +17,7 @@ pub mod habits;
 pub mod log;
 mod members;
 mod owner;
+pub mod packages;
 mod settle;
 mod state;
 pub(crate) mod state_report;
@@ -305,9 +306,9 @@ pub struct Collected {
     pub syms: Arc<Symbols>,
     type_names: Arc<HashMap<String, (DefKind, usize)>>,
     /// How far each type is seen (C0247).
-    levels: HashMap<String, visibility::Vis>,
+    levels: Arc<HashMap<String, visibility::Vis>>,
     /// What collecting them said, about every file.
-    diags: Vec<Diagnostic>,
+    diags: Arc<[Diagnostic]>,
 }
 
 impl Collected {
@@ -318,8 +319,18 @@ impl Collected {
         Collected {
             type_names: Arc::new(type_names(&syms)),
             syms: Arc::new(syms),
-            levels: visibility::levels(decls),
-            diags,
+            levels: Arc::new(visibility::levels(decls)),
+            diags: diags.into(),
+        }
+    }
+
+    /// The same, as the files with the sight `s` see it (decision 0145).
+    pub fn seen_from(&self, s: &crate::project::Sight, names: &Names) -> Collected {
+        Collected {
+            syms: Arc::new(self.syms.seen_from(s, names)),
+            type_names: self.type_names.clone(),
+            levels: self.levels.clone(),
+            diags: self.diags.clone(),
         }
     }
 }
@@ -429,6 +440,14 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
         }
         if let Some(names) = names {
             for (span, name) in names.unknown_usings(here) {
+                if let Some(package) = names.not_needed(name, *span) {
+                    let theirs = crate::project::Unseen {
+                        why: crate::project::Why::NotNeeded,
+                        path: package.to_string(),
+                    };
+                    diags.push(symbols::out_of_reach(name, theirs, *span));
+                    continue;
+                }
                 let d = Diagnostic::error(
                     "C0240",
                     format!("this project has no namespace `{name}`"),
@@ -436,7 +455,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
                 )
                 .with_label("no folder under `src/` gives this name")
                 .with_note("a namespace is its folder's path from `src/`, each part in PascalCase, after the project's root namespace");
-                diags.push(match suggest(name, names.namespaces()) {
+                diags.push(match suggest(name, names.namespaces(*span)) {
                     Some(n) => d.with_fix(
                         format!("change it to `{n}`"),
                         vec![Edit {
@@ -592,7 +611,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
         c.param_name_fixes();
         if let Some(names) = names {
             for d in &mut c.diags {
-                shorten(d, &c.syms, names.root());
+                names.roots().for_each(|root| shorten(d, &c.syms, root));
+                as_written(d);
             }
         }
         let mut diags = c.diags;
@@ -608,6 +628,21 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             conversions: c.conversions,
         }
     })
+}
+
+/// A message says a package's declaration by the name a file would write.
+pub fn as_written(d: &mut Diagnostic) {
+    let texts = [&mut d.message].into_iter().chain(&mut d.label);
+    let mut texts: Vec<&mut String> = texts.chain(&mut d.notes).collect();
+    for f in &mut d.fixes {
+        texts.push(&mut f.message);
+        texts.extend(f.edits.iter_mut().map(|e| &mut e.replacement));
+    }
+    for text in texts {
+        if let std::borrow::Cow::Owned(shown) = crate::project::written(text) {
+            *text = shown;
+        }
+    }
 }
 
 /// A message about a project says each declaration's short name, as the code calls it:
@@ -717,6 +752,24 @@ fn full_name_runs(text: &str, root: &str) -> Vec<String> {
         from = end;
     }
     out
+}
+
+/// C0239: a member that two packages gave a type, or a package and the type's own, used in a
+/// file that sees both (decision 0145).
+fn two_mean_it(def: &TypeDef, ty: &str, name: &str, span: Span) -> Option<Diagnostic> {
+    let all = def.apart.unclear.get(name)?;
+    let list: Vec<String> = all.iter().map(|n| format!("`{n}`")).collect();
+    Some(
+        Diagnostic::error(
+            "C0239",
+            format!("`{ty}.{name}` could be that of {}", list.join(" or ")),
+            span,
+        )
+        .with_label("this file opens both")
+        .with_note(format!(
+            "open only one of them in this file. To use both here, give one another name in a file that opens only it: `extend {ty} {{ public ... {name}Too() => this.{name}(); }}`"
+        )),
+    )
 }
 
 /// C0252: something an opaque type is made of, used outside the file that declares it.
@@ -1250,6 +1303,11 @@ impl Checker<'_> {
             name.span,
         )
         .with_label(format!("`{}` is a type", id.name));
+        let added = self.syms.ext_named(&id.name);
+        if let Some(d) = added.and_then(|(_, def)| self.unopened(def, name, &d)) {
+            self.err(d);
+            return true;
+        }
         if name.name == "Parse" {
             d = d.with_note("`int`, `long` and `double` have `Parse`");
         }
@@ -3113,11 +3171,24 @@ impl Checker<'_> {
             }
         }
         let Some(def) = self.def(tn) else { return };
+        if let Some(d) = two_mean_it(def, crate::project::short(tn), name, span) {
+            self.err_once(d);
+            return;
+        }
         if let Some(&at) = def.private_members.get(name) {
             let owner = crate::project::short(&def.name).to_string();
             let hides = def.own.contains(name);
             self.private_member(at, &owner, name, span, hides);
         }
+    }
+
+    /// The error `d`, that `def` has no member `name`, where a package has added one in a
+    /// namespace that this file could open: with the `using` that would.
+    fn unopened(&self, def: &TypeDef, name: &Ident, d: &Diagnostic) -> Option<Diagnostic> {
+        let all: Vec<&String> = def.apart.elsewhere.get(&name.name)?.iter().collect();
+        let names = self.names?;
+        let otherwise = "the one whose you mean";
+        Some(names.open_one_of(d.clone(), &all, &name.name, otherwise, name.span))
     }
 
     /// The same for what an `extend` block added to `base`, a type the program didn't
@@ -3126,6 +3197,10 @@ impl Checker<'_> {
         let Some(def) = self.syms.ext(base) else {
             return;
         };
+        if let Some(d) = two_mean_it(def, &base.to_string(), &name.name, name.span) {
+            self.err_once(d);
+            return;
+        }
         if let Some(&at) = def.private_members.get(&name.name) {
             let hides = def.own.contains(&name.name);
             self.private_member(at, &base.to_string(), &name.name, name.span, hides);
@@ -3140,6 +3215,10 @@ impl Checker<'_> {
         let Some((_, def)) = self.syms.ext_named(&id.name) else {
             return;
         };
+        if let Some(d) = two_mean_it(def, &id.name, &name.name, name.span) {
+            self.err_once(d);
+            return;
+        }
         if let Some(&at) = def.private_members.get(&name.name) {
             let hides = def.own.contains(&name.name);
             self.private_member(at, &id.name, &name.name, name.span, hides);
@@ -3158,6 +3237,15 @@ impl Checker<'_> {
             symbols::PRIVATE_CTOR => format!("{owner}'s constructor"),
             name => format!("{owner}.{name}"),
         };
+        // Another package's, which isn't `public`.
+        if let Some(names) = self.names.filter(|_| !std_ns::is_std(at)) {
+            let theirs = names.package(at);
+            if theirs != names.package(Span::at(self.base)) {
+                let d = symbols::not_public(&what, names.package_name(theirs), span);
+                self.err_once(d);
+                return;
+            }
+        }
         // The standard library's files are files like any other (decision 0077).
         let path = match (std_ns::of_span(at), self.names) {
             (Some(ns), _) => format!("the standard library's `{}`", ns.path),
@@ -3170,12 +3258,13 @@ impl Checker<'_> {
                 "it is used in place of the library's `{name}`, in every file: give it a name of its own there, and this is the library's again"
             ));
         }
-        // An assignment reads its target twice.
-        if !self
-            .diags
-            .iter()
-            .any(|e| e.code == d.code && e.span == span)
-        {
+        self.err_once(d);
+    }
+
+    /// Says `d`, unless one of its code was said of its place: an assignment reads its target
+    /// twice.
+    fn err_once(&mut self, d: Diagnostic) {
+        if !(self.diags.iter()).any(|e| e.code == d.code && e.span == d.span) {
             self.err(d);
         }
     }
@@ -3914,7 +4003,7 @@ impl Checker<'_> {
             }
             ItemKind::Record(r) => {
                 self.claims(&r.name.name, &r.implements);
-                self.missing_interface_methods(&r.name.name, r.name.span, None);
+                self.missing_of_its_own(&r.name.name, r.name.span);
                 let sigs = self.def(&r.name.name).and_then(|d| d.ctor.clone());
                 self.field_defaults(&r.name.name, &r.params, &sigs.unwrap_or_default());
                 for m in &r.members {
@@ -3924,7 +4013,7 @@ impl Checker<'_> {
             }
             ItemKind::Class(c) => {
                 self.claims(&c.name.name, &c.implements);
-                self.missing_interface_methods(&c.name.name, c.name.span, None);
+                self.missing_of_its_own(&c.name.name, c.name.span);
                 self.host_class_shape(item, c);
                 self.ctx.in_host_class = c.is_extern;
                 for m in &c.members {
@@ -3937,7 +4026,7 @@ impl Checker<'_> {
             }
             ItemKind::Enum(e) => {
                 self.claims(&e.name.name, &e.implements);
-                self.missing_interface_methods(&e.name.name, e.name.span, None);
+                self.missing_of_its_own(&e.name.name, e.name.span);
                 for case in &e.cases {
                     let sigs = self.def(&e.name.name).and_then(|d| {
                         let found = d.case(&case.name.name)?;
@@ -3970,10 +4059,13 @@ impl Checker<'_> {
                 if let Some(def) = self.def(&target).cloned() {
                     self.claims(&target, &x.implements);
                     // One of the library's is declared where nobody checks what a program
-                    // adds to it, so each block that says it implements something answers
-                    // for that here. A type of the program's own answers where it is declared.
+                    // adds to it, and another package's where nobody sees it, so each block
+                    // that says it implements something answers for that here. A type of the
+                    // program's own answers where it is declared.
+                    let theirs = (self.names)
+                        .is_some_and(|n| n.package(def.span) != n.package(x.target.span));
                     if !x.implements.is_empty()
-                        && def.is_the_librarys()
+                        && (def.is_the_librarys() || theirs)
                         && !std_ns::is_std(x.target.span)
                     {
                         let says: Vec<Ty> = {
@@ -4465,6 +4557,20 @@ impl Checker<'_> {
         self.src[(t.span.start - self.base) as usize..(t.span.end - self.base) as usize].to_string()
     }
 
+    /// The same, where the type is declared: for all it implements, but for what another
+    /// package's `extend` block says it does, which answers for that itself.
+    fn missing_of_its_own(&mut self, ty_name: &str, span: Span) {
+        let says = self.def(ty_name).and_then(|def| {
+            let by = &def.apart.by;
+            let own = def
+                .implements
+                .iter()
+                .filter(|i| by.iter().all(|(b, _)| b != *i));
+            (!by.is_empty()).then(|| own.cloned().collect::<Vec<Ty>>())
+        });
+        self.missing_interface_methods(ty_name, span, says.as_deref());
+    }
+
     /// A type that says it implements an interface must have its methods without defaults.
     /// `says` is what one `extend` block of a type of the library's says it implements, and
     /// only that is answered for; without it, all the type implements is.
@@ -4481,7 +4587,7 @@ impl Checker<'_> {
         // Two interfaces that give a property of the same name different types: the type
         // has to say which it is, with a property or field of its own.
         let mut given: Vec<(String, Ty, String)> = Vec::new();
-        for iface in &def.implements {
+        for iface in def.seen_interfaces() {
             let Ty::Named(iname, iargs) = iface else {
                 continue;
             };
@@ -4646,7 +4752,7 @@ impl Checker<'_> {
         let mut told = std::collections::HashSet::new();
         // The name, the interface it is from, and the type of a property.
         let mut given: Vec<(String, Ty, Option<Ty>)> = Vec::new();
-        for iface in &def.implements {
+        for iface in def.seen_interfaces() {
             let Ty::Named(iname, iargs) = iface else {
                 continue;
             };
@@ -4713,7 +4819,7 @@ impl Checker<'_> {
     ) -> std::collections::HashSet<(String, usize)> {
         let mut told = std::collections::HashSet::new();
         let mut given: Vec<(String, usize, String, defaults::WhenLeftOut)> = Vec::new();
-        for iface in &def.implements {
+        for iface in def.seen_interfaces() {
             let Ty::Named(iname, _) = iface else { continue };
             let Some(idef) = self.def(iname).cloned() else {
                 continue;
@@ -8293,7 +8399,7 @@ impl Checker<'_> {
     /// A property that `def` gets from the default body of an interface it implements, in
     /// `def`'s own terms.
     fn inherited_property(&self, def: &TypeDef, name: &str) -> Option<Ty> {
-        def.implements.iter().find_map(|i| {
+        def.seen_interfaces().find_map(|i| {
             let Ty::Named(iname, iargs) = i else {
                 return None;
             };
@@ -8309,7 +8415,7 @@ impl Checker<'_> {
         if let Some(m) = def.method(name) {
             return Some(m.clone());
         }
-        for iface in &def.implements {
+        for iface in def.seen_interfaces() {
             if let Ty::Named(n, _) = iface {
                 if n != ty_name {
                     if let Some(m) = self.def(n).and_then(|d| d.method(name)) {
@@ -8544,6 +8650,10 @@ impl Checker<'_> {
                     format!("`{}` has no {what} `{}`", def.name, name.name),
                     name.span,
                 );
+                if let Some(d) = self.unopened(&def, name, &d) {
+                    self.err(d);
+                    return Ty::Unknown;
+                }
                 if let Some(now) =
                     std_ns::renamed(Some((&def.name, def.span)), &name.name, name.span)
                 {
@@ -8621,6 +8731,10 @@ impl Checker<'_> {
                     name.span,
                 )
                 .with_label("not declared on this type");
+                if let Some(d) = self.unopened(&def, name, &d) {
+                    self.err(d);
+                    return Ty::Unknown;
+                }
                 if let Some(now) = std_ns::renamed(Some((tn, def.span)), &name.name, name.span) {
                     self.err(now);
                     return Ty::Unknown;
@@ -11105,7 +11219,7 @@ impl Checker<'_> {
         let building = self.ctx.in_ctor || self.ctx.in_init;
         if let Some(def) = self.ctx.self_def.as_ref().and_then(|n| self.def(n)) {
             let mut methods: Vec<FnSig> = def.methods.clone();
-            for iface in &def.implements {
+            for iface in def.seen_interfaces() {
                 let Ty::Named(n, _) = iface else { continue };
                 let theirs = self.def(n).map(|d| d.methods.clone()).unwrap_or_default();
                 for m in theirs {
@@ -12865,8 +12979,11 @@ impl Checker<'_> {
             .is_empty();
         let message = if only_later {
             let what = match st {
-                Ty::Named(n, _) if n.ends_with("ChatPart") => "a part of an answer",
-                _ => "the library's error",
+                Ty::Named(n, _) if n.ends_with("ChatPart") => "a part of an answer".to_string(),
+                _ => match self.growing_package(st) {
+                    Some(package) => format!("an enum of the package `{package}`"),
+                    None => "the library's error".to_string(),
+                },
             };
             format!("`match` on {what} needs {} too", quoted.join(", "))
         } else {
@@ -12896,6 +13013,26 @@ impl Checker<'_> {
             d = d.with_fix(what, edits);
         }
         self.err(d);
+    }
+
+    /// The package that has the enum in `ty` that may get another case, unless the library
+    /// has one there.
+    fn growing_package(&self, ty: &Ty) -> Option<String> {
+        use exhaust::Ctors;
+        if self.grows(ty) {
+            let Ty::Named(n, _) = ty else { return None };
+            let at = self.def(n)?.span;
+            return (!std_ns::is_std(at)).then(|| {
+                let names = self.names.expect("a package's type");
+                names.package_name(names.package(at)).to_string()
+            });
+        }
+        match ty {
+            Ty::Option(a) => self.growing_package(a),
+            Ty::Result(a, b) => (self.growing_package(a)).or_else(|| self.growing_package(b)),
+            Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().find_map(|t| self.growing_package(t)),
+            _ => None,
+        }
     }
 
     /// Edits that insert `Case => panic("not handled yet"),` arms before the closing brace.
@@ -13647,13 +13784,18 @@ impl Ctors for Checker<'_> {
     }
 
     /// An enum of the standard library's, seen from outside it: it may gain a case (decisions
-    /// 0110 and 0141). `Option`, `Result` and `Patch` are the language's, and never do.
+    /// 0110 and 0141), as may a package's that says so (0145). `Option`, `Result` and `Patch`
+    /// are the language's, and never do.
     fn grows(&self, ty: &Ty) -> bool {
-        matches!(ty, Ty::Named(n, _) if self.def(n).is_some_and(|d| {
-            d.kind == DefKind::Enum
-                && std_ns::is_std(d.span)
-                && !std_ns::is_std(Span::at(self.base))
-        }))
+        let here = Span::at(self.base);
+        let theirs = |d: &TypeDef| match std_ns::is_std(d.span) {
+            true => !std_ns::is_std(here),
+            false => {
+                let apart = |n: &Names| n.package(d.span) != n.package(here);
+                d.apart.grows && self.names.is_some_and(apart)
+            }
+        };
+        matches!(ty, Ty::Named(n, _) if self.def(n).is_some_and(|d| d.kind == DefKind::Enum && theirs(d)))
     }
 }
 

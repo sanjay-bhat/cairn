@@ -1,0 +1,17 @@
+error[C0328]: `Dot` can't be made `IShow` here
+  --> src/main.crn:4:14
+   |
+ 4 | extend Dot : IShow {
+   |              ^^^^^ `Dot` is the package `shapes`'s, and `IShow` is the package `show`'s
+   = note: only the package that has the type or the interface says so, or two could, each in its own way: put the `Dot` in a record of your own, and make that `IShow`
+
+error[C0229]: `int` can't say that it is `IShow`
+  --> src/main.crn:7:14
+   |
+ 7 | extend int : IShow {
+   |              ^^^^^ only a type that is declared somewhere can
+   = note: the members in this block are its own without it: where a type that is one is wanted, wrap it in a record
+help: remove it
+ 7 | extend int {
+
+Checked 1 file: 2 errors.

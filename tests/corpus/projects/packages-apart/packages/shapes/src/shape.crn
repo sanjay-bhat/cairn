@@ -1,0 +1,8 @@
+public record Dot(int X, int Y) {
+    public string Name() => "a dot";
+    string Secret() => "hush";
+    public int Sum => X + Y;
+}
+public record Box<T>(T Inside);
+int Hidden() => 1;
+public int Seen() => Hidden();

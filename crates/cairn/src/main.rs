@@ -569,7 +569,7 @@ impl CheckOptions {
             let root = project::root_above(dir)
                 .ok_or_else(|| format!("there is no `cairn.toml` in or above {}", dir.display()))?;
             let found = project::load(&root).map_err(Unread::Project)?;
-            for m in &found.layout.members {
+            for m in found.layout.own() {
                 if !o.files.contains(&m.path) {
                     o.files.push(m.path.clone());
                 }
@@ -581,7 +581,9 @@ impl CheckOptions {
             Ok::<(), Unread>(())
         };
         if given.is_empty() && project::root_above(Path::new(".")).is_some() {
-            return whole(self, Path::new("."), &mut roots);
+            whole(self, Path::new("."), &mut roots)?;
+            self.read_too();
+            return Ok(());
         }
         // A folder that is no project's, or no path in one: the files in it, each a program
         // of its own, as `cairn test` takes them.
@@ -616,19 +618,18 @@ impl CheckOptions {
                 "these paths are in more than one project: check one project at a time".into(),
             );
         }
-        // The project's other files are read too, and not reported on.
-        if let Some(layout) = &self.layout {
-            if self.files.is_empty() {
-                return Err(EMPTY_PROJECT.into());
-            }
-            self.also = layout
-                .members
-                .iter()
-                .map(|m| m.path.clone())
-                .filter(|p| !self.files.contains(p))
-                .collect();
+        if self.layout.is_some() && self.files.is_empty() {
+            return Err(EMPTY_PROJECT.into());
         }
+        self.read_too();
         Ok(())
+    }
+
+    /// The project's other files and its packages' are read too, and not reported on.
+    fn read_too(&mut self) {
+        let every = self.layout.iter().flat_map(|l| &l.members);
+        let also = every.map(|m| m.path.clone());
+        self.also = also.filter(|p| !self.files.contains(p)).collect();
     }
 }
 
@@ -767,6 +768,19 @@ impl Watcher {
                 out.stdout.push_str(&format!("== {path}\n"));
                 for (kind, name) in self.db.top_level_names(path) {
                     out.stdout.push_str(&format!("{kind} {name}\n"));
+                }
+            }
+        }
+        // A package's file that doesn't build is no file of this project's, and stops it.
+        for (path, diags) in self.db.broken_packages() {
+            errors += diags.len();
+            let source = SourceFile::new(path.clone(), self.db.text(&path).to_string());
+            for d in &diags {
+                if o.json {
+                    json_items.push(d.to_json(&source));
+                } else {
+                    out.stderr.push_str(&d.render(&source));
+                    out.stderr.push('\n');
                 }
             }
         }
@@ -1005,7 +1019,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             .and_then(|root| Ok(project::load(&root)?));
         return match found {
             Ok(found) => {
-                let members = &found.layout.members;
+                let members: Vec<_> = found.layout.own().collect();
                 let entry = members
                     .iter()
                     .find(|m| m.role == cairn_compiler::project::Role::Entry)
@@ -1088,7 +1102,7 @@ fn compile_project_counting(
     match built {
         Ok(wasm) => {
             // Warnings don't stop a build, and are still worth reading.
-            for m in &found.layout.members {
+            for m in found.layout.own() {
                 if m.role != cairn_compiler::project::Role::Test {
                     shown(notes, &m.path, &db.diagnostics(&m.path));
                 }
@@ -1165,10 +1179,7 @@ fn docs_of(path: &str, text: &str) -> dts::Docs {
     match project::of_file(Path::new(path)) {
         Ok(Some((found, _))) => {
             for m in &found.layout.members {
-                db.set_file(
-                    &m.path,
-                    std::fs::read_to_string(&m.path).unwrap_or_default(),
-                );
+                db.set_file(&m.path, found.read(&m.path).unwrap_or_default());
             }
             db.set_project(found.layout);
         }

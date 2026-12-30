@@ -1,0 +1,6 @@
+[package]
+name = "both"
+
+[dependencies]
+slugs = { path = "packages/slugs" }
+urls = { path = "packages/urls" }

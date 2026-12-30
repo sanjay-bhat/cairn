@@ -20,7 +20,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { installed, project, projectAbove, realPath, reallyWithin, within } from "./project.mjs";
+import { installed, projectAbove, projectWhole, realPath, reallyWithin, within } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // The loader each program runs with, as a module of its own, and the prefix the dev server
@@ -221,19 +221,21 @@ export default function cairn(options = {}) {
       const named = isProject ? join(root, "cairn.toml") : id;
       let request;
       if (inside) {
-        const p = project(root, (f) => f);
-        for (const f of p.files) this.addWatchFile(f.path);
-        this.addWatchFile(join(root, "cairn.toml"));
+        const p = await projectWhole(root, (f) => f, await compile());
         // Paths as the messages show them: from where the build runs.
-        for (const f of p.files) {
-          f.path = shown(f.path);
-          f.folder = shown(f.folder);
+        for (const one of [p, ...p.packages]) {
+          this.addWatchFile(one.shown);
+          one.shown = shown(one.shown);
+          for (const f of one.files) {
+            this.addWatchFile(f.path);
+            f.path = shown(f.path);
+            f.folder = shown(f.folder);
+          }
         }
         for (const f of p.migrations) {
           this.addWatchFile(f.path);
           f.path = shown(f.path);
         }
-        p.shown = shown(join(root, "cairn.toml"));
         // Its pinned npm modules, held to what npm installed (decision 0068).
         Object.assign(p, await installed(root, p.manifest, await compile()));
         this.addWatchFile(join(root, "package-lock.json"));

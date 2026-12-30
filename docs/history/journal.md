@@ -6886,3 +6886,12 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Where packages live was decided a month ago, and is decided again.** Decision 0008 had them fetched from git. An agent was asked the question without being told that, and came back with npm. What it said of GitHub's archives, of usernames, of Elm and of npm's rules was read again at the source, and held.
 - **35 ideas had collected in Phase 8.** Twelve stay. Asked for the list by the maintainer, we went through it line by line, and found five that the plan had forgotten to give a place.
 - **All of it goes into one pull request,** at the maintainer's wish, with two independent reviews at the end.
+
+## 2026-12-30: two packages in one program
+
+- **Two packages that both add `Slug()` to `string` build in one program, and each keeps its own.** That was the first milestone's bar. It worked at the first try. What it took to be right took the afternoon.
+- **"The package's own wins" was half a rule.** One package made another's `Dot` its `IShow`, a second made the same `Dot` its `ITell`, and both interfaces ask for a `Show()`. Generic code for the second called the first's. What a name after a dot means there is the interface's to say, and not the file's. It took eleven lines of output, each of which could come from three places, to believe that it holds.
+- **The first design had two ways of keeping a member.** The program's own were kept by their plain names, and a package's apart. It needed a set of who had added what, and a fourth answer to "which one is meant". Keeping everybody's apart, the program's too, took both away.
+- **A type can't be made another package's interface by a third** (C0328). Two strangers could each do it, their own way. A record round the value does it, and the message says so.
+- **No editions** (0145). `cairn = "0.2"` in a package says what it was written for. If one file must ever be read in two ways, a compiler looks there.
+- **Nothing changes without packages.** The 230 programs of the corpus and the examples that build at all give the same bytes as with v0.2.0.

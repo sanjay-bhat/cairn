@@ -1,0 +1,4 @@
+extend string {
+    public string Slug() => this.Replace(" ", "-");
+    public string Only() => this;
+}

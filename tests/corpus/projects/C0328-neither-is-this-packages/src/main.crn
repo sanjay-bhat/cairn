@@ -1,0 +1,15 @@
+using Shapes;
+using Show;
+
+extend Dot : IShow {
+    public string Show() => "a dot";
+}
+extend int : IShow {
+    public string Show() => "a number";
+}
+
+// A type of this program's own is any package's interface.
+record Mine(Dot Inside) : IShow {
+    public string Show() => $"my dot at {Inside.X}";
+}
+Console.Print(One(Mine(Dot(1))));

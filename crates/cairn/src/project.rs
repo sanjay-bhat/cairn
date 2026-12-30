@@ -4,7 +4,7 @@
 use crate::inside;
 use cairn_compiler::broken::Broken;
 pub use cairn_compiler::manifest::capabilities;
-use cairn_compiler::manifest::read as read_manifest;
+use cairn_compiler::manifest::{read as read_manifest, Manifest};
 use cairn_compiler::project::{Layout, Role};
 use std::path::{Component, Path, PathBuf};
 
@@ -15,8 +15,10 @@ pub struct Found {
     pub root: PathBuf,
     /// The package's name, from its manifest.
     pub name: String,
-    /// Its files, each by the path the commands report it under.
+    /// Its files and those of its packages, each by the path the commands report it under.
     pub layout: Layout,
+    /// The folder of each of its packages, in the order of `layout.packages`.
+    pub packages: Vec<PathBuf>,
     /// What its manifest grants a run and a test run (decision 0063).
     pub run_grant: Vec<String>,
     pub test_grant: Vec<String>,
@@ -31,10 +33,13 @@ pub struct Found {
 }
 
 impl Found {
-    /// The text of one of the project's files, by the path its layout has. It is read from
-    /// inside the project's folder or not at all.
+    /// The text of one of the project's files, or its packages', by the path its layout has.
+    /// It is read from inside the folder of the package it is of or not at all.
     pub fn read(&self, path: &str) -> std::io::Result<String> {
-        inside::read(&self.root, Path::new(path))
+        let member = self.layout.index(path).map(|i| &self.layout.members[i]);
+        let package = member.and_then(|m| m.package.checked_sub(1));
+        let root = package.map_or(&self.root, |k| &self.packages[k]);
+        inside::read(root, Path::new(path))
     }
 }
 
@@ -271,17 +276,15 @@ pub fn database_script(
     cairn_compiler::db_command::script(asked, &project, || migrations(root, &cwd, &shown))
 }
 
-/// The project whose `cairn.toml` is in `root`: its manifest, and its files in the order
-/// that numbers them.
-pub fn load(root: &Path) -> Result<Found, Broken> {
-    let root = std::fs::canonicalize(root).map_err(|e| {
-        let shown = root.display().to_string();
-        Broken::new(&shown, format!("can't read {shown}: {e}"))
-    })?;
-    let cwd = here(&root);
+/// What the folder `root` has of a project: its manifest, how a message shows that, and its
+/// files in the order that numbers them.
+fn read_folder(
+    root: &Path,
+    cwd: &Path,
+) -> Result<(Manifest, String, Vec<cairn_compiler::manifest::Found>), Broken> {
     let toml = root.join("cairn.toml");
-    let shown = relative(&cwd, &toml);
-    let text = inside::read(&root, &toml)
+    let shown = relative(cwd, &toml);
+    let text = inside::read(root, &toml)
         .map_err(|e| Broken::new(&shown, format!("can't read {shown}: {e}")))?;
     let m = read_manifest(&text, &shown)?;
     let mut found = Vec::new();
@@ -299,21 +302,76 @@ pub fn load(root: &Path) -> Result<Found, Broken> {
         let mut files = Vec::new();
         walk(&root.join(top), &mut Vec::new(), &mut files);
         for (folders, path) in files {
-            let parent = relative(&cwd, path.parent().unwrap_or(&root));
+            let parent = relative(cwd, path.parent().unwrap_or(root));
             found.push(cairn_compiler::manifest::Found {
                 folders,
-                path: relative(&cwd, &path),
+                path: relative(cwd, &path),
                 folder: parent,
                 test,
             });
         }
     }
+    Ok((m, shown, found))
+}
+
+/// Where the packages that `m` names under `[dependencies]` are, for the folder `root` whose
+/// `cairn.toml` it is.
+fn folders_of(m: &Manifest, root: &Path, shown: &str) -> Result<Vec<(String, String)>, Broken> {
+    let folder = |d: &cairn_compiler::packages::Dependency| {
+        let at = std::fs::canonicalize(root.join(&d.path)).ok();
+        let at = at.filter(|at| at.join("cairn.toml").is_file());
+        let at = at.map(|at| at.to_string_lossy().into_owned());
+        cairn_compiler::packages::leads(d, at, &root.to_string_lossy(), shown)
+    };
+    m.dependencies.iter().map(folder).collect()
+}
+
+/// The packages that a project uses, and that they use: each folder read once.
+fn packages_of(
+    uses: &[(String, String)],
+    cwd: &Path,
+) -> Result<Vec<cairn_compiler::packages::Read>, Broken> {
+    let mut out: Vec<cairn_compiler::packages::Read> = Vec::new();
+    let mut next: Vec<String> = uses.iter().rev().map(|(_, at)| at.clone()).collect();
+    while let Some(folder) = next.pop() {
+        if out.iter().any(|p| p.folder == folder) {
+            continue;
+        }
+        let at = Path::new(&folder);
+        let (manifest, shown, files) = read_folder(at, cwd)?;
+        let uses = folders_of(&manifest, at, &shown)?;
+        next.extend(uses.iter().rev().map(|(_, at)| at.clone()));
+        out.push(cairn_compiler::packages::Read {
+            folder,
+            shown,
+            manifest,
+            files,
+            uses,
+        });
+    }
+    Ok(out)
+}
+
+/// The project whose `cairn.toml` is in `root`: its manifest, and its files in the order
+/// that numbers them, its packages' after its own.
+pub fn load(root: &Path) -> Result<Found, Broken> {
+    let root = std::fs::canonicalize(root).map_err(|e| {
+        let shown = root.display().to_string();
+        Broken::new(&shown, format!("can't read {shown}: {e}"))
+    })?;
+    let cwd = here(&root);
+    let (m, shown, found) = read_folder(&root, &cwd)?;
+    let uses = folders_of(&m, &root, &shown)?;
+    let packages = packages_of(&uses, &cwd)?;
     let layout = cairn_compiler::manifest::layout(&m, found, &shown)?;
     let layout =
         cairn_compiler::manifest::with_database(layout, &m, || migrations(&root, &cwd, &shown))?;
+    let folders = packages.iter().map(|p| PathBuf::from(&p.folder)).collect();
+    let layout = cairn_compiler::packages::join(layout, &uses, &shown, packages)?;
     Ok(Found {
         root,
         layout,
+        packages: folders,
         name: m.name,
         run_grant: m.run_grant,
         test_grant: m.test_grant,
@@ -342,7 +400,7 @@ pub fn interface_text(
         .collect::<Result<_, _>>()?;
     let mut spaces: std::collections::BTreeMap<&str, String> = Default::default();
     let mut any = false;
-    for m in &found.layout.members {
+    for m in found.layout.own() {
         if m.role != Role::Source {
             continue;
         }

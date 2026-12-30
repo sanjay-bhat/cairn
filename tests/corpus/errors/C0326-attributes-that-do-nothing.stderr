@@ -75,35 +75,59 @@ error[C0326]: `[Js]` goes on an `extern`
 help: leave it out
 29 | enum Side { Left, Right }
 
-error[C0326]: `[Deprecated]` is here twice
-  --> errors/C0326-attributes-that-do-nothing.crn:32:29
+error[C0326]: `[MayGrow]` goes on an enum
+  --> errors/C0326-attributes-that-do-nothing.crn:32:2
    |
-32 | [Deprecated("use `Named`"), Deprecated("use `Reasons`")]
+32 | [MayGrow]
+   |  ^^^^^^^ says nothing here
+   = note: it says that a later version may give the enum another case, so that whoever matches on it from another package has an arm for what it doesn't name
+help: leave it out
+32 | public record Grown(int Id);
+
+error[C0326]: `[MayGrow]` is on an enum that isn't `public`
+  --> errors/C0326-attributes-that-do-nothing.crn:34:2
+   |
+34 | [MayGrow]
+   |  ^^^^^^^ nobody else sees it
+   = note: it is for whoever uses this package from another, and they can use only what is `public`
+help: leave it out
+34 | enum Ours { One, Two }
+
+error[C0326]: `[MayGrow]` takes nothing
+  --> errors/C0326-attributes-that-do-nothing.crn:36:10
+   |
+36 | [MayGrow("later")]
+   |          ^^^^^^^ this isn't read
+
+error[C0326]: `[Deprecated]` is here twice
+  --> errors/C0326-attributes-that-do-nothing.crn:40:29
+   |
+40 | [Deprecated("use `Named`"), Deprecated("use `Reasons`")]
    |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^ only the first is read
 help: leave this one out
-32 | [Deprecated("use `Named`")]
+40 | [Deprecated("use `Named`")]
 
 error[C0326]: `[MustUse]` is here twice
-  --> errors/C0326-attributes-that-do-nothing.crn:35:2
+  --> errors/C0326-attributes-that-do-nothing.crn:43:2
    |
-35 | [MustUse("why")]
+43 | [MustUse("why")]
    |  ^^^^^^^^^^^^^^ only the first is read
 help: leave this one out
-35 | int Again() => 1;
+43 | int Again() => 1;
 
 error[C0326]: `[Name]` is here twice
-  --> errors/C0326-attributes-that-do-nothing.crn:37:34
+  --> errors/C0326-attributes-that-do-nothing.crn:45:34
    |
-37 | record Repo([Name("full_name")] [Name("fullName")] string FullName);
+45 | record Repo([Name("full_name")] [Name("fullName")] string FullName);
    |                                  ^^^^^^^^^^^^^^^^ only the first is read
 help: leave this one out
-37 | record Repo([Name("full_name")] string FullName);
+45 | record Repo([Name("full_name")] string FullName);
 
 error[C0326]: `[Js]` is here twice
-  --> errors/C0326-attributes-that-do-nothing.crn:39:2
+  --> errors/C0326-attributes-that-do-nothing.crn:47:2
    |
-39 | [Js("Picture", module: "./pictures.js")]
+47 | [Js("Picture", module: "./pictures.js")]
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only the first is read
 help: leave this one out
-39 | extern class Picture { extern int Width() uses Ffi; }
+47 | extern class Picture { extern int Width() uses Ffi; }
 

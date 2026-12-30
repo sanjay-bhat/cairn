@@ -103,6 +103,8 @@ struct ProjectState {
     consts: Option<(u64, Arc<crate::check::consts::Consts>)>,
     /// The project's declarations collected, and the edit count they were collected at.
     collected: Option<(u64, Arc<crate::check::Collected>)>,
+    /// The same as each kind of file sees it, where there are packages (decision 0145).
+    sights: HashMap<crate::project::Sight, (u64, Arc<crate::check::Collected>)>,
     /// Each file as the editor queries read it, and the edit count it was made at: a
     /// question about a name asks every file that writes it, and making a view copies
     /// the project's declarations.
@@ -326,6 +328,28 @@ impl Database {
         collected
     }
 
+    /// The project's declarations as its file number `i` sees them (decision 0145): the same as
+    /// any other's, unless there are packages.
+    fn collected_for(&self, st: &mut ProjectState, i: usize) -> Arc<crate::check::Collected> {
+        let whole = self.collected(st);
+        let at = crate::diag::Span::at(file_base(i));
+        let Some(sight) = st.names.sight(at).filter(|_| st.names.has_packages()) else {
+            return whole;
+        };
+        if let Some((at, kept)) = st.sights.get(sight) {
+            if *at == st.generation {
+                return kept.clone();
+            }
+        }
+        let sight = sight.clone();
+        let seen = Arc::new(whole.seen_from(&sight, &st.names));
+        // Those of an edit ago are of no use any more.
+        let now = st.generation;
+        st.sights.retain(|_, (at, _)| *at == now);
+        st.sights.insert(sight, (now, seen.clone()));
+        seen
+    }
+
     /// The check of the project's file number `i`.
     fn member_analysis(&self, st: &mut ProjectState, i: usize) -> Arc<Analysis> {
         self.refresh(st);
@@ -337,7 +361,7 @@ impl Database {
             }
         }
         self.counters.checks.fetch_add(1, Ordering::Relaxed);
-        let collected = self.collected(st);
+        let collected = self.collected_for(st, i);
         let seen = st.seen[i].as_ref().expect("refreshed");
         let layout = self.layout.as_ref().expect("a project");
         let within = Within {
@@ -448,6 +472,7 @@ impl Database {
 
     /// A diagnostic as it is handed out: its places are places in its file's own text.
     fn local(mut d: Diagnostic) -> Diagnostic {
+        crate::check::as_written(&mut d);
         d.span = d.span.local();
         for fix in &mut d.fixes {
             for edit in &mut fix.edits {
@@ -728,6 +753,25 @@ impl Database {
             list.sort_by_key(|d| d.span.start);
         }
         out
+    }
+
+    /// What stops a build in the files of the project's packages, by path. A package's
+    /// warnings are for whoever keeps it.
+    pub fn broken_packages(&self) -> Vec<(String, Vec<Diagnostic>)> {
+        let theirs = self.layout.iter().flat_map(|l| &l.members);
+        let theirs = theirs.filter(|m| m.package != 0).map(|m| m.path.clone());
+        let theirs: Vec<String> = theirs.collect();
+        if theirs.is_empty() {
+            return Vec::new();
+        }
+        let mut refused = self.unbuildable(&theirs);
+        let broken = theirs.into_iter().map(|path| {
+            let mut diags = self.diagnostics(&path).to_vec();
+            diags.retain(Diagnostic::is_error);
+            diags.extend(refused.remove(&path).into_iter().flatten());
+            (path, diags)
+        });
+        broken.filter(|(_, diags)| !diags.is_empty()).collect()
     }
 
     /// The file's declarations as text (`cairn check --emit outline`).
@@ -1385,6 +1429,12 @@ impl Database {
                     p.path
                 ));
             }
+            if layout.is_a_packages(&p.path) {
+                return Err(format!(
+                    "`{old}` is in a package this project uses too, in {}, and a rename changes only the project's own files",
+                    p.path
+                ));
+            }
             match by_file.iter_mut().find(|(f, _)| *f == p.path) {
                 Some((_, edits)) => edits.push((p.span, new_name.to_string())),
                 None => by_file.push((p.path, vec![(p.span, new_name.to_string())])),
@@ -1612,8 +1662,10 @@ mod tests {
                     path: path.to_string(),
                     namespace: namespace.to_string(),
                     role: *role,
+                    package: 0,
                 })
                 .collect(),
+            packages: Vec::new(),
         });
         for (path, _, _, text) in files {
             db.set_file(path, *text);

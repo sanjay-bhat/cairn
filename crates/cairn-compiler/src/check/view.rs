@@ -143,6 +143,12 @@ impl Local<'_> {
             opaque: d.opaque,
             places: Default::default(),
             own: d.own.clone(),
+            apart: super::packages::Apart {
+                elsewhere: d.apart.elsewhere.clone(),
+                unclear: d.apart.unclear.clone(),
+                unopened: d.apart.unopened.iter().map(|n| self.name(n)).collect(),
+                ..Default::default()
+            },
         }
     }
 

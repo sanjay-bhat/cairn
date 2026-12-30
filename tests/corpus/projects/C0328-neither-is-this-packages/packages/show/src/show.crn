@@ -1,0 +1,4 @@
+public interface IShow {
+    string Show();
+}
+public string One(IShow x) => x.Show();

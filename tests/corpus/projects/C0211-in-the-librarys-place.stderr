@@ -1,0 +1,16 @@
+error[C0207]: `Length` is `int`, which can't be called
+  --> src/main.crn:3:15
+   |
+ 3 | Console.Print("abc".Length());
+   |               ^^^^^^^^^^^^^^ not a function
+help: remove the parentheses
+ 3 | Console.Print("abc".Length);
+
+error[C0211]: `string` already has a member `Length`
+  --> packages/words/src/words.crn:2:16
+   |
+ 2 |     public int Length() => 0;
+   |                ^^^^^^ and a package can't put another in its place
+   = note: whoever opened the package would get this one for the one they know: give it a name of its own, or leave out `public` to keep it to the package
+
+Checked 1 file: 2 errors.

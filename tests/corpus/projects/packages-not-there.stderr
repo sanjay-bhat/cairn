@@ -1,0 +1,1 @@
+error[C0315]: cairn.toml: `one` in `[dependencies]` is `packages/one`, and there is no `cairn.toml` there: the path is written from this file's folder

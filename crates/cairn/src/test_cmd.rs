@@ -354,9 +354,10 @@ pub(crate) fn with_tests(
         let project = projects
             .iter()
             .find(|(_, p)| p.as_ref().is_ok_and(|p| p.layout.index(path).is_some()));
-        match project.map(|(root, _)| root.as_path()).or(within) {
-            Some(folder) => crate::inside::read(folder, Path::new(path)),
-            None => std::fs::read_to_string(path),
+        match (project, within) {
+            (Some((_, Ok(found))), _) => found.read(path),
+            (_, Some(folder)) => crate::inside::read(folder, Path::new(path)),
+            _ => std::fs::read_to_string(path),
         }
         .map_err(|e| format!("error: can't read {path}: {e}\n"))
     };

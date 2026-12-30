@@ -1,0 +1,13 @@
+using Shapes;
+
+public interface ITell {
+    string Show();
+    string Loud() => "TELL " + Show();
+    string Label => "tell";
+}
+extend Dot : ITell {
+    public string Show() => "told";
+}
+public string Telling<T>(T x) where T : ITell => x.Show() + "|" + x.Loud() + "|" + x.Label + "|" + Twice(x);
+string Twice<T>(T x) where T : ITell => x.Show() + x.Show();
+public string Via(ITell x) => x.Show() + "|" + x.Loud() + "|" + x.Label;

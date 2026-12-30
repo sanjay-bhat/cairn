@@ -1,0 +1,4 @@
+using Shapes;
+using Tell;
+
+public string Opened(Dot d) => d.Show() + "|" + d.Loud() + "|" + d.Label;

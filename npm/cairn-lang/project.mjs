@@ -120,10 +120,43 @@ export function walk(dir, folders = [], found = []) {
 // A project as the compiler is given it: its manifest and every file of it, each path as
 // `show` writes it.
 export function project(root, show) {
+  const manifest = readManifest(root, show);
+  return { ...sources(root, manifest, show), migrations: migrations(root, manifest, show) };
+}
+
+// The same with the packages it uses, and those that they use (decision 0145), each folder read
+// once: what `[dependencies]` says is the compiler's to read.
+export async function projectWhole(root, show, compiler) {
+  const own = project(root, show);
+  const folder = realPath(root);
+  const packages = [];
+  const next = [];
+  const leads = async (p, at) => {
+    p.folder = at;
+    p.uses = [];
+    if (!p.manifest.includes("dependencies")) return p;
+    const { packages: named } = await compiler.request({ command: "pins", project: { manifest: p.manifest, shown: p.shown } });
+    for (const path of named ?? []) {
+      const to = resolve(at, path);
+      p.uses.push(existsSync(join(to, "cairn.toml")) ? realPath(to) : null);
+    }
+    next.unshift(...p.uses.filter((to) => to !== null));
+    return p;
+  };
+  await leads(own, folder);
+  for (let at; (at = next.shift()) !== undefined; ) {
+    if (at === folder || packages.some((p) => p.folder === at)) continue;
+    packages.push(await leads(sources(at, readManifest(at, show), show), at));
+  }
+  return Object.assign(own, { packages });
+}
+
+// A folder's `cairn.toml`, and the files under its `src` and `tests`.
+function sources(root, manifest, show) {
   for (const top of ["src", "tests"]) {
     if (existsSync(join(root, top)) && lstatSync(join(root, top)).isSymbolicLink()) {
-      const manifest = show(join(root, "cairn.toml"));
-      throw broken(manifest, `${manifest}: \`${top}\` is a link, and a project's files have to be inside its own folder`);
+      const shown = show(join(root, "cairn.toml"));
+      throw broken(shown, `${shown}: \`${top}\` is a link, and a project's files have to be inside its own folder`);
     }
   }
   const files = [];
@@ -132,8 +165,7 @@ export function project(root, show) {
       files.push({ folders: f.folders, path: show(f.path), folder: show(dirname(f.path)), test, text: readInside(root, f.path) });
     }
   }
-  const manifest = readManifest(root, show);
-  return { manifest, shown: show(join(root, "cairn.toml")), files, migrations: migrations(root, manifest, show) };
+  return { manifest, shown: show(join(root, "cairn.toml")), files };
 }
 
 // A project as `cairn db migrate` needs it: its programs may be half written, so of its files

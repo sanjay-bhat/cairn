@@ -1,0 +1,5 @@
+[package]
+name = "tell"
+
+[dependencies]
+shapes = { path = "../shapes" }

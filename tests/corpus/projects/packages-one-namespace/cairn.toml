@@ -1,0 +1,5 @@
+[package]
+name = "acme"
+
+[dependencies]
+"@acme/slugs" = { path = "packages/slugs" }

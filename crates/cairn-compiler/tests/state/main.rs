@@ -40,6 +40,7 @@ impl Program {
                     p if p.starts_with("tests/") => Role::Test,
                     _ => Role::Source,
                 },
+                package: 0,
             };
             db.set_project(Layout {
                 root: "P".into(),

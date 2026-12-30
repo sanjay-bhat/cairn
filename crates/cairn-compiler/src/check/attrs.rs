@@ -37,6 +37,8 @@ pub const KNOWN: &[&str] = &[
     // (decision 0066).
     "Deprecated",
     "MustUse",
+    // An enum of a package's that may get another case (decision 0145).
+    "MayGrow",
 ];
 
 /// Those of them that nothing acts on yet. The build refuses them (C0301), as a limit that
@@ -476,6 +478,35 @@ fn idle(attrs: &[Attribute], place: Place, out: &mut Vec<Diagnostic>) {
                                 )
                                 .with_label("part of this isn't read")
                                 .with_note("as in `[MustUse(\"an approval nobody checks approves nothing\")]`"),
+                            );
+                        }
+                    }
+                }
+            }
+            "MayGrow" => {
+                let of = match place {
+                    Place::Top(it) => matches!(it.kind, ItemKind::Enum(_)).then_some(it.public),
+                    _ => None,
+                };
+                match of {
+                    None => out.push(one(
+                        a,
+                        "`[MayGrow]` goes on an enum".into(),
+                        "says nothing here",
+                        "it says that a later version may give the enum another case, so that whoever matches on it from another package has an arm for what it doesn't name",
+                    )),
+                    Some(false) => out.push(one(
+                        a,
+                        "`[MayGrow]` is on an enum that isn't `public`".into(),
+                        "nobody else sees it",
+                        "it is for whoever uses this package from another, and they can use only what is `public`",
+                    )),
+                    Some(true) if again => out.push(twice(a, &written)),
+                    Some(true) => {
+                        if let [first, ..] = a.args.as_slice() {
+                            out.push(
+                                Diagnostic::error("C0326", "`[MayGrow]` takes nothing", first.value.span)
+                                    .with_label("this isn't read"),
                             );
                         }
                     }

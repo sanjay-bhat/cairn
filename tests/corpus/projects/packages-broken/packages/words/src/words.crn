@@ -1,0 +1,4 @@
+public int Count(string s) {
+    let unused = 1;
+    return s;
+}

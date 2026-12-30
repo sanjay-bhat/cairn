@@ -1,0 +1,1 @@
+test "slug" { Assert.Equal("a b".Slug(), "a-b"); }

@@ -1,0 +1,5 @@
+using Slugs;
+
+Console.Print("Hello, Big World".Slug());
+Console.Print(Acme.Urls.Link("Hello, Big World"));
+Console.Print(App.Page("A Tale of Two Slugs"));

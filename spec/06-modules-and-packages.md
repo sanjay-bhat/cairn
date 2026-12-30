@@ -50,6 +50,7 @@ The namespaces under `Std` are named by the standard library's list ([decision 0
 | `public` | Other packages too |
 
 - `public` means exported, and nothing else.
+- What another package offers without `public` can't be used from this one (C0246).
 - `private` is the file's own: two files may each have a `private` helper of the same name, and a file's own declaration wins over one its namespace offers, with a warning.
 - A record's fields and an enum's cases are as visible as the type: they are the type, and take no modifier.
 - A member is never more visible than its type.
@@ -136,7 +137,7 @@ grant = ["Net"]           # what `cairn test` grants a test that asks with `[All
 "shapes"          = "./js/shapes.mjs"    # a file in the project
 ```
 
-- **Nothing in the file is ignored** ([decision 0106](../docs/decisions/0106-no-errors-means-it-builds.md)). A table or a key Cairn doesn't read is an error that names it, and so are a line that isn't `name = value` and a key or table that is there twice: a misspelt `grant` would grant nothing and say nothing. *(Not built, and refused by name until they are: `uses` under `[package]`, the capabilities a package's public API may use; and `[dependencies]`, below.)*
+- **Nothing in the file is ignored** ([decision 0106](../docs/decisions/0106-no-errors-means-it-builds.md)). A table or a key Cairn doesn't read is an error that names it, and so are a line that isn't `name = value` and a key or table that is there twice: a misspelt `grant` would grant nothing and say nothing. *(Not built, and refused by name until it is: `uses` under `[package]`, the capabilities a package's public API may use.)*
 - **`version`** is the project's own, three numbers: `"1.2.3"` ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). A log record carries it, and packages will compare them.
 - **`[database]`** names the project's one database ([chapter 8](08-databases.md)): `dialect = "sqlite"`, and `file`, a path inside the project's folder, with no backtick, `<`, `>`, `|` or invisible character in it, and `seconds`, how long one statement may run, from 1 to 3600, which is 10 if it isn't said ([decision 0123](../docs/decisions/0123-a-statement-can-be-stopped.md)). The SQL of a program is checked against the migrations in `db/`.
 - **`[llm.<name>]`** says what a program means by a model's name ([chapter 5](05-ai.md#models-and-providers)): who is asked and which, the variable that holds its key, and what a run may spend on it.
@@ -149,7 +150,42 @@ grant = ["Net"]           # what `cairn test` grants a test that asks with `[All
 
 *Being built in Phase 8 ([decision 0144](../docs/decisions/0144-phase-8-plan.md), [the plan](../docs/phase-8.md)). What this section says and the compiler doesn't do yet is marked.*
 
-- A package is source, compiled by the project that uses it. *(Not built.)*
+**A package is source, compiled by the project that uses it.** Its line in `[dependencies]` names it and says where it is ([decision 0145](../docs/decisions/0145-two-packages-in-one-program.md)):
+
+```toml
+[dependencies]
+slugs         = { path = "../slugs" }          # a folder, from this file's own
+"@acme/urls"  = { path = "../urls" }
+```
+
+- The files under the package's `src/` are part of the program. Its `src/main.crn` and its `tests/` aren't.
+- **Its root namespace is the one its name gives:** `Slugs`, and `Acme.Urls` for `@acme/urls`. A package whose `cairn.toml` says another `namespace` can't be used by others.
+- **A file names what the packages in its own `cairn.toml` offer,** `Slugs.Find("a")` or `using Slugs;`, and not what those use in turn (C0240).
+- Two packages with one name, packages that use each other in a circle, and a namespace that two have are refused when the project is read (C0315).
+- An error in a package's file stops the build. Its warnings aren't shown. `cairn fmt`, `cairn fix` and a rename never change its files.
+
+**What a package adds to a type that isn't its own is seen where a file opens its namespace:**
+
+```cairn
+using Slugs;                          // `slugs` has: extend string { public string Slug() => ...; }
+
+Console.Print("Hello, World".Slug());
+```
+
+- In the package itself, and in the program for what the program adds, it is seen in every file.
+- A name after a dot is what the file's own package added, or else what the type has, or else what the file opened. Two that it opened with the same name are an error where the name is used (C0239).
+- A `public` addition can't have the name of a member that the library's type has (C0211).
+- **A type is made an interface's by the package that has the one or the other** (C0328). Through an interface or a `where T : IShow`, a call means what that block says, whatever the file has open.
+
+**An enum of another package's is complete,** so a `match` on it names every case, unless it says that it may get another:
+
+```cairn
+[MayGrow]
+public enum Refusal { NoMoney, Stolen(string Since) }
+```
+
+A `match` on this one in another package has a `_` too (C0209). In its own it needs none.
+
 - `cairn add` fetches one from npm's registry and writes its line in the manifest, `cairn.lock` holds every package, direct or not, to a hash of its contents, and `cairn update` moves to newer versions. Nothing in a package runs when it is fetched. *(Not built.)*
 - A dependency's line in `cairn.toml` says what it may use, and without that it may use nothing. A package that needs more doesn't compile, and an update that needs more is refused. *(Not built.)*
 - There is one version of a package in a program. *(Not built.)*

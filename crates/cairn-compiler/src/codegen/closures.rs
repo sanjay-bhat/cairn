@@ -338,6 +338,7 @@ impl FnGen<'_, '_> {
         let generated = {
             let mut g = FnGen::new(&mut *self.m, body_ret.clone(), false);
             g.subst = self.subst.clone();
+            g.bounds = self.bounds.clone();
             g.refined = self.refined.clone();
             g.owner = self.owner.clone();
             g.home = self.home.clone();

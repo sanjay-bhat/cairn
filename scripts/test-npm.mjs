@@ -448,7 +448,8 @@ try {
   writeFileSync(join(granted, "shop", "cairn.toml"), '[package]\nname = "shop"\nversion = "1.0.0"\n\n[run]\ngrant = ["Trakcer.Search"]\n');
   writeFileSync(join(granted, "shop", "src", "caps.crn"), "capability Tracker.Search : Tool;\ncapability Tracker.Label : Tool;\n");
   writeFileSync(join(granted, "shop", "src", "main.crn"), 'Console.Print("open");\ntest "one" { Assert.Equal(1, 1); }\n');
-  for (const grant of ["Tracker.Search", "Tracker", "Tool,Tracker.Label", "Trakcer.Search", "Tracker,Nope", "Track"]) for (const command of ["run", "test"]) for (const at of ["shop", "reads.crn"]) same(`${command} --grant ${grant} ${at}`, native([command, "--grant", grant, at], granted), ours([command, "--grant", grant, at], granted));
+  const typedGrants = ["Tracker.Search", "Tracker", "Tool,Tracker.Label", "Trakcer.Search", "Tracker,Nope", "Track"].flatMap((grant) => ["shop", "reads.crn"].map((at) => ["--grant", grant, at]));
+  for (const args of typedGrants) same(`run ${args.join(" ")}`, native(["run", ...args], granted), ours(["run", ...args], granted));
   for (const [args, status] of [[["run", "--grant", "Tracker.Label", "shop"], 0], [["run", "shop"], 0], [["run", "--grant", "Tracker.Lable", "shop"], 2], [["test", "--grant", "Tracker.Lable", "shop"], 2]]) {
     const r = ours(args, granted);
     if (r.status !== status) bad.push(`${args.join(" ")}: exit ${r.status}, not ${status}: ${r.stderr}`);
@@ -804,6 +805,7 @@ try {
       if (readFileSync(join(root, dir, f), "utf8").includes('test "')) sameTest(`${dir}/${f}`, [`${dir}/${f}`], root);
     }
   }
+  for (const args of typedGrants) sameTest(args.join(" "), args, granted);
   sameTest("examples", ["examples"], root);
   sameTest("--format json examples", ["--format", "json", "examples"], root);
   sameTest("--no-doc-tests --grant Net examples", ["--no-doc-tests", "--grant", "Net", "examples"], root);

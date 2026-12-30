@@ -328,12 +328,54 @@ test("a folder swapped for a link while it is written to has nothing written out
     await f.append(`data/deep/x${i % 5}.txt`, [], "written").then(done, allowed);
   });
   const out = fs.readdirSync(join(root, "out"));
-  const held = out.filter((name) => name !== "s.txt" && fs.statSync(join(root, "out", name)).size > 0);
-  console.log(`     ${n} tries, ${good} saves made inside, ${out.length - 1} empty files made outside`);
+  // A folder has a size of its own on Linux, so it's the files that are asked, wherever they are.
+  const held = fs.readdirSync(join(root, "out"), { recursive: true }).filter((name) => {
+    const s = fs.statSync(join(root, "out", name));
+    return name !== "s.txt" && s.isFile() && s.size > 0;
+  });
+  console.log(`     ${n} tries, ${good} saves made inside, ${out.length - 1} empty files or folders made outside`);
   same(held, [], "outside there is now");
   same(fs.readFileSync(join(root, "out/s.txt"), "utf8"), "SECRET");
-  yes(system.way === "after" || out.length === 1, `an empty file was made outside: ${out}`);
+  yes(system.way === "after" || out.length === 1, `something empty was made outside: ${out}`);
   yes(good > 0, "it never wrote anything");
+});
+
+test("a folder swapped between the two names a save is given has nothing put outside", async () => {
+  for (const sys of windows ? [system] : [system, await filesSystem("after")]) {
+    const root = project();
+    const [at, away, out] = [join(root, "data/deep"), join(root, "data/deep.away"), join(root, "out")];
+    let swaps = 0;
+    // As a system does it: where the first name leads is settled, and then where the second does.
+    const rename = async (from, to) => {
+      try {
+        fs.renameSync(at, away);
+      } catch (e) {
+        // Windows moves no folder while a file in it is open.
+        if (!windows) throw e;
+        return await sys.fs.rename(from, to);
+      }
+      swaps++;
+      link(out, at);
+      try {
+        await sys.fs.rename(from.replace(at, away), to);
+      } finally {
+        fs.rmSync(at, { force: true });
+        fs.renameSync(away, at);
+      }
+    };
+    const f = makeFiles({ ...sys, fs: { ...sys.fs, rename } }, { grants: await filesGrants(sys, ["Fs(./data)"], root, ["cairn.toml", "src"]), base: root });
+    // A name that is outside too, and one that isn't.
+    for (const n of ["s.txt", "new.txt"]) await f.write(`data/deep/${n}`, [], "written").catch(allowed);
+    yes(windows || swaps === 2, `it was swapped ${swaps} times`);
+    same(fs.readdirSync(out), ["s.txt"], `outside, asked the \`${sys.way}\` way, there is now`);
+    same(fs.readFileSync(join(out, "s.txt"), "utf8"), "SECRET");
+    // And a save that nobody disturbs leaves nothing beside it.
+    const g = makeFiles(sys, { grants: await filesGrants(sys, ["Fs(./data)"], root, ["cairn.toml", "src"]), base: root });
+    await g.write("data/deep/s.txt", [], "saved");
+    same(fs.readFileSync(join(at, "s.txt"), "utf8"), "saved");
+    await g.write("data/a.txt", [], "saved");
+    same(fs.readdirSync(join(root, "data")).sort(), ["a.txt", "deep", "deep.home"]);
+  }
 });
 
 test("a folder swapped for a link has nothing made or taken away outside", async () => {
@@ -1149,8 +1191,11 @@ const DEFENCES = {
   ],
   "Windows's other ways to spell a file are refused": [cut("they are looked for", "if (windows && parts.some(filesOdd))", "if (false)")],
   "a save takes the old one's place whole, and keeps who may read it": [
-    cut("it is written beside its place", "const h = await open(folder, part, p, MAKE, mode);", "const h = await fs.open(folder.of(last(p)), \"w\"); await fs.writeFile(folder.of(part), bytes);"),
+    cut("it is written beside its place", "const h = await open(folder, made, p, MAKE, mode);", "const h = await fs.open(folder.of(last(p)), \"w\"); await fs.writeFile(folder.of(made), bytes);"),
     cut("who may read it is kept", "const mode = was === null ? 0o666 : Number(was.mode & 0o777n);", "const mode = 0o666;"),
+  ],
+  "a folder swapped between the two names a save is given has nothing put outside": [
+    cut("its name is said from the folder it was made in", "folder.of(apart ? `${part}/../${last(p)}` : last(p))", "folder.of(last(p))"),
   ],
   "a file is read a line at a time, whatever its size, and closed": [
     cut("a line has an end", "if (r.rest.length > FILES_LINE || got.some((l) => l.length > FILES_LINE)) throw", "if (false) throw"),

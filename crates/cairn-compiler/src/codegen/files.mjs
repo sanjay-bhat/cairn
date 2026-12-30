@@ -596,7 +596,11 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
       }
     },
     // Written beside its place, then given its name: whoever reads it finds the old one or the
-    // new one, whole.
+    // new one, whole. The system reads those two names one after the other, and between them
+    // the folder may be swapped for a link. One that is held stays what it was. Windows moves
+    // no folder with an open file in it, so the new one is kept open until it has its name.
+    // Anywhere else it is made in a folder of its own, and its name is said from there: where
+    // the link leads there is no such folder.
     write: async (name, inside, content, signal, said) => {
       const p = place(name, inside, true, said);
       if (p.parts.length === 0 || p.itself) throw refused(`\`${name}\` is a folder`);
@@ -611,20 +615,25 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
         }
         const mode = was === null ? 0o666 : Number(was.mode & 0o777n);
         const part = `.cairn-${globalThis.crypto.randomUUID()}.partial`;
-        const h = await open(folder, part, p, MAKE, mode);
+        const apart = !folder.held && !windows;
+        const made = apart ? `${part}/new` : part;
+        if (apart) await fs.mkdir(folder.of(part), 0o700);
         try {
+          const h = await open(folder, made, p, MAKE, mode);
           try {
             await put(h, bytes);
             // The one it takes the place of may be kept from others by more than the usual.
             if (was !== null && !windows) await h.chmod(mode);
+            wanted(signal);
+            await fs.rename(folder.of(made), folder.of(apart ? `${part}/../${last(p)}` : last(p)));
+          } catch (e) {
+            await fs.unlink(folder.of(made)).catch(() => {});
+            throw e;
           } finally {
             await h.close();
           }
-          wanted(signal);
-          await fs.rename(folder.of(part), folder.of(last(p)));
-        } catch (e) {
-          await fs.unlink(folder.of(part)).catch(() => {});
-          throw e;
+        } finally {
+          if (apart) await fs.rmdir(folder.of(part)).catch(() => {});
         }
         if (said) said.bytes = bytes.length;
       });

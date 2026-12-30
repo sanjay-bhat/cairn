@@ -1,0 +1,15 @@
+// One capability twice in one `uses`: the second says nothing (decision 0143).
+uses Clock, Fs, Clock;
+using Std.Time;
+
+int Often(Func<int> uses Net, Clock, Net f) uses Net, Clock, Net, Net => f();
+
+interface IStore {
+    int Count() uses Db.Read, Db.Read;
+}
+
+// A wider one beside a narrower one is two, and so are two of one group.
+int Both(Func<int> uses Fs, Fs.Read f, Func<int> uses Fs.Read, Fs.Write g) uses Fs, Fs.Read => f() + g();
+
+Console.Print(Time.Now());
+Console.Print(Both(() => 1, () => 2));

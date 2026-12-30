@@ -209,6 +209,32 @@ pub fn test_unit(
     }
 }
 
+/// What is wrong with a grant typed for these tests: a name that is no capability, the
+/// language's or one that any of the files or their projects declares (decision 0143).
+pub fn unplaced(
+    granted: &[String],
+    files: &[String],
+    projects: &[Result<Project, String>],
+    read: &Read,
+) -> Option<String> {
+    let mut declared = crate::check::ty::Declared::default();
+    // Every grant is the language's, but for a few: then no file is read for it.
+    crate::manifest::unplaced(granted, &declared)?;
+    let members = projects.iter().flatten().flat_map(|p| &p.layout.members);
+    for path in files.iter().chain(members.map(|m| &m.path)) {
+        let Ok(text) = read(path) else { continue };
+        if text.contains("capability") {
+            let file = crate::syntax::parse_file(&text).0;
+            for one in crate::check::symbols::capabilities(&file, &mut Vec::new()).0 {
+                if !declared.0.contains(&one) {
+                    declared.0.push(one);
+                }
+            }
+        }
+    }
+    crate::manifest::unplaced(granted, &declared)
+}
+
 /// Tests every file named, in order (decision 0024): each step of `units`.
 #[allow(clippy::too_many_arguments)]
 pub fn test_all(

@@ -1266,6 +1266,18 @@ mod loader_tests {
 
     /// A module gets a loader without the parts it can't reach: the logs without a
     /// `cairn.logs` section, the clock and the generator without a `host_` import.
+    /// A built program refuses a grant that names no capability (decision 0143), so its loader
+    /// has to know them all.
+    #[test]
+    fn the_loader_knows_every_capability() {
+        let list: Vec<String> = crate::check::ty::CAPABILITIES
+            .iter()
+            .map(|c| format!("\"{c}\""))
+            .collect();
+        let line = format!("const CAPABILITIES = [{}];", list.join(", "));
+        assert!(LOADER.contains(&line), "{line}");
+    }
+
     #[test]
     fn a_module_gets_a_loader_without_what_it_cannot_reach() {
         let full = loader_js("p.wasm");

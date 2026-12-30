@@ -177,6 +177,8 @@ export const answer = async () =>
       chmodSync(work, 0o755);
     }
   }
+  await expectError("an option there isn't", async () => cairn({ tpyes: "check" }), "there is no option `tpyes`: the plugin takes `grant`, `modules` and `types`");
+  await expectError("one there isn't, among those there are", async () => cairn({ grant: [], types: false, module: undefined }), "there is no option `module`");
   await expectError("a `types` that means nothing", async () => cairn({ types: true }), '`types` is "write", "check" or false');
   writeFileSync(join(work, "pricing.crn"), pricing);
   await price();

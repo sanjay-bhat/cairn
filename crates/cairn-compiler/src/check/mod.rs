@@ -7723,6 +7723,20 @@ impl Checker<'_> {
                 if let Some(tool) = self.tool_with(base, fields) {
                     return tool;
                 }
+                // Both were worked out, and the last one counted (decision 0143).
+                for (i, (name, _)) in fields.iter().enumerate() {
+                    if fields[..i].iter().any(|(n, _)| n.name == name.name) {
+                        self.err(
+                            Diagnostic::error(
+                                "C0206",
+                                format!("`{}` is given twice", name.name),
+                                name.span,
+                            )
+                            .with_label("this `with` has changed it already")
+                            .with_note("until `0.2` the last one was the one that counted"),
+                        );
+                    }
+                }
                 let bt = self.value(base, None);
                 if let Ty::Named(n, _) = &bt {
                     if self.def(n).is_some_and(|d| d.kind != DefKind::Record) {

@@ -179,6 +179,17 @@ fn allowed(attrs: &[Attribute], declared: &Declared, diags: &mut Vec<Diagnostic>
     out
 }
 
+/// The names of a clause's capabilities, one written twice once.
+fn each_once<'a>(uses: &[&'a Ident]) -> Vec<&'a str> {
+    let mut names: Vec<&str> = Vec::new();
+    for u in uses {
+        if !names.contains(&u.name.as_str()) {
+            names.push(&u.name);
+        }
+    }
+    names
+}
+
 /// `Net`, or `Db.Read`, as an attribute's argument writes one.
 fn dotted(e: &Expr) -> Option<String> {
     match &e.kind {
@@ -490,7 +501,7 @@ impl Checker<'_> {
         if dropped.is_empty() {
             return;
         }
-        let names: Vec<&str> = dropped.iter().map(|u| u.name.as_str()).collect();
+        let names = each_once(&dropped);
         let edit = if kept.is_empty() && dropped.len() == f.uses.len() {
             // ` uses Net`, the whole clause.
             Edit {
@@ -588,7 +599,7 @@ impl Checker<'_> {
         if dropped.is_empty() {
             return;
         }
-        let names: Vec<&str> = dropped.iter().map(|u| u.name.as_str()).collect();
+        let names = each_once(&dropped);
         let edit = if dropped.len() == caps.len() {
             Edit {
                 span: whole,

@@ -993,6 +993,8 @@ Decision 141 is about a waiter who nods. You order something that isn't on the m
 
 Decision 142 is about two aunts with the same recipe. Both are happy to lend your new cafe their "soup of the day", and both recipes are called soup. Until now Cairn took both, smiled, and served the first aunt's soup at the counter and the second aunt's at the window. Same menu, same word, two soups, and no sign on the wall. Cairn could pick a favourite aunt. It could refuse to serve soup to anybody who asks the wrong way. Instead it hands you the ladle: if two people offer you the same dish, you cook your own, and that is the soup wherever anybody sits. You were in the kitchen anyway.
 
+Decision 143 is about the forms at the town hall. You write your address in the box twice, two different addresses, and the clerk stamps it. You ask for a permit to keep a *dargon*, and the clerk stamps that too, files it under nothing, and wishes you a good day. Weeks later you're standing in a field with a dragon and no permit. Cairn had five stamps like that left in the drawer. You could give one field two values, name one permission twice, grant a permission that doesn't exist, or misspell a setting of the web plugin. And you could hand a crew a list of jobs, forget to ask how it went, and have them all go home the moment the first job went wrong. The stamps are in the bin now. The clerk reads the form while you're still at the counter, and the crew does the whole list even if nobody asks.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

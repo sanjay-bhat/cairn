@@ -46,6 +46,8 @@ const BREAKS = {
   twice: { why: "0142", says: "` from both `" },
   // Printed, where it was `Decode`.
   mismatch: { why: "0141, choice 6", says: "Err(Mismatch(Path: " },
+  // Printed by a job that wasn't started before, in generic code that reads no answer.
+  everyTask: { why: "0143", says: "sending 3" },
 };
 /** The programs that meet one, with all they meet, and what is `left` of it once `cairn fix` has
     been over them: with nothing left, a program has to do again what it did. One that is taken
@@ -71,6 +73,7 @@ const REFUSED = new Map([
   ["v0.1.8 apps/films", { told: ["spent"], left: [] }],
   ["v0.1.0 tests/corpus/run/std-json", { told: ["number"], left: ["number"] }],
   ["v0.1.0 tests/corpus/run/uses", { told: ["dbWrite"], left: [] }],
+  ["v0.1.12 tests/corpus/run/generic-waits", { told: ["everyTask"], left: ["everyTask"] }],
   ["v0.1.3 spec-05-ai.md-5.crn", { told: ["outside"], left: ["outside"] }],
   ["v0.1.3 tests/corpus/projects/agent-tools", { told: ["outside"], left: ["outside"] }],
   ["v0.1.3 tests/host/agent-small.crn", { told: ["outside"], left: [] }],
@@ -150,7 +153,7 @@ async function wrong({ kind, at }, dir) {
     const code = Number(said("exit") ?? 0);
     if (got.code !== code) return no(`it ended with ${got.code}, and did with ${code}: ${start(got.stderr)}`, got.stderr);
     const printed = read(`${path}.stdout`) ?? "";
-    return got.stdout === printed ? null : no(`it prints\n      ${start(got.stdout)}\n    and printed\n      ${start(printed)}`);
+    return got.stdout === printed ? null : no(`it prints\n      ${start(got.stdout)}\n    and printed\n      ${start(printed)}`, got.stdout);
   }
   if (kind === "example" || kind === "block") {
     const got = await run(["check", path]);

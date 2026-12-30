@@ -1,6 +1,7 @@
 // `cairn-lang/vite`: the plugin for Vite and Rollup (decision 0049).
 import type { Plugin } from "vite";
 
+/** What the plugin is told. An option it doesn't know is refused. */
 export interface CairnOptions {
   /**
    * The capabilities the program may use, by name (`"Net"`, `"Clock"`, `"Db.Read"`), and files by

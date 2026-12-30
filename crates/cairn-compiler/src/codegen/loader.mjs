@@ -136,6 +136,19 @@ function covers(granted, capability, parents) {
   return parent !== undefined && under(granted, parent);
 }
 
+/** The language's own capabilities: `CAPABILITIES` in `check/ty.rs`, which a test holds this to. */
+const CAPABILITIES = ["Net", "Serve", "Llm", "Agent", "Fs", "Fs.Read", "Fs.Write", "Env", "Clock", "Random", "Dom", "Spawn", "Ffi", "Db", "Db.Read", "EveryOwner", "Tool", "Reveal", "Stdin"];
+
+/**
+ * What is wrong with the grants somebody typed: a name that is no capability, the language's
+ * or the program's, grants nothing (decision 0143). Undefined where each is one.
+ */
+function unplaced(typed, parents) {
+  const theirs = [...parents.keys()];
+  const wrong = typed.map((g) => g.split("(")[0]).find((g) => !CAPABILITIES.includes(g) && !theirs.some((c) => c === g || c.startsWith(`${g}.`)));
+  return wrong === undefined ? undefined : `\`--grant\`: there is no capability \`${wrong}\` (the language's are ${CAPABILITIES.join(", ")}, and this program declares ${theirs.join(", ") || "none of its own"})`;
+}
+
 /** The capabilities the module declares that `granted` doesn't cover. */
 // What the loader relies on, taken now, before any other code can replace it (decision
 // 0068): a binding's checks must mean what they say whatever a module does afterwards.
@@ -6220,7 +6233,7 @@ export async function instantiate(given = {}) {
   // What every instance a server makes shares: `spent`, what this run has spent on the models
   // the host names, which no request starts again (decision 0114), `filesReady`, and whoever
   // reads the input.
-  const ours = ["serving", "seated", "late", "hides", "buffers", "spent", "filesReady", "reader"];
+  const ours = ["serving", "seated", "late", "hides", "buffers", "spent", "filesReady", "reader", "typed"];
   // @region evals-options: left out with the evals region.
   ours.push("evals");
   // @end evals-options
@@ -6301,6 +6314,9 @@ export async function instantiate(given = {}) {
   keysKept(options.llm, Array.isArray(options.grant) ? options.grant : []);
   // @end llm-kept
   const parents = parentsOf(module);
+  // With `typed`, the grants are what a command line says.
+  const wrong = options.typed === true ? unplaced(granted, parents) : undefined;
+  if (wrong !== undefined) throw new CairnHostError(wrong);
   // With `late`, which is `cairn test`'s, whatever calls it is stopped there.
   const missing = options.late === true ? [] : ungranted(module, granted);
   if (missing.length > 0) {
@@ -7636,7 +7652,7 @@ export async function run() {
       // @region args-give: left out with the args region (`loader_js_for`).
       args: all.slice(args.length + 1),
       // @end args-give
-      grant, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }),
+      grant, typed: true, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }),
       // @region mcp-given: left out with the mcp region (`loader_js_for`).
       ...(lines === undefined ? {} : { output: lines.output, serve: { listen, lines } }),
       // @end mcp-given

@@ -481,8 +481,8 @@ pub fn check_pins(
 
 /// Capabilities as a host is told them: `Net,Db.Read`. Each must be one that exists, or one
 /// a program may declare (decision 0093): a grant is read before the program is, so
-/// `Tracker.Search`, or the group `Tracker`, is taken as written, and grants nothing to a
-/// program that doesn't declare it. A near miss of the language's own (`Nett`) is refused.
+/// `Tracker.Search`, or the group `Tracker`, is taken as written until the program is read
+/// (`unplaced`). A near miss of the language's own (`Nett`) is refused.
 pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
     use crate::check::symbols::{capability, suggest};
     use crate::check::ty::{Declared, CAPABILITIES, NEWER};
@@ -564,6 +564,27 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
         }
     }
     Ok(out)
+}
+
+/// What is wrong with a grant that somebody typed, once what the programs declare is known
+/// (decision 0143): one that names no capability, the language's or theirs, grants nothing,
+/// and said nothing of it. `None` where each is one.
+pub fn unplaced(granted: &[String], declared: &crate::check::ty::Declared) -> Option<String> {
+    use crate::check::symbols::suggest;
+    use crate::check::ty::CAPABILITIES;
+    let name = |g: &'_ String| g.split('(').next().unwrap_or(g).to_string();
+    let wrong = granted.iter().map(name).find(|g| !declared.knows(g))?;
+    let theirs: Vec<&str> = declared.0.iter().map(|(n, _)| n.as_str()).collect();
+    let near = suggest(&wrong, theirs.iter().chain(CAPABILITIES).copied());
+    let near = near.map_or(String::new(), |n| format!(": did you mean `{n}`?"));
+    let theirs = match theirs.as_slice() {
+        [] => "none of its own".to_string(),
+        names => names.join(", "),
+    };
+    Some(format!(
+        "there is no capability `{wrong}`{near} (the language's are {}, and this program declares {theirs})",
+        CAPABILITIES.join(", ")
+    ))
 }
 
 /// Whether `name` is an environment variable's.

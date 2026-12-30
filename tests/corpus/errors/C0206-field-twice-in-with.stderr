@@ -1,0 +1,7 @@
+error[C0206]: `X` is given twice
+  --> errors/C0206-field-twice-in-with.crn:6:32
+   |
+ 6 | let q = p with { X = 1, Y = 4, X = 2 };
+   |                                ^ this `with` has changed it already
+   = note: until `0.2` the last one was the one that counted
+

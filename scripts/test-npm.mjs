@@ -442,6 +442,17 @@ try {
   writeFileSync(join(granted, "reads.crn"), "uses Db.Read;\n\ninterface S {\n    int N() uses Db.Read;\n}\n\nrecord F() : S {\n    int N() => 1;\n}\n\nint Get(S s) uses Db.Read => s.N();\n\nConsole.Print(Get(F()));\n");
   for (const grant of ["Db", "Db.Read", "Db.Write", "Net"]) same(`run --grant ${grant}, a program that reads`, native(["run", "--grant", grant, "reads.crn"], granted), ours(["run", "--grant", grant, "reads.crn"], granted));
   if (ours(["run", "--grant", "Db", "reads.crn"], granted).status !== 0) bad.push("run: a grant of Db doesn't cover Db.Read");
+  // A grant names a capability, the language's or one the program declares (decision 0143).
+  // What a project's own file grants is held to neither, and stops nothing.
+  mkdirSync(join(granted, "shop", "src"), { recursive: true });
+  writeFileSync(join(granted, "shop", "cairn.toml"), '[package]\nname = "shop"\nversion = "1.0.0"\n\n[run]\ngrant = ["Trakcer.Search"]\n');
+  writeFileSync(join(granted, "shop", "src", "caps.crn"), "capability Tracker.Search : Tool;\ncapability Tracker.Label : Tool;\n");
+  writeFileSync(join(granted, "shop", "src", "main.crn"), 'Console.Print("open");\ntest "one" { Assert.Equal(1, 1); }\n');
+  for (const grant of ["Tracker.Search", "Tracker", "Tool,Tracker.Label", "Trakcer.Search", "Tracker,Nope", "Track"]) for (const command of ["run", "test"]) for (const at of ["shop", "reads.crn"]) same(`${command} --grant ${grant} ${at}`, native([command, "--grant", grant, at], granted), ours([command, "--grant", grant, at], granted));
+  for (const [args, status] of [[["run", "--grant", "Tracker.Label", "shop"], 0], [["run", "shop"], 0], [["run", "--grant", "Tracker.Lable", "shop"], 2], [["test", "--grant", "Tracker.Lable", "shop"], 2]]) {
+    const r = ours(args, granted);
+    if (r.status !== status) bad.push(`${args.join(" ")}: exit ${r.status}, not ${status}: ${r.stderr}`);
+  }
 
   // A question to a model (decision 0114): what each says where the run names none, or a key
   // isn't there, and the answer from a stand-in on this machine, whose key is made up.

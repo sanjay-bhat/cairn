@@ -2270,7 +2270,7 @@ impl<'a> Gen<'a> {
         if !uses.is_empty() {
             bytes.extend(uses_section(&uses));
         }
-        let parents = self.syms.capabilities.lines_for(&uses);
+        let parents = self.syms.capabilities.lines_with(&uses);
         if !parents.is_empty() {
             bytes.extend(parents_section(&parents));
         }
@@ -2604,8 +2604,6 @@ struct FnGen<'g, 'a> {
     /// The call an `await` is waiting on directly, by its span: a plain call, not a task
     /// (`tasks.rs`).
     direct: Option<(u32, u32)>,
-    /// The call that is awaited where nothing reads what it gives: `await Task.All(jobs);`.
-    unread: Option<(u32, u32)>,
     /// Three `int` locals the task globals are saved in across a pause (`tasks.rs`), made
     /// at the first pause.
     saved: Option<u32>,
@@ -2656,7 +2654,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
             local_lets: Vec::new(),
             scoped: Vec::new(),
             direct: None,
-            unread: None,
             saved: None,
             owner_frame: None,
             with_mark: None,
@@ -3678,17 +3675,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
     }
 
-    /// `e` is about to be generated, and what it gives is dropped.
-    fn nobody_reads(&mut self, e: &Expr) {
-        if let ExprKind::Await(call) = &e.kind {
-            self.unread = Some((call.span.start, call.span.end));
-        }
-    }
-
     fn let_stmt(&mut self, pat: &Pattern, ty: Option<&Type>, init: Option<&Expr>) -> R<bool> {
-        if let (PatternKind::Wild, Some(e)) = (&pat.kind, init) {
-            self.nobody_reads(e);
-        }
         let top = self.is_main && self.scopes.len() == 1 && self.labels.is_empty();
         // `let path = todo();`: the value never arrives, so there is nothing to bind and
         // nothing after it in the block runs.
@@ -3879,9 +3866,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
             if items.len() == ws.len() && self.ty(e) != *want {
                 return self.tuple(items, want, e.span);
             }
-        }
-        if *want == Ty::Void {
-            self.nobody_reads(e);
         }
         let t = self.expr_with(e, Some(want))?;
         // A function that gives a `T` where one that gives a `Task<T>` is wanted (decision

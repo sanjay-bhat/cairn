@@ -5547,6 +5547,33 @@
      "sources": [
       "decision:0142"
      ]
+    },
+    {
+     "id": "d0143-the-stamp",
+     "title": "The stamp",
+     "scene": "fork",
+     "caption": "Somebody grants a permission that doesn't exist. What does Cairn say?",
+     "options": [
+      {
+       "label": "Nothing, as before"
+      },
+      {
+       "label": "A warning, and on it goes"
+      },
+      {
+       "label": "There is no such permission, and nothing runs",
+       "chosen": true
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Most often it is a slip of the hand, and the one who made it is there to be told."
+      }
+     ],
+     "sources": [
+      "decision:0143"
+     ]
     }
    ]
   },

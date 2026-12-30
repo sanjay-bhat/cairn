@@ -89,6 +89,7 @@ What each script should do:
   the build when the types beside a file are missing or out of date. Without a bundler,
   `npx --no-install cairn types --check pricing.crn` says the same of one file.
 
+`grant`, `modules` and `types` are all the options there are, and the plugin refuses any other.
 `types: false` leaves the files alone. A `pricing.crn.d.ts` you wrote yourself is never
 overwritten: the plugin says it found one, and a build stops there until you choose.
 

@@ -1772,6 +1772,10 @@ fn run_command(args: &[String]) -> Outcome {
     // Nothing is granted unless this run says so (decision 0063): with `--grant`, or in
     // the project's manifest. The loader holds the same rule; said here first, it can name
     // the command to type.
+    let parents = codegen::declared_parents(&wasm);
+    if let Some(why) = cairn_compiler::manifest::unplaced(&o.grant, &parents) {
+        return Outcome::usage(format!("{notes}error: `--grant`: {why}"));
+    }
     let mut granted = o.grant.clone();
     let mut secrets = Vec::new();
     let mut models = Vec::new();
@@ -1785,7 +1789,10 @@ fn run_command(args: &[String]) -> Outcome {
             if let Err(why) = project::pins(&found) {
                 return Outcome::fail(format!("{notes}error: {why}\n"));
             }
-            granted.extend(found.run_grant.iter().cloned());
+            // One that is no capability grants nothing, and is no grant of the command's, which
+            // is what the loader is told of these.
+            let is_one = |g: &&String| parents.knows(g.split('(').next().unwrap_or(g));
+            granted.extend(found.run_grant.iter().filter(is_one).cloned());
             secrets.extend(found.run_secrets.iter().cloned());
             models.extend(found.models.iter().cloned());
             database = found.database.map(|d| (d, found.root.clone()));
@@ -1865,7 +1872,6 @@ fn run_command(args: &[String]) -> Outcome {
     // What the command names after the project's own, so the command's is the one that counts.
     secrets.extend(o.secrets.iter().cloned());
     models.extend(o.models.iter().cloned());
-    let parents = codegen::declared_parents(&wasm);
     let missing: Vec<String> = codegen::declared_uses(&wasm)
         .into_iter()
         .filter(|c| {

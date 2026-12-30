@@ -1,0 +1,11 @@
+// A field given twice in one `with`: the last one counted, and the first was worked out for
+// nothing (decision 0143).
+record Point(int X, int Y);
+
+let p = Point(1, 2);
+let q = p with { X = 1, Y = 4, X = 2 };
+Console.Print(q);
+
+// Two `with`s are two copies, and each says a field once.
+let r = p with { X = 1 } with { X = 2 };
+Console.Print(r);

@@ -18,7 +18,7 @@ Where Cairn is on the way to a version that doesn't break your programs. [Decisi
 | | Today |
 |---|---|
 | The library can grow without breaking a program | Yes, from `0.2`. Of two members with one name, a program's code means its own, with a warning (C0324), and the library's code keeps to its own. A record of the library's may gain a field, and an enum a case |
-| Nothing is accepted and then ignored | All but three small things: the list below is done, and a field given twice in one `with`, a capability written twice in one `uses`, and `--grant` with a name that is no capability still pass |
+| Nothing is accepted and then ignored | All but one small thing: the list below is done, and a name that is no capability still passes where `cairn.toml` or a host's own code grants it ([decision 0143](decisions/0143-what-else-0-2-refuses.md)) |
 | Packages have their rules, and can say that an enum may grow | No: Phase 8 |
 | A way to change the language later (an edition), or a decision that there is none | No |
 | Every push builds older releases' programs, and they do what they did | Yes, since 29 December 2026: `scripts/test-older-programs.mjs` tries the corpus, the examples, the film app and the guides' code as each `0.1.x` had them |
@@ -53,3 +53,8 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | 21 | A built module refuses an option that it doesn't know | Yes |
 | 22 | `version` in `cairn.toml` is `1.2.3` | Yes |
 | 23 | A method that two interfaces of a type both give a body is written by the type ([decision 0142](decisions/0142-a-method-two-interfaces-write.md)) | Yes |
+| 24 | `Task.All` in a generic function runs every task, whoever reads the answer ([decision 0143](decisions/0143-what-else-0-2-refuses.md)) | Yes |
+| 25 | A field is given once in one `with` | Yes |
+| 26 | A capability is named once in one `uses` | Yes |
+| 27 | `--grant` names a capability, the language's or the program's | Yes |
+| 28 | The Vite plugin refuses an option that it doesn't know | Yes |

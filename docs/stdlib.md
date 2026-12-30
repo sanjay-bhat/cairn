@@ -201,7 +201,7 @@ The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 
 | Member | Signature | Kind | Status |
 |---|---|---|---|
-| `Task.All` | `async List<T> All(List<Task<T>> tasks)`, in the list's order; over tasks of `Result<T, E>`, `Result<List<T>, E>`, the first `Err` cancelling the rest ([decision 0059](decisions/0059-task-all-race-and-cancelling.md)) | — | built |
+| `Task.All` | `async List<T> All(List<Task<T>> tasks)`, in the list's order; over tasks of `Result<T, E>`, `Result<List<T>, E>`, the first `Err` cancelling the rest ([decision 0059](decisions/0059-task-all-race-and-cancelling.md)). In generic code, over tasks of a `T`, every one is run, whatever `T` is | — | built |
 | `Task.All` | `async List<T> All(List<A> inputs, Func<A, Task<T>> f, int max:)`: at most `max` at a time (below 1 is 1), the same answer as above | — | built |
 | `Task.Race` | `async T Race(List<Task<T>> tasks)`: the first to finish, `Ok` or `Err`; the others are cancelled | position (an empty list) | built |
 

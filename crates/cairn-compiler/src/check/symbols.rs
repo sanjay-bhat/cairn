@@ -571,7 +571,7 @@ impl Resolver<'_> {
     /// exists. `Nothing` alone is a function that uses nothing, said aloud.
     fn clause(&self, uses: &[ast::Ident], diags: &mut Vec<Diagnostic>) -> Caps {
         let mut names = Vec::new();
-        for u in uses {
+        for (i, u) in uses.iter().enumerate() {
             if u.name == "Nothing" {
                 if uses.len() > 1 {
                     diags.push(
@@ -586,7 +586,10 @@ impl Resolver<'_> {
                 continue;
             }
             match capability(u, self.declared) {
-                Ok(()) => names.push(u.name.clone()),
+                Ok(()) => {
+                    diags.extend(named_already(uses, i));
+                    names.push(u.name.clone());
+                }
                 Err(d) => {
                     names.extend(instead_of(&u.name));
                     diags.push(*d);
@@ -1151,6 +1154,27 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
     Declared(out)
 }
 
+/// The error for the capability at `i` of a `uses` clause where the clause has named it before
+/// (decision 0143). It says nothing the first didn't, so it goes, whatever was meant.
+fn named_already(uses: &[ast::Ident], i: usize) -> Option<Diagnostic> {
+    let u = &uses[i];
+    uses[..i].iter().find(|before| before.name == u.name)?;
+    let d = Diagnostic::error(
+        "C0262",
+        format!("`{}` is in this `uses` twice", u.name),
+        u.span,
+    )
+    .with_label("named already")
+    .with_certain_fix(
+        format!("remove the second `{}`", u.name),
+        vec![Edit {
+            span: Span::new(uses[i - 1].span.end as usize, u.span.end as usize),
+            replacement: String::new(),
+        }],
+    );
+    Some(d)
+}
+
 /// The capabilities a `uses` clause names, each one that exists.
 pub fn declared(
     uses: &[ast::Ident],
@@ -1158,10 +1182,14 @@ pub fn declared(
     diags: &mut Vec<Diagnostic>,
 ) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for u in uses {
+    for (i, u) in uses.iter().enumerate() {
         match capability(u, declared) {
-            Ok(()) if out.contains(&u.name) => {}
-            Ok(()) => out.push(u.name.clone()),
+            Ok(()) => {
+                diags.extend(named_already(uses, i));
+                if !out.contains(&u.name) {
+                    out.push(u.name.clone());
+                }
+            }
             Err(d) => {
                 out.extend(instead_of(&u.name));
                 diags.push(*d);

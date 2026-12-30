@@ -1503,6 +1503,18 @@ Record: [0141](../decisions/0141-what-0-2-breaks.md).
 
 Record: [0142](../decisions/0142-a-method-two-interfaces-write.md).
 
+### 0143: five more things that were taken and did nothing
+
+**Problem.** Five were left after 0141, found while it was built and when it was reviewed. `await Task.All(tasks);` in generic code ended at the first `Err` where nobody read the answer, and ran every task where somebody did. A field twice in one `with` had the last one count. A capability twice in one `uses`, a `--grant` of a name that is no capability, and an option the Vite plugin doesn't know all passed without a word.
+
+**Options.** Leave each, warn, or refuse it. All five can break a program, so they go in `0.2` or wait for `0.3`.
+
+**Chosen.** Refuse the four (C0206, C0262, exit code 2, a `TypeError`), and have `Task.All` run every task wherever the function's types say `T`. A capability the program declares and doesn't use may still be granted, so a built module lists all that the project declares.
+
+**Cost.** One `--grant` list for many programs works only where each of them knows every name. A wrong name in `cairn.toml` still grants nothing in silence, which a warning can end in any `0.2.x`.
+
+Record: [0143](../decisions/0143-what-else-0-2-refuses.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

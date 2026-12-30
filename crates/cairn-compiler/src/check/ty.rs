@@ -94,6 +94,19 @@ impl Declared {
             .filter_map(|n| self.parent(n).map(|p| format!("{n} {p}")))
             .collect()
     }
+
+    /// The same for a whole module, which declares `uses`: those, and each one the project
+    /// declares, so that a grant of one the program doesn't use is told from a misspelt one
+    /// (decision 0143).
+    pub fn lines_with(&self, uses: &[String]) -> Vec<String> {
+        let mut lines = self.lines_for(uses);
+        for line in self.lines_for(self.0.iter().map(|(n, _)| n)) {
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        lines
+    }
 }
 
 /// Does holding `have` allow what needs `need`? The same capability, or a wider one: `Db`

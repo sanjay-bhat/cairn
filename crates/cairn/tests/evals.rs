@@ -182,16 +182,12 @@ fn an_eval_is_recorded_once_and_replayed_for_nothing() {
         return;
     };
     // Nothing is recorded: nothing is measured, and that is no pass.
-    p.says(
-        &["eval"],
-        1,
-        &["not measured", "`cairn eval --live=missing`"],
-    );
+    p.says(&["eval"], 1, &["not measured", "`cairn eval --live`"]);
     // What it would cost, and nobody here to say yes.
     p.says(
         &["eval", "--live"],
         1,
-        &["3 ", "$", "`--yes`", "Nothing was asked."],
+        &["routing: 3 rows\n", "$", "`--yes`", "Nothing was asked."],
     );
     assert_eq!(p.asked(), 0);
     let live = p.says(&["eval", "--live", "--yes"], 0, &["routing", "1.00"]);
@@ -204,7 +200,18 @@ fn an_eval_is_recorded_once_and_replayed_for_nothing() {
     assert!(at("Where is my") < at("late"), "{kept}");
     // With no key, no network and no change, the same.
     p.says(&["eval"], 0, &["1.00"]);
-    p.says(&["eval", "--live=missing"], 0, &["Nothing to ask"]);
+    for again in ["--live", "--live=missing"] {
+        p.says(
+            &["eval", again],
+            0,
+            &["Nothing to ask", "`cairn eval --live=all`"],
+        );
+    }
+    p.says(
+        &["eval", "--live=some"],
+        2,
+        &["`--live=all` everything again"],
+    );
     assert_eq!(p.asked(), 0);
     assert_eq!(p.read("recordings/routing.jsonl"), kept);
     // `cairn test` runs none, and says so.
@@ -217,7 +224,7 @@ fn an_answer_to_another_question_doesnt_count() {
     let Some(p) = Project::new("stale") else {
         return;
     };
-    p.says(&["eval", "--live", "--yes"], 0, &[]);
+    p.says(&["eval", "--live=all", "--yes"], 0, &[]);
     p.asked();
     // Another prompt: every row has to be asked again.
     p.write(
@@ -225,7 +232,7 @@ fn an_answer_to_another_question_doesnt_count() {
         &ROUTE.replace("Which team?", "Who does this go to?"),
     );
     p.says(&["eval"], 1, &["not measured"]);
-    p.says(&["eval", "--live=missing", "--yes"], 0, &[]);
+    p.says(&["eval", "--live", "--yes"], 0, &[]);
     assert_eq!(p.asked(), 3);
     // Another row: only that one.
     p.write(
@@ -237,7 +244,14 @@ fn an_answer_to_another_question_doesnt_count() {
         1,
         &["evals/routing.csv:5  no answer", "over 3 of 4 rows"],
     );
-    p.says(&["eval", "--live=missing", "--yes"], 0, &[]);
+    // What it says it may cost is that row's, and not all four's.
+    p.says(
+        &["eval", "--live"],
+        1,
+        &["routing: 1 of 4 rows\n", "at most 100 calls "],
+    );
+    p.says(&["eval", "--live=all"], 1, &["routing: 4 rows\n"]);
+    p.says(&["eval", "--live", "--yes"], 0, &[]);
     assert_eq!(p.asked(), 1);
     p.says(&["eval"], 0, &["4 rows"]);
     // A right answer that is put right is measured from what was recorded.
@@ -254,17 +268,17 @@ fn a_live_run_says_what_changed_and_what_that_is_worth() {
     let Some(p) = Project::new("change") else {
         return;
     };
-    p.says(&["eval", "--live", "--yes"], 0, &[]);
+    p.says(&["eval", "--live=all", "--yes"], 0, &[]);
     p.write("mood.txt", "worse");
     p.says(
-        &["eval", "--live", "--yes"],
+        &["eval", "--live=all", "--yes"],
         1,
         &["0.33", "2 rows got worse", "chance"],
     );
     // A key the provider won't have: it stops, and what was recorded stays.
     p.write("mood.txt", "refuses");
     let kept = p.read("recordings/routing.jsonl");
-    p.says(&["eval", "--live", "--yes"], 1, &["not measured"]);
+    p.says(&["eval", "--live=all", "--yes"], 1, &["not measured"]);
     assert_eq!(p.read("recordings/routing.jsonl"), kept);
 }
 
@@ -275,7 +289,7 @@ fn money_has_a_limit() {
     };
     // Each question may cost more than this, so none is asked.
     p.says(
-        &["eval", "--live", "--yes", "--most", "0.01"],
+        &["eval", "--live=all", "--yes", "--most", "0.01"],
         1,
         &["$0.01"],
     );
@@ -283,7 +297,7 @@ fn money_has_a_limit() {
     // One that fails may be paid for all the same, so each try counts for what it could cost.
     p.write("mood.txt", "breaks");
     p.says(
-        &["eval", "--live", "--yes", "--most", "1.80"],
+        &["eval", "--live=all", "--yes", "--most", "1.80"],
         1,
         &[
             "not measured",
@@ -297,7 +311,11 @@ fn money_has_a_limit() {
     assert_eq!(p.asked(), 1);
     p.write("mood.txt", "");
     p.says(&["eval", "--yes"], 2, &["goes with `--live`"]);
-    p.says(&["eval", "--live", "--most", "lots"], 2, &["takes dollars"]);
+    p.says(
+        &["eval", "--live=all", "--most", "lots"],
+        2,
+        &["takes dollars"],
+    );
     let manifest = p.read("cairn.toml");
     // A model that may take less than one question could: that is no score of the program's.
     p.write(
@@ -305,7 +323,7 @@ fn money_has_a_limit() {
         &manifest.replace("tokens = 1000000", "tokens = 4000"),
     );
     let said = p.says(
-        &["eval", "--live", "--yes"],
+        &["eval", "--live=all", "--yes"],
         1,
         &[
             "Nothing was asked. What stopped each row is below.",
@@ -321,7 +339,11 @@ fn money_has_a_limit() {
         "cairn.toml",
         &manifest.replace("price = { in = 10, out = 90 }\n", ""),
     );
-    p.says(&["eval", "--live", "--yes", "--most", "1"], 1, &["price"]);
+    p.says(
+        &["eval", "--live=all", "--yes", "--most", "1"],
+        1,
+        &["price"],
+    );
     assert_eq!(p.asked(), 0);
 }
 
@@ -331,7 +353,7 @@ fn another_models_answers_dont_count() {
     let Some(p) = Project::new("models") else {
         return;
     };
-    p.says(&["eval", "--live", "--yes"], 0, &[]);
+    p.says(&["eval", "--live=all", "--yes"], 0, &[]);
     p.asked();
     let kept = p.read("recordings/routing.jsonl");
     p.write(
@@ -348,7 +370,7 @@ fn another_models_answers_dont_count() {
         ],
     );
     assert!(!said.contains("1.00"), "{said}");
-    p.says(&["eval", "--live=missing", "--yes"], 0, &["1.00"]);
+    p.says(&["eval", "--live", "--yes"], 0, &["1.00"]);
     assert_eq!(p.asked(), 3);
     // In the place of the old ones: the file doesn't grow with each model that is tried.
     let now = p.read("recordings/routing.jsonl");
@@ -378,7 +400,7 @@ fn what_is_announced_is_the_most_it_can_be() {
     let Some(p) = Project::new("announced") else {
         return;
     };
-    p.says(&["eval", "--live", "--yes"], 0, &[]);
+    p.says(&["eval", "--live=all", "--yes"], 0, &[]);
     p.asked();
     let manifest = p.read("cairn.toml");
     let fast = &manifest[manifest.find("[llm.fast]").unwrap()..];
@@ -388,7 +410,7 @@ fn what_is_announced_is_the_most_it_can_be() {
     p.write("cairn.toml", &format!("{manifest}{deep}"));
     // Nothing recorded has asked `deep`. A row still might, by what `fast` answers.
     p.says(
-        &["eval", "--live"],
+        &["eval", "--live=all"],
         1,
         &[
             "`fast` (anthropic/demo): at most 300 calls",
@@ -400,7 +422,7 @@ fn what_is_announced_is_the_most_it_can_be() {
     let keyless = deep.replace("DEMO_MODEL_KEY", "NO_SUCH_KEY_HERE");
     p.write("cairn.toml", &format!("{manifest}{keyless}"));
     p.says(
-        &["eval", "--live", "--yes"],
+        &["eval", "--live=all", "--yes"],
         0,
         &["`deep` isn't asked: `NO_SUCH_KEY_HERE` isn't set"],
     );
@@ -414,7 +436,7 @@ fn what_is_announced_is_the_most_it_can_be() {
     p.write("other/cairn.toml", &manifest.replace("asks", "other"));
     p.write("other/db/0001-claims.sql", &p.read("db/0001-claims.sql"));
     let said = p.says(
-        &["eval", "--live", "--yes", "--most", "1.80"],
+        &["eval", "--live=all", "--yes", "--most", "1.80"],
         1,
         &["this run may cost $1.80"],
     );
@@ -444,7 +466,7 @@ eval "routing" foreach (row in Dataset.Csv<Line>("evals/routing.csv")) {
     // Its judge can't be asked, so no row is measured. The answers were given all the same.
     p.write("mood.txt", "no judge");
     p.says(
-        &["eval", "--live", "--yes"],
+        &["eval", "--live=all", "--yes"],
         1,
         &[
             "not measured",
@@ -454,7 +476,7 @@ eval "routing" foreach (row in Dataset.Csv<Line>("evals/routing.csv")) {
     );
     assert_eq!(p.asked(), 6);
     p.write("mood.txt", "");
-    p.says(&["eval", "--live=missing", "--yes"], 0, &["Asked: 3 calls"]);
+    p.says(&["eval", "--live", "--yes"], 0, &["Asked: 3 calls"]);
     assert_eq!(p.asked(), 3);
 
     // Stopped in the middle: what had come is there, and what was out is said.
@@ -462,7 +484,7 @@ eval "routing" foreach (row in Dataset.Csv<Line>("evals/routing.csv")) {
     std::fs::remove_dir_all(p.dir.join("recordings")).unwrap();
     p.write("mood.txt", "hangs");
     p.says(
-        &["eval", "--live", "--yes", "--timeout", "6"],
+        &["eval", "--live=all", "--yes", "--timeout", "6"],
         1,
         &[
             "over 1 of 3 rows",
@@ -473,7 +495,7 @@ eval "routing" foreach (row in Dataset.Csv<Line>("evals/routing.csv")) {
     );
     p.asked();
     p.write("mood.txt", "");
-    p.says(&["eval", "--live=missing", "--yes"], 0, &["1.00"]);
+    p.says(&["eval", "--live", "--yes"], 0, &["1.00"]);
     assert_eq!(p.asked(), 2);
 }
 
@@ -486,7 +508,7 @@ fn what_a_run_cost_is_said_however_it_ended() {
     // The first try of each fails, and nobody says what that took. The second does.
     p.write("mood.txt", "breaks once");
     p.says(
-        &["eval", "--live", "--yes"],
+        &["eval", "--live=all", "--yes"],
         0,
         &[
             "Asked: 3 calls and 6000 tokens, $0.30. Kept: 3 answers.",
@@ -499,7 +521,7 @@ fn what_a_run_cost_is_said_however_it_ended() {
     // A provider that says nothing of any.
     p.write("mood.txt", "says no more");
     p.says(
-        &["eval", "--live", "--yes"],
+        &["eval", "--live=all", "--yes"],
         0,
         &[
             "Asked: 3 calls and 0 tokens. Kept: 3 answers.",
@@ -524,7 +546,7 @@ eval "routing" foreach (row in Dataset.Csv<Line>("evals/routing.csv").Take(1)) {
     );
     p.write("mood.txt", "hangs");
     p.says(
-        &["eval", "--live", "--yes", "--timeout", "5"],
+        &["eval", "--live=all", "--yes", "--timeout", "5"],
         1,
         &[
             "Asked: 2 calls and 2000 tokens, $0.10. Kept: 1 answer.",
@@ -533,7 +555,7 @@ eval "routing" foreach (row in Dataset.Csv<Line>("evals/routing.csv").Take(1)) {
     );
     p.asked();
     p.write("mood.txt", "");
-    p.says(&["eval", "--live=missing", "--yes"], 0, &["Asked: 1 call"]);
+    p.says(&["eval", "--live", "--yes"], 0, &["Asked: 1 call"]);
     p.asked();
 
     // One command asks for two projects, and is stopped in the first with nothing answered:
@@ -552,7 +574,7 @@ eval "routing" foreach (row in Dataset.Csv<Line>("evals/routing.csv").Take(1)) {
     p.says(
         &[
             "eval",
-            "--live",
+            "--live=all",
             "--yes",
             "--most",
             "2",
@@ -578,19 +600,20 @@ fn an_older_prompts_scores_are_forgotten() {
         return;
     };
     let last = "when it was last recorded";
-    p.says(&["eval", "--live", "--yes"], 0, &["1.00"]);
+    p.says(&["eval", "--live=all", "--yes"], 0, &["1.00"]);
     p.write("mood.txt", "worse");
     p.write("src/route.crn", &ROUTE.replace("Which team?", "Which one?"));
     p.says(
-        &["eval", "--live=missing", "--yes"],
+        &["eval", "--live", "--yes"],
         1,
         &[
             "0.33",
             "it was 1.00 when it was last recorded: 2 rows got worse",
+            "Took 3 answers out of recordings/routing.jsonl that no row asks for any more.",
         ],
     );
-    // The older answers are still there, and say nothing of this.
-    assert_eq!(p.read("recordings/routing.jsonl").lines().count(), 7);
+    // Each row has a newer answer, so the older ones are gone.
+    assert_eq!(p.read("recordings/routing.jsonl").lines().count(), 4);
     let said = p.says(&["eval"], 1, &["0.33"]);
     assert!(!said.contains(last), "{said}");
     p.write("mood.txt", "");
@@ -599,7 +622,7 @@ fn an_older_prompts_scores_are_forgotten() {
         &ROUTE.replace("Which team?", "Which of them?"),
     );
     p.says(
-        &["eval", "--live=missing", "--yes"],
+        &["eval", "--live", "--yes"],
         0,
         &["it was 0.33 when it was last recorded: 0 rows got worse, 2 better"],
     );
@@ -615,7 +638,7 @@ fn two_evals_of_one_name_are_told_apart_or_refused() {
     };
     p.write("tests/second.crn", EVALS);
     p.says(
-        &["eval", "--live", "--yes"],
+        &["eval", "--live=all", "--yes"],
         1,
         &[
             "already has an eval named `routing`",
@@ -636,7 +659,7 @@ fn two_evals_of_one_name_are_told_apart_or_refused() {
         &EVALS.replace("[Pass", "[Replay(\"recordings/again.jsonl\")]\n[Pass"),
     );
     p.says(
-        &["eval", "--live", "--yes"],
+        &["eval", "--live=all", "--yes"],
         0,
         &["2 evals: all passed", "Kept: 6 answers"],
     );
@@ -648,7 +671,7 @@ fn a_test_takes_no_answer_of_an_evals() {
     let Some(p) = Project::new("shares") else {
         return;
     };
-    p.says(&["eval", "--live", "--yes"], 0, &["Kept: 3 answers"]);
+    p.says(&["eval", "--live=all", "--yes"], 0, &["Kept: 3 answers"]);
     p.write(
         "tests/one.crn",
         r#"using Std.Ai;
@@ -682,7 +705,7 @@ fn a_recording_that_cant_be_written_is_said_before_anything_is_paid() {
     // Root may write where nobody may.
     if std::fs::write(folder.join("probe"), "").is_err() {
         p.says(
-            &["eval", "--live", "--yes"],
+            &["eval", "--live=all", "--yes"],
             1,
             &["can't write recordings/routing.jsonl: its folder can't be written to"],
         );
@@ -704,8 +727,8 @@ fn a_row_that_stopped_was_worth_nothing() {
             "row.Team);\n    Assert.True(row.Message.StartsWith(\"I \"));\n",
         ),
     );
-    let first = p.says(&["eval", "--live", "--yes"], 1, &["0.33"]);
-    let again = p.says(&["eval", "--live", "--yes"], 1, &["0.33"]);
+    let first = p.says(&["eval", "--live=all", "--yes"], 1, &["0.33"]);
+    let again = p.says(&["eval", "--live=all", "--yes"], 1, &["0.33"]);
     assert!(
         !first.contains("worse") && !again.contains("worse"),
         "{again}"
@@ -718,20 +741,20 @@ fn what_is_missing_is_added_and_nothing_goes() {
     let Some(p) = Project::new("adds") else {
         return;
     };
-    p.says(&["eval", "--live", "--yes"], 0, &[]);
+    p.says(&["eval", "--live=all", "--yes"], 0, &[]);
     p.asked();
     p.write(
         "evals/routing.csv",
         "Message,Team\nI was charged twice,Billing\nI was charged thrice,Billing\n",
     );
-    p.says(&["eval", "--live=missing", "--yes"], 0, &["1.00"]);
+    p.says(&["eval", "--live", "--yes"], 0, &["1.00"]);
     assert_eq!(p.asked(), 1);
     p.write("evals/routing.csv", ROWS);
-    p.says(&["eval", "--live=missing", "--yes"], 0, &["Nothing to ask"]);
+    p.says(&["eval", "--live", "--yes"], 0, &["Nothing to ask"]);
     assert_eq!(p.asked(), 0);
     // Asking everything again is what clears it, and says so.
     p.says(
-        &["eval", "--live", "--yes"],
+        &["eval", "--live=all", "--yes"],
         0,
         &["Took 1 answer out of recordings/routing.jsonl"],
     );
@@ -744,7 +767,7 @@ fn a_recording_says_nothing_to_the_terminal() {
     let Some(p) = Project::new("terminal") else {
         return;
     };
-    p.says(&["eval", "--live", "--yes"], 0, &[]);
+    p.says(&["eval", "--live=all", "--yes"], 0, &[]);
     let kept = p.read("recordings/routing.jsonl");
     let quiet = |said: &str| {
         let loud = |c: char| c != '\n' && (c.is_control() || c == '\u{202e}');
@@ -856,13 +879,13 @@ eval "claims" foreach (claim in Dataset.Jsonl<Claim>("evals/claims.jsonl")) {
 "#,
     );
     p.write("evals/claims.jsonl", "{\"id\": 1}\n{\"id\": 2}\n");
-    p.says(&["eval", "--live", "--yes"], 0, &["1.00"]);
+    p.says(&["eval", "--live=all", "--yes"], 0, &["1.00"]);
     // Each row has a database of its own, from the migrations, and the run's own is untouched.
     p.says(&["eval"], 0, &["1.00"]);
     assert!(!p.dir.join("data").exists());
     p.write("mood.txt", "twice");
     p.says(
-        &["eval", "--live", "--yes"],
+        &["eval", "--live=all", "--yes"],
         1,
         &["said 2, wanted 1", "0.00"],
     );
@@ -891,7 +914,7 @@ eval "routing" foreach (row in Dataset.Csv<Line>("evals/lines.csv")) {
         "evals/lines.csv",
         "Message\nthe bill\nthe parcel\nthe shop\n",
     );
-    p.says(&["eval", "--live", "--yes"], 0, &["0.67"]);
+    p.says(&["eval", "--live=all", "--yes"], 0, &["0.67"]);
     assert_eq!(p.asked(), 6);
     p.says(
         &["eval"],
@@ -1252,7 +1275,7 @@ fn a_row_run_often_says_what_to_do_once() {
     );
     let said = p.says(&["eval"], 1, &["not measured"]);
     assert_eq!(said.matches("help: ").count(), 1, "{said}");
-    p.says(&["eval", "--live", "--yes"], 0, &["Kept: 9 answers"]);
+    p.says(&["eval", "--live=all", "--yes"], 0, &["Kept: 9 answers"]);
     p.asked();
     // One of the three taken out: the row says of how many that is true, and what to do.
     let kept = p.read("recordings/routing.jsonl");
@@ -1265,11 +1288,7 @@ fn a_row_run_often_says_what_to_do_once() {
     p.write("recordings/routing.jsonl", &(without.join("\n") + "\n"));
     let said = p.says(&["eval"], 1, &["(1 of 3 times)"]);
     assert_eq!(said.matches("help: ").count(), 1, "{said}");
-    p.says(
-        &["eval", "--live=missing", "--yes"],
-        0,
-        &["Kept: 1 answer."],
-    );
+    p.says(&["eval", "--live", "--yes"], 0, &["Kept: 1 answer."]);
     assert_eq!(p.asked(), 1);
 }
 

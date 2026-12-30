@@ -396,8 +396,8 @@ function plans(texts, queries, reserved) {
   if (run.status !== 0) return fail("cairn db plans", run.stderr.slice(-600));
   const said = JSON.parse(run.stdout);
   if (said.queries !== queries.length) fail("cairn db plans", `${said.queries} queries of ${queries.length}`);
-  told.warnings += new Set(said.warnings.map((w) => w.sql)).size;
-  const makes = [...new Set(said.warnings.flatMap((w) => w.indexes))];
+  told.warnings += new Set(said.slow.map((w) => w.sql)).size;
+  const makes = [...new Set(said.slow.flatMap((w) => w.indexes))];
   told.indexes += makes.length;
   for (const [i, answer] of ask(makes.map((text) => migrations([...texts, text]))).entries()) {
     if (answer.errors) fail(makes[i], `Cairn: ${first(answer)}`);
@@ -427,7 +427,7 @@ function plans(texts, queries, reserved) {
   // query in brackets gives, where the names of the tables are known.
   const sorts = (rows, names) => rows.filter((r) => r.detail === "USE TEMP B-TREE FOR ORDER BY" && scans(rows).filter((s) => names === undefined || names.has(/^SCAN (\w+)/.exec(s.detail)[1].toLowerCase())).includes(rows.find((s) => s.parent === r.parent && /^(SCAN|SEARCH|MULTI-INDEX OR)\b/.test(s.detail)))).length;
   const builds = (rows, names) => rows.filter((r) => /AUTOMATIC/.test(r.detail) && names.has(/^SEARCH (\w+)/.exec(r.detail)?.[1].toLowerCase())).length;
-  for (const { sql, message, indexes } of said.warnings.filter((w) => w.indexes.length > 0)) {
+  for (const { sql, message, indexes } of said.slow.filter((w) => w.indexes.length > 0)) {
     const { sql: full, looks } = queries.find((q) => q.sql.replace(/\s+/g, " ").trim() === sql);
     const called = new Set(looks.flatMap((l) => l.from.map(([name]) => name.toLowerCase())));
     const before = plan(full);
@@ -440,7 +440,7 @@ function plans(texts, queries, reserved) {
     told.proved++;
     db.exec("rollback");
   }
-  const heard = new Set(said.warnings.map((w) => w.sql));
+  const heard = new Set(said.slow.map((w) => w.sql));
   for (const { sql, does, looks } of queries) {
     if (does !== "select" || heard.has(sql.replace(/\s+/g, " ").trim())) continue;
     if (looks.length !== 1 || / (group by|having|union|intersect|except) /i.test(sql.replace(/\s+/g, " "))) continue;

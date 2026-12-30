@@ -586,7 +586,7 @@ pub fn read(
 }
 
 /// `cairn eval`'s line in the usage.
-pub const USAGE: &str = "cairn eval [--live[=missing]] [--most <dollars>] [--yes] [--format text|json] [--timeout <seconds>] [--grant <capability>]... [--no-grants] [--model \"<name>=<who>/<model> key <NAME>\"]... [file.crn or folder]...";
+pub const USAGE: &str = "cairn eval [--live[=all]] [--most <dollars>] [--yes] [--format text|json] [--timeout <seconds>] [--grant <capability>]... [--no-grants] [--model \"<name>=<who>/<model> key <NAME>\"]... [file.crn or folder]...";
 
 /// What `cairn eval` was told, as both commands read it.
 #[derive(Clone, Debug, Default)]
@@ -598,7 +598,7 @@ pub struct Options {
     /// the code wrote that too.
     pub no_grants: bool,
     pub models: Vec<Model>,
-    /// `--live`: every question asked again, or what the recordings lack.
+    /// `--live`: what the recordings lack, or with `=all` every question again.
     pub live: Option<Record>,
     pub most: Option<f64>,
     pub yes: bool,
@@ -615,12 +615,13 @@ impl Options {
             i += 1;
             // Real questions, and money: only ever because this was typed (decision 0115).
             match arg {
-                "--live" => {
-                    o.live = Some(Record::All);
+                // `=missing` is how 0.1 said what `--live` says by itself (decision 0141).
+                "--live" | "--live=missing" => {
+                    o.live = Some(Record::Missing);
                     continue;
                 }
-                "--live=missing" => {
-                    o.live = Some(Record::Missing);
+                "--live=all" => {
+                    o.live = Some(Record::All);
                     continue;
                 }
                 "--no-grants" => {
@@ -632,7 +633,7 @@ impl Options {
                     continue;
                 }
                 _ if arg.starts_with("--live=") => {
-                    return Err(format!("error: `--live` asks everything again, and `--live=missing` what the recordings lack, not `{arg}`"))
+                    return Err(format!("error: `--live` asks what the recordings lack, and `--live=all` everything again, not `{arg}`"))
                 }
                 _ if !arg.starts_with('-') => {
                     o.paths.push(arg.to_string());
@@ -724,12 +725,12 @@ pub fn plan(
         })
         .flatten()
         .collect();
+    // How many runs of a row have a question with no answer.
+    let lacks = |c: &Case| c.runs.iter().filter(|r| r.ended == Ended::Unasked).count();
     let asked: Vec<&EvalResult> = evals
         .into_iter()
         .filter(|e| {
-            let missing = e.cases.iter().flat_map(|c| &c.runs);
-            let missing = missing.filter(|r| r.ended == Ended::Unasked).count();
-            missing > 0 || (record == Record::All && !e.known.is_empty())
+            e.cases.iter().any(|c| lacks(c) > 0) || (record == Record::All && !e.known.is_empty())
         })
         .collect();
     if asked.is_empty() || broken(results) {
@@ -746,15 +747,24 @@ pub fn plan(
     let mut models: Vec<(&Model, u64, bool)> = Vec::new();
     let mut last = (0usize, 0.0, 0.0, true);
     for e in &asked {
-        let times = (e.cases.len() * e.runs as usize) as u64;
+        let all = e.cases.len() * e.runs as usize;
+        let lacking = e.cases.iter().map(lacks).sum::<usize>();
+        let some = record == Record::Missing && lacking < all;
+        let times = if some { lacking } else { all } as u64;
+        let rows = e.cases.iter().filter(|c| !some || lacks(c) > 0).count();
         text.push_str(&format!(
-            "  {}: {}{}\n",
+            "  {}: {}{}{}\n",
             testing::one_line(&e.name),
-            count(e.cases.len(), "row"),
-            if e.runs > 1 {
-                format!(", {} times each", e.runs)
+            if some && rows < e.cases.len() {
+                format!("{rows} of ")
             } else {
                 String::new()
+            },
+            count(e.cases.len(), "row"),
+            match e.runs {
+                1 => String::new(),
+                _ if some => format!(", {} in all", count(lacking, "run")),
+                runs => format!(", {runs} times each"),
             }
         ));
         for m in &e.models {
@@ -796,11 +806,11 @@ pub fn plan(
             _ => {}
         }
         text.push_str(&format!(
-            "  `{}` ({}/{}): at most {} calls and {} tokens, its limits for each time{}\n",
+            "  `{}` ({}/{}): at most {} and {} tokens, its limits for each time{}\n",
             m.name,
             m.provider,
             m.model,
-            times * m.calls as u64,
+            count((times * m.calls as u64) as usize, "call"),
             times * m.tokens,
             if *known { "" } else { ", if a row asks it" }
         ));
@@ -846,13 +856,15 @@ pub fn plan(
 }
 
 /// What is said where `plan` gives none.
-pub fn nothing(results: &[(String, FileResult)]) -> &'static str {
+pub fn nothing(results: &[(String, FileResult)], record: Record) -> &'static str {
     if broken(results) {
         "Nothing was asked, since not everything here builds.\n"
     } else if results.iter().any(|(_, r)| matches!(r, FileResult::Evaluated(es) if es.iter().any(|e| e.status() == Status::Unmeasured))) {
         "Nothing was asked. What stopped each row is below.\n"
+    } else if record == Record::Missing {
+        "Nothing to ask: each question has its answer, or no eval asks a model. `cairn eval --live=all` asks everything again.\n"
     } else {
-        "Nothing to ask: each question has its answer, or no eval asks a model.\n"
+        "Nothing to ask: no eval asks a model.\n"
     }
 }
 
@@ -917,7 +929,8 @@ pub fn report(
     let failed = evals.len() - passed - not_run;
     let success = failed == 0 && broken == 0;
     if json {
-        return (json_report(results, live, passed, failed), success);
+        let counts = [passed, failed, broken, not_run];
+        return (json_report(results, live, counts), success);
     }
     let mut out = String::new();
     let from = |model: bool| {
@@ -932,9 +945,9 @@ pub fn report(
     };
     out.push_str(match (live, from(true), from(false)) {
         (true, ..) if !given(true) => "No model gave an answer now: this measures nothing of it.\n\n",
-        (true, ..) if given(false) => "On answers the model gave now, and those recorded before: `cairn eval --live` asks for all of them.\n\n",
+        (true, ..) if given(false) => "On answers the model gave now, and those recorded before: `cairn eval --live=all` asks for all of them.\n\n",
         (true, ..) => "On answers the model gave now: this measures the model and the program together.\n\n",
-        (_, true, _) => "On recorded answers: this measures the program, not the model. `cairn eval --live` asks again.\n\n",
+        (_, true, _) => "On recorded answers: this measures the program, not the model. `cairn eval --live=all` asks it again.\n\n",
         (_, _, true) => "On answers a person wrote: this measures the program, not a model.\n\n",
         _ => "",
     });
@@ -1171,11 +1184,12 @@ fn said(e: &EvalResult, out: &mut String) {
     }
 }
 
+/// As `cairn test`'s: how many passed, failed and weren't run, how many files don't build, and
+/// each file with its evals, or with why it has none.
 fn json_report(
     results: &[(String, FileResult)],
     live: bool,
-    passed: usize,
-    failed: usize,
+    [passed, failed, broken, not_run]: [usize; 4],
 ) -> String {
     let number = |v: Option<f64>| {
         v.map_or("null".into(), |v| {
@@ -1186,31 +1200,24 @@ fn json_report(
         let all: Vec<String> = all.iter().map(|s| json_str(s)).collect();
         format!("[{}]", all.join(","))
     };
-    let mut evals = Vec::new();
-    let mut broken = Vec::new();
+    let mut files = Vec::new();
     for (path, result) in results {
-        let list = match result {
-            FileResult::Broken(why) | FileResult::Skipped(why) => {
-                broken.push(format!(
-                    "{{\"file\":{},\"error\":{}}}",
-                    json_str(path),
-                    json_str(why.trim_end())
-                ));
-                continue;
-            }
-            FileResult::Evaluated(list) => list,
+        let mut evals = Vec::new();
+        let (list, error): (&[EvalResult], String) = match result {
+            FileResult::Broken(why) => (&[], format!(",\"error\":{}", json_str(why.trim_end()))),
+            FileResult::Skipped(what) => (&[], format!(",\"skipped\":{}", json_str(what))),
+            FileResult::Evaluated(list) => (list, String::new()),
             _ => continue,
         };
         for e in list {
             let status = match e.status() {
                 Status::Passed => "passed",
                 Status::Failed => "failed",
-                Status::Unmeasured => "not_measured",
+                Status::Unmeasured => "notMeasured",
                 Status::Broken => "broken",
-                Status::NotRun => "not_run",
+                Status::NotRun => "notRun",
             };
             let mut f = vec![
-                format!("\"file\":{}", json_str(path)),
                 format!("\"name\":{}", json_str(&e.name)),
                 format!("\"line\":{}", e.line),
                 format!("\"status\":\"{status}\""),
@@ -1255,7 +1262,7 @@ fn json_report(
                 f.push(format!("\"recording\":{}", json_str(&e.recording)));
                 if let Some(c) = e.change() {
                     f.push(format!(
-                        "\"was\":{{\"score\":{},\"rows\":{},\"worse\":{},\"better\":{},\"chance\":{},\"verdict\":\"{}\"}}",
+                        "\"change\":{{\"was\":{},\"rows\":{},\"worse\":{},\"better\":{},\"chance\":{},\"verdict\":\"{}\"}}",
                         number(Some(c.was)), c.rows, c.worse, c.better, number(Some(c.chance)), c.verdict()
                     ));
                 }
@@ -1283,16 +1290,17 @@ fn json_report(
             }
             evals.push(format!("{{{}}}", f.join(",")));
         }
+        files.push(format!(
+            "{{\"file\":{}{error},\"evals\":[{}]}}",
+            json_str(path),
+            evals.join(",")
+        ));
     }
-    let mut out = format!(
-        "{{\"measures\":\"{}\",\"passed\":{passed},\"failed\":{failed},\"evals\":[{}]",
+    format!(
+        "{{\"measures\":\"{}\",\"passed\":{passed},\"failed\":{failed},\"broken\":{broken},\"notRun\":{not_run},\"files\":[{}]}}\n",
         if live { "model" } else { "program" },
-        evals.join(",")
-    );
-    if !broken.is_empty() {
-        out.push_str(&format!(",\"broken\":[{}]", broken.join(",")));
-    }
-    out + "}\n"
+        files.join(",")
+    )
 }
 
 #[cfg(test)]

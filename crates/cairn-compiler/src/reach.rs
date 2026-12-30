@@ -330,7 +330,7 @@ pub fn chain_json(c: &Chain) -> Value {
         ("file", c.holder.path.as_str().into()),
         ("line", c.holder.line.into()),
         (
-            "reachedFrom",
+            "calledBy",
             c.from.iter().map(chain_json).collect::<Vec<_>>().into(),
         ),
     ])

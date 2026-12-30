@@ -568,7 +568,7 @@ pub fn request(input: &str) -> Reply {
     if command == "check" {
         // `--format json`, as the native command writes it.
         let report = format!(
-            "{{\"files\":{},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]}}\n",
+            "{{\"checked\":{},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]}}\n",
             reported.len(),
             items.join(",")
         );
@@ -1063,7 +1063,7 @@ pub fn test_request(input: &str) -> Reply {
                     set.iter().any(|s| s == key)
                 }) {
                     Err(why) => return fail(format!("{why}\n")),
-                    Ok(None) => stderr = evals::nothing(&results).to_string(),
+                    Ok(None) => stderr = evals::nothing(&results, record).to_string(),
                     // Said, and agreed to, before the request that asks.
                     Ok(Some(plan)) => {
                         return Reply {

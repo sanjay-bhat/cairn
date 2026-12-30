@@ -287,10 +287,10 @@ fn a_test_that_isnt_granted_isnt_run_and_doesnt_fail() {
     );
     let (code, out, _) = cairn(&dir, &["test", "--format", "json", "wire.crn"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("\"not_run\":1"), "{out}");
+    assert!(out.contains("\"notRun\":1"), "{out}");
     assert!(
         out.contains(
-            "{\"name\":\"reaches\",\"line\":15,\"status\":\"not_run\",\"needs\":[\"Net\"]}"
+            "{\"name\":\"reaches\",\"line\":15,\"status\":\"notRun\",\"needs\":[\"Net\"]}"
         ),
         "{out}"
     );

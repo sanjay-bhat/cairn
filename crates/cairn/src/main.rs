@@ -735,7 +735,7 @@ impl Watcher {
                 errors += 1;
                 if o.json {
                     unreadable_json.push(format!(
-                        "{{\"file\":{},\"message\":{}}}",
+                        "{{\"file\":{},\"error\":{}}}",
                         json_str(path),
                         json_str(&format!("can't read {path}: {e}"))
                     ));
@@ -773,6 +773,7 @@ impl Watcher {
         out.success = errors == 0;
         let n = o.files.len();
         if o.json {
+            let checked = n - unreadable_json.len();
             // Files `--watch` couldn't read count as errors and are listed by name.
             let unreadable = if unreadable_json.is_empty() {
                 String::new()
@@ -780,7 +781,7 @@ impl Watcher {
                 format!(",\"unreadable\":[{}]", unreadable_json.join(","))
             };
             out.stdout = format!(
-                "{{\"files\":{n},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]{unreadable}}}\n",
+                "{{\"checked\":{checked},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]{unreadable}}}\n",
                 json_items.join(",")
             );
         } else {
@@ -3308,7 +3309,7 @@ mod tests {
         assert_eq!(out.stderr, "");
         assert!(
             out.stdout.contains(
-                "\"errors\":1,\"warnings\":0,\"diagnostics\":[],\"unreadable\":[{\"file\":\"missing.crn\",\"message\":\"can't read missing.crn: No such file\"}]"
+                "{\"checked\":1,\"errors\":1,\"warnings\":0,\"diagnostics\":[],\"unreadable\":[{\"file\":\"missing.crn\",\"error\":\"can't read missing.crn: No such file\"}]"
             ),
             "{}",
             out.stdout
@@ -3361,7 +3362,7 @@ mod tests {
         let out = check(&args(&["--format", "json", "bad.crn"]), &fake_fs);
         assert!(!out.success);
         assert!(
-            out.stdout.starts_with("{\"files\":1,\"errors\":1,"),
+            out.stdout.starts_with("{\"checked\":1,\"errors\":1,"),
             "{}",
             out.stdout
         );

@@ -186,7 +186,7 @@ db/
 - Each query is told once, with every place it is written, and with an index that ends it: one it has tried, and never a guess. A query with no `where` wants every row, and is let be.
 - It is a warning. The exit code is 0 with or without one, since SQLite's words for a plan may change with its version. It is 1 for a project with an error.
 - It gives up after a minute, and names the migration that was running, if one was: with no rows but those they add, migrations take a moment.
-- `--format json` gives `queries`, how many there are, and `warnings`, each with its `message`, `table`, `sql`, `at` (`file`, `line`, `column`) and `indexes`.
+- `--format json` gives `queries` and `warnings`, how many there are, and `slow`: each with its `message`, `table`, `sql`, `places` (`file`, `line`, `column`) and `indexes`.
 
 A destroying migration says so in a line of its own, `-- destroys: orders.note`, or it doesn't compile. `delete` and `update` need no such line; the command lists the tables whose rows they touch, `insert ... on conflict ... do update` included, by the names those had before the migration, whatever it calls them on its way.
 

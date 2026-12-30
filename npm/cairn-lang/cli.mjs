@@ -309,7 +309,7 @@ cairn new <starter> <folder>
 cairn tools <server> <tools.json or -> [-o <file.crn or ->]
 cairn audit [--wait <days>] [project folder]
 cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
-cairn eval [--live[=missing]] [--most <dollars>] [--yes] [--format text|json] [--timeout <seconds>] [--grant <capability>]... [--no-grants] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
+cairn eval [--live[=all]] [--most <dollars>] [--yes] [--format text|json] [--timeout <seconds>] [--grant <capability>]... [--no-grants] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
 
 \`cairn lsp\`, \`cairn mcp\` and \`--release\` are the native command's: ${RELEASES}
 `;
@@ -326,9 +326,9 @@ const TEST_HELP = `  --timeout <seconds>      Stop a file's tests after that lon
 `;
 
 // What `cairn eval`'s mean, as `eval_help.txt` has them.
-const EVAL_HELP = `  --live                   Ask the real models again, keep their answers, and say what changed.
+const EVAL_HELP = `  --live                   Ask the real models what the recordings lack, and keep their answers.
                            It costs money, so it says how much at the most, and asks first
-  --live=missing           Ask only what the recordings lack
+  --live=all               Ask everything again, and say what changed
   --most <dollars>         Stop before that has been spent. It needs a \`price\` for each model
   --yes                    Don't ask before asking the models
   --grant <capability>     Let the evals use it, as \`cairn run --grant\` does

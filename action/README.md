@@ -35,7 +35,7 @@ jobs:
 | `path` | `.` | The project's folder or a `.crn` file, relative to the repository's root |
 | `version` | the pinned release | The Cairn release to download, such as `v0.1.12`, or `latest` |
 | `cairn` | | A `cairn` binary already on the runner; given, nothing is downloaded |
-| `evals` | `false` | Run the project's evals on their recorded answers, before and after. Needs Node.js 24 on the runner |
+| `evals` | `false` | Run the project's evals on their recorded answers, before and after. Needs Node.js 24 on the runner, and a `version` from `0.2.0` on |
 | `comment` | `true` | Post the summary on the pull request |
 | `token` | `github.token` | For the download and the comment |
 

@@ -390,7 +390,7 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
             })
             .collect();
         out.truncate(out.trim_end().len() - 1);
-        out.push_str(&format!(",\"unused_recordings\":[{}]}}\n", list.join(",")));
+        out.push_str(&format!(",\"unusedRecordings\":[{}]}}\n", list.join(",")));
     }
     let evals: usize = results
         .iter()
@@ -401,7 +401,7 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
         .sum();
     if json && evals > 0 {
         out.truncate(out.trim_end().len() - 1);
-        out.push_str(&format!(",\"evals_not_run\":{evals}}}\n"));
+        out.push_str(&format!(",\"evalsNotRun\":{evals}}}\n"));
     }
     if !json {
         for (file, lines) in &unused {
@@ -1418,6 +1418,8 @@ fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
 
 fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) {
     let (mut passed, mut failed, mut broken) = (0, 0, 0);
+    // A file that can't be compiled yet doesn't build either, and says so under `skipped`.
+    let mut skipped = 0;
     let mut file_parts = Vec::new();
     for (path, result) in files {
         let mut tests_json = Vec::new();
@@ -1428,6 +1430,7 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
                 error = format!(",\"error\":{}", json_str(messages.trim_end()));
             }
             FileResult::Skipped(what) => {
+                skipped += 1;
                 error = format!(",\"skipped\":{}", json_str(what));
             }
             FileResult::Unused(_) | FileResult::Evaluated(_) | FileResult::Evals(_) => continue,
@@ -1436,7 +1439,7 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
                     if let Some(needs) = &t.not_run {
                         let caps: Vec<String> = names(needs).iter().map(|c| json_str(c)).collect();
                         tests_json.push(format!(
-                            "{{\"name\":{},\"line\":{},\"status\":\"not_run\",\"needs\":[{}]}}",
+                            "{{\"name\":{},\"line\":{},\"status\":\"notRun\",\"needs\":[{}]}}",
                             json_str(&t.name),
                             t.line,
                             caps.join(",")
@@ -1488,7 +1491,8 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
     }
     (
         format!(
-            "{{\"passed\":{passed},\"failed\":{failed},\"broken\":{broken},\"not_run\":{},\"files\":[{}]}}\n",
+            "{{\"passed\":{passed},\"failed\":{failed},\"broken\":{},\"notRun\":{},\"files\":[{}]}}\n",
+            broken + skipped,
             not_run(files).0,
             file_parts.join(",")
         ),

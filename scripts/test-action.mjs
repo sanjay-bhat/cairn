@@ -265,9 +265,10 @@ esac
 
 // Evals (decision 0134): each scored before and after, and what is no pass is said to be none.
 {
-  const one = (name, score, status = "passed", more = {}) => ({ file: "tests/a.crn", name, status, score, low: 0.7123456, high: 1, min: 0.9, rows: 12, measured: 12, ...more });
-  const before = { evals: [one("routing", 0.95), one("old", 0.5)] };
-  const after = { evals: [one("routing", 0.8333333, "failed"), one("a|b`c", 1), one("late", null, "not_measured", { measured: 0 })] };
+  const one = (name, score, status = "passed", more = {}) => ({ name, status, score, low: 0.7123456, high: 1, min: 0.9, rows: 12, measured: 12, ...more });
+  const report = (...evals) => ({ broken: 0, files: [{ file: "tests/a.crn", evals }] });
+  const before = report(one("routing", 0.95), one("old", 0.5));
+  const after = report(one("routing", 0.8333333, "failed"), one("a|b`c", 1), one("late", null, "notMeasured", { measured: 0 }));
   const { text, failed } = evals(before, after, 1);
   assert.equal(failed, 2);
   for (const part of [
@@ -276,19 +277,21 @@ esac
     "| `late` | new | not measured | 0 of 12 | **no pass**: a row has no recorded answer |",
     "- gone: `old` (`tests/a.crn`), which scored 0.5",
   ]) assert.ok(text.includes(part), `${part}\n${text}`);
-  assert.equal(evals({}, { evals: [one("routing", 1)] }, 0).failed, 0);
+  assert.equal(evals({}, report(one("routing", 1)), 0).failed, 0);
   // What makes an eval easier to pass, or leaves it out, is said, since its score doesn't.
-  const row = (was, is, more = {}) => evals({ evals: was, ...more }, { evals: [is] }, 0).text.split("\n").find((l) => l.startsWith("| `routing`"));
+  const row = (was, is, more = {}) => evals({ ...report(...was), ...more }, report(is), 0).text.split("\n").find((l) => l.startsWith("| `routing`"));
   assert.ok(row([one("routing", 1)], one("routing", 1, "passed", { min: null })).endsWith("| passes, **with no `[Pass]` now**, **was at least 0.9** |"));
   assert.ok(row([one("routing", 1)], one("routing", 1, "passed", { min: 0.2 })).endsWith("| passes, at least 0.2, **was at least 0.9** |"));
-  assert.ok(row([one("routing", 1)], { file: "tests/a.crn", name: "routing", status: "not_run", needs: ["Net", "a|b"] }).endsWith("| **not run now**: it needs `Net`, `a\\|b`, which nothing here is granted |"));
+  assert.ok(row([one("routing", 1)], { name: "routing", status: "notRun", needs: ["Net", "a|b"] }).endsWith("| **not run now**: it needs `Net`, `a\\|b`, which nothing here is granted |"));
   const by = (...names) => ({ answered: names.map((name) => ({ by: name, on: ["2026-12-28"] })), graded: [] });
   assert.ok(row([one("routing", 0.6, "passed", { rows: 8, runs: 5, ...by("anthropic/a") })], one("routing", 1, "passed", { rows: 5, measured: 5, runs: 1, ...by("a person") })).endsWith("| 5 of 5, **was 8** | passes, at least 0.9; each row ran once, **was 5**; **a person wrote the answers**; answered by `a person`, was `anthropic/a` |"));
   assert.ok(row([], one("routing", 1, "passed", by("a person", "x|y"))).endsWith("| 12 of 12 | passes, at least 0.9; **a person wrote some answers** |"));
-  assert.ok(row([], one("routing", 1), { broken: [{ file: "src/a.crn", error: "" }] }).includes("| not known |"));
-  assert.deepEqual([evals({}, { evals: [] }, 0).failed, evals({}, { evals: [], broken: [{}] }, 1).failed], [0, 1]);
+  // An eval of the same name in another file is another.
+  assert.ok(evals(before, { broken: 0, files: [{ file: "tests/b.crn", evals: [one("routing", 1)] }] }, 0).text.includes("| `routing` | new |"));
+  assert.ok(row([], one("routing", 1), { broken: 1 }).includes("| not known |"));
+  assert.deepEqual([evals({}, { broken: 0, files: [] }, 0).failed, evals({}, { broken: 1, files: [{ file: "src/a.crn", error: "", evals: [] }] }, 1).failed], [0, 1]);
   // No report, or an exit code that is no answer, is never a pass.
-  for (const [report, exit] of [[{}, 0], [{ evals: [] }, 2], [{}, 101]]) assert.equal(evals({}, report, exit).failed, 1);
+  for (const [said, exit] of [[{}, 0], [{ files: [] }, 2], [{}, 101]]) assert.equal(evals({}, said, exit).failed, 1);
 }
 
 // The step that runs a pull request's evals, and a pull request that grants itself JavaScript

@@ -4766,7 +4766,7 @@ mod tests {
         let ran = call(&mut whole, "test", &arg(outer.join("src/inner/net.crn")))
             .unwrap()
             .to_json();
-        assert!(ran.contains(r#""not_run":1"#), "{ran}");
+        assert!(ran.contains(r#""notRun":1"#), "{ran}");
         assert!(!ran.contains("\"passed\":1"), "{ran}");
         let _ = std::fs::remove_dir_all(&base);
     }

@@ -446,7 +446,7 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
     }
     return said;
   };
-  const HELP = (row) => `help: \`${row === null ? "cairn test --record" : "cairn eval --live=missing"}\` asks the model, which costs what the question does, and keeps its answer; or write the answer in the file by hand`;
+  const HELP = (row) => `help: \`${row === null ? "cairn test --record" : "cairn eval --live"}\` asks the model, which costs what the question does, and keeps its answer; or write the answer in the file by hand`;
 
   /**
    * What the rows of one eval share (decision 0134): the lines they have used, since two rows
@@ -762,7 +762,8 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
    * takes out those a model answered, where every test that names the file ran and passed.
    * `tests` is each test with a recording: its name, its file and whether it passed. An eval's
    * (`rows`) were paid for by the hundred, and a row left out today is asked again tomorrow:
-   * they go only where everything is asked again, and are said.
+   * one goes where its row has been answered anew, as after a change to a prompt, or where
+   * everything is asked again, and that is said.
    */
   const unused = (tests, rows = false) => {
     const out = [];
@@ -770,7 +771,8 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
       const mine = tests.filter((t) => t.file === f.file);
       if (f.broken !== null || partial.includes(f.file) || !mine.every((t) => t.ok)) continue;
       const left = () => f.lines.filter((l) => !l.used);
-      const stale = record === null || (rows && record !== "all") ? [] : left().filter((l) => l.from !== undefined && mine.some((t) => t.test === l.test));
+      const anew = (l) => !rows || record === "all" || f.lines.some((n) => n.fresh && n.row === l.row && n.test === l.test);
+      const stale = record === null ? [] : left().filter((l) => l.from !== undefined && mine.some((t) => t.test === l.test) && anew(l));
       if (stale.length > 0) {
         try {
           write(f, null, [], stale);

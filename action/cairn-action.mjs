@@ -247,27 +247,29 @@ export function summary(path, base, head, check) {
 /** What each eval scored before and after, on the answers recorded at each, as Markdown, and
  * how many didn't pass. A report that isn't there is no pass, as in `annotations`. */
 export function evals(base, head, exitCode = 0) {
-  if (!Array.isArray(head.evals) || ![0, 1].includes(Number(exitCode))) {
+  // Each eval, with the file it is in: null where there is no report.
+  const every = (report) => (Array.isArray(report.files) ? report.files.flatMap((f) => (Array.isArray(f?.evals) ? f.evals.map((e) => ({ ...e, file: f.file })) : [])) : null);
+  const [old, now] = [every(base) ?? [], every(head)];
+  if (now === null || ![0, 1].includes(Number(exitCode))) {
     return { text: `\n**Evals:** \`cairn eval\` didn't run (exit code ${code(exitCode)}): see the run's log.\n`, failed: 1 };
   }
   const number = (n) => (typeof n === "number" ? String(Number(n.toFixed(3))) : "");
   const score = (e) => (typeof e?.score === "number" ? `${number(e.score)} (${number(e.low)} to ${number(e.high)})` : "not measured");
   const same = (a) => (b) => a.name === b.name && a.file === b.file;
-  const old = Array.isArray(base.evals) ? base.evals : [];
   // What isn't in a report that lacks something may be in what it lacks.
-  const half = Array.isArray(base.broken) && base.broken.length > 0;
-  const unsure = !Array.isArray(base.evals) || half;
+  const half = Number(base.broken) > 0;
+  const unsure = every(base) === null || half;
   const list = (names) => names.map((n) => `\`${code(n).replaceAll("|", "\\|")}\``).join(", ");
   const who = (e) => [...new Set([e?.answered, e?.graded].flatMap((some) => (Array.isArray(some) ? some.map((s) => s?.by) : [])).filter((by) => typeof by === "string"))].sort();
   const count = (n) => Number(n) || 0;
-  const lines = head.evals.map((e) => {
+  const lines = now.map((e) => {
     const was = old.find(same(e));
-    const ran = was !== undefined && was.status !== "not_run" && e.status !== "not_run";
+    const ran = was !== undefined && was.status !== "notRun" && e.status !== "notRun";
     const [least, before] = [e.min, was?.min].map((n) => (typeof n === "number" ? `at least ${number(n)}` : null));
     // An eval that asks for less than it did passes more easily, which its score doesn't show.
-    const asks = was === undefined || was.status === "not_run" || least === before ? (least === null ? "" : `, ${least}`) : `, ${least ?? "**with no `[Pass]` now**"}, **was ${before ?? "with none"}**`;
+    const asks = was === undefined || was.status === "notRun" || least === before ? (least === null ? "" : `, ${least}`) : `, ${least ?? "**with no `[Pass]` now**"}, **was ${before ?? "with none"}**`;
     const needs = Array.isArray(e.needs) ? list(e.needs) : "something";
-    const why = { __proto__: null, passed: `passes${asks}`, failed: `**fails**${asks}`, not_measured: "**no pass**: a row has no recorded answer", broken: "**no pass**: it stopped before it had its rows", not_run: `${was !== undefined && was.status !== "not_run" ? "**not run now**" : "not run"}: it needs ${needs}, which nothing here is granted` };
+    const why = { __proto__: null, passed: `passes${asks}`, failed: `**fails**${asks}`, notMeasured: "**no pass**: a row has no recorded answer", broken: "**no pass**: it stopped before it had its rows", notRun: `${was !== undefined && was.status !== "notRun" ? "**not run now**" : "not run"}: it needs ${needs}, which nothing here is granted` };
     // Fewer rows, fewer runs of each, and other answers move a score with no change to the
     // program. An answer a person wrote is said to be one, before or not.
     const more = [];
@@ -279,9 +281,8 @@ export function evals(base, head, exitCode = 0) {
     // A `|` ends a cell even in a code span, unless it is escaped.
     return `| \`${code(e.name).replaceAll("|", "\\|")}\` | ${was ? score(was) : unsure ? "not known" : "new"} | ${score(e)} | ${rows} | ${[why[e.status] ?? "**no pass**", ...more].join("; ")} |`;
   });
-  const gone = old.filter((e) => !head.evals.some(same(e))).map((e) => `- gone: \`${code(e.name)}\` (\`${code(e.file)}\`), which scored ${score(e)}`);
-  const broken = Array.isArray(head.broken) ? head.broken.length : 0;
-  const failed = Number(exitCode) === 0 ? 0 : Math.max(1, head.evals.filter((e) => e.status !== "passed" && e.status !== "not_run").length + broken);
+  const gone = old.filter((e) => !now.some(same(e))).map((e) => `- gone: \`${code(e.name)}\` (\`${code(e.file)}\`), which scored ${score(e)}`);
+  const failed = Number(exitCode) === 0 ? 0 : Math.max(1, now.filter((e) => e.status !== "passed" && e.status !== "notRun").length + count(head.broken));
   if (lines.length === 0 && gone.length === 0) return { text: `\n**Evals:** ${failed ? "none ran, since not everything builds" : "there are none"}.\n`, failed };
   const shown = lines.slice(0, MOST);
   if (lines.length > MOST) shown.push(`| and ${lines.length - MOST} more | | | | |`);

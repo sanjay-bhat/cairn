@@ -532,7 +532,7 @@ try {
       await tests("--record=all", ["--record=all"], key, "Recorded 2 answers");
       if (!readFileSync(at, "utf8").endsWith(mine)) bad.push("test --record=all: a line written by hand went");
       await tests("with a line left over", [], undefined, "note: no test asks for line 4 of recordings/a.jsonl");
-      await tests("--format json, with a line left over", ["--format", "json"], undefined, '"unused_recordings":[{"file":"recordings/a.jsonl","lines":[4]}]');
+      await tests("--format json, with a line left over", ["--format", "json"], undefined, '"unusedRecordings":[{"file":"recordings/a.jsonl","lines":[4]}]');
       await tests("by its folder", ["project"], undefined, "no test asks for line 4 of project/recordings/a.jsonl", dir);
       await tests("--record=some", ["--record=some"], key, "not `some`");
       await tests("--model that isn't one", ["--model", "fast=demo"], key, "`--model`");
@@ -562,7 +562,7 @@ try {
       await evals("--live", ["--live", "--yes"], key, "1.00");
       await evals("with a recording", [], undefined, "1 eval: all passed.");
       await evals("--format json", ["--format=json"], undefined, '"score":1');
-      await evals("--live=missing, with nothing to ask", ["--live=missing"], key, "Nothing to ask");
+      await evals("--live, with nothing to ask", ["--live"], key, "Nothing to ask");
       await tests("with an eval", [], undefined, "1 eval not run");
       const settings = join(project, "cairn.toml");
       const toml = readFileSync(settings, "utf8");
@@ -577,11 +577,11 @@ try {
       writeFileSync(settings, toml);
       writeFileSync(join(project, "tests/a.crn"), scored("one"));
       await evals("that fails", [], undefined, "0.50");
-      await evals("--live, worth less", ["--live", "--yes"], key, "1 row got worse");
+      await evals("--live=all, worth less", ["--live=all", "--yes"], key, "1 row got worse");
       writeFileSync(join(project, "evals/asks.csv"), "Ask,More\none\n");
       await evals("with a row that is short", [], undefined, "evals/asks.csv:2");
       await evals("--most with no --live", ["--most", "1"], undefined, "goes with `--live`");
-      await evals("--live=some", ["--live=some"], key, "--live=missing");
+      await evals("--live=some", ["--live=some"], key, "--live=all");
       await evals("an option it hasn't", ["--lvie"], key, "unknown option");
       writeFileSync(join(project, "tests/a.crn"), scored("{row.Aks}"));
       await evals("that doesn't build", ["--live", "--yes"], key, "Nothing was asked");

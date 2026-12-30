@@ -431,7 +431,7 @@ fn a_question_asked_twice_has_two_answers_in_order() {
     );
     let said = p.passes(&["--format", "json"]);
     assert!(
-        said.contains("\"unused_recordings\":[{\"file\":\"recordings/a.jsonl\",\"lines\":[4]}]}"),
+        said.contains("\"unusedRecordings\":[{\"file\":\"recordings/a.jsonl\",\"lines\":[4]}]}"),
         "{said}"
     );
     let said = p.passes(&["--record"]);

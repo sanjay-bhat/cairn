@@ -44,7 +44,7 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | 12 | Type arguments, attributes and `where` clauses that do nothing are refused, and an interface named twice | Yes |
 | 13 | A library record is read by name, and an enum of the library's may gain a case, but for `Option` and `Result` | Yes. `Patch` is the language's too, and stays as it is |
 | 14 | An `Instant` keeps and prints every digit it has | Yes |
-| 15 | One thing has one name in the commands' JSON, and `--live` asks for what is missing, as `--record` does | |
+| 15 | One thing has one name in the commands' JSON, and `--live` asks for what is missing, as `--record` does | Yes ([the names](commands.md#what---format-json-says)) |
 | 16 | A promise given to an `extern` without `async` is a failure, where it was `Ok` | |
 | 17 | A negative `limit` in a query is refused, where it was every row | Yes |
 | 18 | An `Instant` put straight into one of SQLite's date functions is refused | Yes |

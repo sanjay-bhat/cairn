@@ -1317,7 +1317,7 @@ fn a_hole_is_in_the_json_and_a_programs_own_todo_is_not_one() {
     let json = ds[0].to_json(&SourceFile::new("f.crn", src));
     assert!(
         json.ends_with(
-            ",\"hole\":{\"type\":\"int\",\"inScope\":[\"a\"],\"nearby\":[],\"functions\":[],\"locals\":[{\"name\":\"a\",\"type\":\"int\"}],\"definitions\":[],\"in\":{\"signature\":\"int F(int a)\"}}}"
+            ",\"hole\":{\"type\":\"int\",\"inScope\":[\"a\"],\"nearby\":[],\"functions\":[],\"locals\":[{\"name\":\"a\",\"type\":\"int\"}],\"definitions\":[],\"within\":\"int F(int a)\"}}"
         ),
         "{json}"
     );

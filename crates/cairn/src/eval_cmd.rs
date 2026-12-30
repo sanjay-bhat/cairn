@@ -47,7 +47,7 @@ fn run(options: &Options, once: &mut super::test_cmd::Once) -> Result<(Results, 
     };
     let set = |key: &str| std::env::var(key).is_ok_and(|v| !v.trim().is_empty());
     let Some(plan) = evals::plan(&recorded, record, options.most, &set)? else {
-        eprint!("{}", evals::nothing(&recorded));
+        eprint!("{}", evals::nothing(&recorded, record));
         return Ok((recorded, false));
     };
     eprint!("{plan}");

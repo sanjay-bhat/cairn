@@ -98,7 +98,7 @@ impl Broken {
     /// `cairn check --format json` of a project that can't be read: no file was checked.
     pub fn report(&self) -> String {
         format!(
-            "{{\"files\":0,\"errors\":{},\"warnings\":0,\"diagnostics\":[{}]}}\n",
+            "{{\"checked\":0,\"errors\":{},\"warnings\":0,\"diagnostics\":[{}]}}\n",
             self.0.len(),
             self.diagnostics().join(",")
         )
@@ -161,7 +161,7 @@ mod tests {
             format!("error[C0315]: shop/cairn.toml:5:3: {said}\n")
         );
         let report = json::parse(broken.report().trim()).unwrap();
-        assert_eq!(report.get("files").as_u32(), Some(0));
+        assert_eq!(report.get("checked").as_u32(), Some(0));
         assert_eq!(report.get("errors").as_u32(), Some(1));
         let d = &report.get("diagnostics").as_array()[0];
         assert_eq!(d.get("code").as_str(), Some(CODE));

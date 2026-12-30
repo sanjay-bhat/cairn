@@ -25,7 +25,7 @@ It wins over the table. It has to be one version, `x.y.z`, later than the last r
 
 **An update that fixes a security problem is a `fix:`,** whoever proposed it, so that it goes out. Dependabot's own title says `chore:`, which makes no stable release ([decision 0112](docs/decisions/0112-small-things-before-v0-1.md)), so change it before merging.
 
-The release notes are those commit subjects, grouped by kind. Use `spec:` for changes to the specification or decision records. When a commit undoes or redoes one that hasn't been released yet, so that what the older subject says isn't so any more, end the newer one's message with `Replaces: <the older commit>`, among its trailers: the notes leave the older one out.
+The release notes are those commit subjects, grouped by kind. Under one that breaks something goes its `BREAKING CHANGE:` paragraph, so say there what to write instead. Use `spec:` for changes to the specification or decision records. When a commit undoes or redoes one that hasn't been released yet, so that what the older subject says isn't so any more, end the newer one's message with `Replaces: <the older commit>`, among its trailers: the notes leave the older one out.
 
 **🐸 Kermitted.** Every commit's subject and every pull request's title starts with `🐸 Kermitted` before its type: `🐸 Kermitted feat: parse match expressions`. No exceptions: merges, squashes, amends, reverts and Dependabot's commits get it too, and it can't be changed or turned off. With the hooks on (`git config core.hooksPath .githooks`, which also runs the checks before a push), `prepare-commit-msg` and `commit-msg` add it to every commit, so write the subject as `feat: ...` and the hooks do the rest; write it yourself at the start of a pull request's title. The pre-push hook refuses a commit without it, and the `headers` workflow refuses a pull request whose title or any commit lacks it. `scripts/kermit.sh` spells it, and the release script reads from the type on.
 
@@ -51,7 +51,7 @@ CI runs on every branch push and pull request. CodeQL scans the Rust code and th
 ## Stable releases
 
 - **v0.1.0 is the first stable release**, made at the end of Phase 5 (code mode, published). The `0.0.x` before it were pre-releases. It comes with a statement of what may still change: [docs/promises.md](docs/promises.md).
-- **After v0.1.0**, each completed phase merged to `main` is a **stable release**. Its number is what its commits make it: v0.1.x when nothing breaks, v0.2.0 when something does.
+- **After v0.1.0**, each completed phase merged to `main` is a **stable release**. Its number is what its commits make it: the third goes up when nothing breaks (v0.2.1), and the second when something does (v0.3.0).
 - **v1.0.0** comes when the language and standard library are promised not to break. That will be its own decision record.
 
 ## Changing the language

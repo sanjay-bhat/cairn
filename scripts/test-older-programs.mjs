@@ -174,7 +174,7 @@ async function wrong({ kind, at }, dir) {
   return null;
 }
 
-const tags = git("tag", "-l", "v0.1.*", "--sort=v:refname").trim().split("\n").filter(Boolean);
+const tags = git("tag", "-l", "v0.1.*", "v0.2.*", "--sort=v:refname").trim().split("\n").filter(Boolean);
 if (tags.length === 0) {
   console.error("error: no release's tag is here. Fetch them: `git fetch --tags`");
   process.exit(1);

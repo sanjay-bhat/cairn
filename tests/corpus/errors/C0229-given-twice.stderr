@@ -1,0 +1,56 @@
+error[C0229]: `Both` gets `Hi` from both `IOne` and `ITwo`
+  --> errors/C0229-given-twice.crn:5:8
+   |
+ 5 | record Both(int Id) : IOne, ITwo;
+   |        ^^^^ needs a `Hi` of its own
+   = note: one of them would run on `Both` itself and the other through its interface: write the `Hi` that both then use, or leave out one of the interfaces
+
+error[C0229]: `Both` gets `Size` from both `IOne` and `ITwo`
+  --> errors/C0229-given-twice.crn:5:8
+   |
+ 5 | record Both(int Id) : IOne, ITwo;
+   |        ^^^^ needs a `Size` of its own
+   = note: one of them would run on `Both` itself and the other through its interface: write the `Size` that both then use, or leave out one of the interfaces
+
+error[C0229]: `Kind` gets `Hi` from both `IOne` and `ITwo`
+  --> errors/C0229-given-twice.crn:6:6
+   |
+ 6 | enum Kind : IOne, ITwo { Small, Large }
+   |      ^^^^ needs a `Hi` of its own
+   = note: one of them would run on `Kind` itself and the other through its interface: write the `Hi` that both then use, or leave out one of the interfaces
+
+error[C0229]: `Kind` gets `Size` from both `IOne` and `ITwo`
+  --> errors/C0229-given-twice.crn:6:6
+   |
+ 6 | enum Kind : IOne, ITwo { Small, Large }
+   |      ^^^^ needs a `Size` of its own
+   = note: one of them would run on `Kind` itself and the other through its interface: write the `Size` that both then use, or leave out one of the interfaces
+
+error[C0229]: `Later` gets `Hi` from both `IOne` and `ITwo`
+  --> errors/C0229-given-twice.crn:9:7
+   |
+ 9 | class Later : IOne {}
+   |       ^^^^^ needs a `Hi` of its own
+   = note: one of them would run on `Later` itself and the other through its interface: write the `Hi` that both then use, or leave out one of the interfaces
+
+error[C0229]: `Later` gets `Size` from both `IOne` and `ITwo`
+  --> errors/C0229-given-twice.crn:9:7
+   |
+ 9 | class Later : IOne {}
+   |       ^^^^^ needs a `Size` of its own
+   = note: one of them would run on `Later` itself and the other through its interface: write the `Size` that both then use, or leave out one of the interfaces
+
+error[C0229]: `Odd` gets `Size` from both `IOne` and `ICount`
+  --> errors/C0229-given-twice.crn:14:8
+   |
+14 | record Odd(int Id) : IOne, ICount;
+   |        ^^^ needs a `Size` of its own
+   = note: one of them would run on `Odd` itself and the other through its interface: write the `Size` that both then use, or leave out one of the interfaces
+
+error[C0229]: `Twice` gets `Show` from both `IBox<int>` and `IBox<string>`
+  --> errors/C0229-given-twice.crn:18:8
+   |
+18 | record Twice(int Id) : IBox<int>, IBox<string>;
+   |        ^^^^^ needs a `Show` of its own
+   = note: one of them would run on `Twice` itself and the other through its interface: write the `Show` that both then use, or leave out one of the interfaces
+

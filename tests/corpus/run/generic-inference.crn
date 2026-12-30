@@ -1,6 +1,6 @@
 // Cases the M2 review found: constructors passed straight into generic code, annotated
 // tuple lets of interface values, narrower results behind an interface, two interfaces
-// with a default of the same name, and explicit type arguments on methods.
+// with a method of the same name, and explicit type arguments on methods.
 record Box<T>(T Value) {
     public U Conv<U>(U u) => u;
 }
@@ -22,7 +22,7 @@ record M() : Maker { public A Make() => A(1); }
 
 interface Hi { string Hello() => "hi"; }
 interface Yo { string Hello() => "yo"; }
-record Both() : Hi, Yo;
+record Both() : Hi, Yo { public string Hello() => "both"; }
 
 interface Scorer<T> {
     int Score(T item);

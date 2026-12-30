@@ -6800,3 +6800,12 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A slow machine on the way.** The Windows job stopped a test that copies 40 MB of a database while another program saves to it: it allowed six seconds, and the machine needed more. What the test is after is a copy that never ends, so it allows thirty.
 - **The fuzzer found an old one.** An enum's case that holds values, by its name alone (`var make = Shape.Line;`), was a function to the checker, and the build then stopped. Every release had it. It has to be called (C0207), as `Some` and a record's name always had to be, and the message writes the lambda that does what was meant.
 - **A rename went one step.** A method can answer to two interfaces, and its parameter has one name in all of them. An editor's rename followed the first and stopped, and passed over an interface that was named in an `extend` block of its own. It said that the rename would break the program, so nothing was lost by it. It follows them all now.
+
+## 2026-12-30: 0.2's nineteenth break, and the first that wasn't on the list: two interfaces, one method
+
+- **How it turned up.** Two interfaces that give a parameter different defaults had just been refused. The next question was what happens when they give a method different bodies.
+- **What was wrong.** With `IOne` saying "one" and `ITwo` saying "two", a type that is both said "one" by itself, "two" as an `ITwo`, and "one" in generic code that had asked for an `ITwo`. The order of two names after a `:` decided it.
+- **Trying the shapes found more.** Properties did the same. Two methods with different parameters, or one generic interface taken twice, passed the checker, and generic code then stopped in the build: "using a `List<string>` as a `List<int>` here can't be compiled yet".
+- **Decided (0142).** The type writes its own, as in Java. Sanjay added it to the twenty-two.
+- **Two of our own programs did it on purpose.** Reviews of Phase 2 had left them there, to keep the compiler from crashing on it, and a third said "one that both agree on is fine", meaning that both were a `string`. Nobody had asked which of the two it would be. They have a member of their own now.
+- **Declined:** C#'s way, where what an interface gives can't be called on the type at all, and Rust's, where the call is refused and not the type. The first breaks every type that uses such a method. The second leaves one value with two answers.

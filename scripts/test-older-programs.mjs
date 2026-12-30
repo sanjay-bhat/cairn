@@ -42,6 +42,7 @@ const BREAKS = {
   keyMade: { why: "0141, choice 6", says: "`Ed25519PublicKey` is opaque" },
   equal: { why: "0141, choice 4", says: "`==` needs `T` to be `Equatable`" },
   word: { why: "0141, refused", says: "`ToString` needs `public`, or `private` on purpose" },
+  twice: { why: "0142", says: "` from both `" },
   // Printed, where it was `Decode`.
   mismatch: { why: "0141, choice 6", says: "Err(Mismatch(Path: " },
 };
@@ -50,6 +51,8 @@ const BREAKS = {
     after all fails this, and so does one that is told something else. */
 const REFUSED = new Map([
   ["v0.1.0 examples/07-async-fetch.crn", { told: ["response"], left: [] }],
+  ["v0.1.0 tests/corpus/run/generic-inference", { told: ["twice"], left: ["twice"] }],
+  ["v0.1.0 tests/corpus/run/interface-properties-shared", { told: ["twice"], left: ["twice"] }],
   ["v0.1.0 tests/corpus/run/http-bytes", { told: ["mismatch"], left: ["mismatch"] }],
   ["v0.1.0 tests/corpus/run/http-streamed", { told: ["response", "stream"], left: [] }],
   ["v0.1.0 tests/corpus/run/std-crypto", { told: ["key"], left: ["keyMade"] }],

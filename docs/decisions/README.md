@@ -145,5 +145,6 @@ Each record states one design decision, the options that were considered and why
 | [0139](0139-a-tostring-that-printing-doesnt-use.md) | A `ToString` without `public` is warned of (C0322), since a call uses it and printing doesn't, so a field it leaves out is shown all the same; `private` says it is meant |
 | [0140](0140-a-budget-by-the-day.md) | `every = "day"` under `[llm.<name>]` makes a model's `calls` and `tokens` a day's, whole again at midnight, UTC, so a server that spent them answers again the next day; without the line they are for the whole run, as before | Accepted (v0) |
 | [0141](0141-what-0-2-breaks.md) | What `0.2` breaks: whatever was accepted and then not done is refused, with the fix written out; `outside` is always said, `Db.Write` leaves, generic code says what it needs of `T`, a program's own member wins over the library's, one failure has one name; four changes that no compiler can point at open the notes | Accepted (v0) |
+| [0142](0142-a-method-two-interfaces-write.md) | Where two interfaces of a type give the same method or property a body, the type writes its own, which both then use; it was the first interface's on the type and in generic code, and each one's own through the interface | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

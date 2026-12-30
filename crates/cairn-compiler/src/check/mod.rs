@@ -4442,7 +4442,8 @@ impl Checker<'_> {
                 }
             }
         }
-        let unsettled = self.interfaces_at_odds(&def, span, said);
+        let twice = self.given_twice(&def, span, said);
+        let unsettled = self.interfaces_at_odds(&def, span, said, &twice);
         for iface in &def.implements {
             let Ty::Named(iname, _) = iface else { continue };
             let Some(idef) = self.def(iname).cloned() else {
@@ -4554,6 +4555,73 @@ impl Checker<'_> {
         Some(format!("`{shown}`"))
     }
 
+    /// A method or a property that two interfaces of a type each give a body, and the type none
+    /// (decision 0142): on the type and in generic code it was the first's, and through each
+    /// interface its own. Gives the names it told of.
+    fn given_twice(
+        &mut self,
+        def: &TypeDef,
+        span: Span,
+        said: impl Fn(&str) -> bool,
+    ) -> std::collections::HashSet<String> {
+        let mut told = std::collections::HashSet::new();
+        // The name, the interface it is from, and the type of a property.
+        let mut given: Vec<(String, Ty, Option<Ty>)> = Vec::new();
+        for iface in &def.implements {
+            let Ty::Named(iname, iargs) = iface else {
+                continue;
+            };
+            let Some(idef) = self.def(iname).cloned() else {
+                continue;
+            };
+            if idef.kind != DefKind::Interface || iface.has_unknown() {
+                continue;
+            }
+            let subst = self.type_subst(iname, iargs);
+            let methods = (idef.methods.iter())
+                // A type isn't given a `static` one.
+                .filter(|m| m.has_body && !m.is_static)
+                .map(|m| (m.name.clone(), None));
+            let properties =
+                (idef.properties.iter()).map(|(n, t)| (n.clone(), Some(t.subst(&subst))));
+            for (name, ty) in methods.chain(properties) {
+                let own = def.method(&name).is_some()
+                    || def.property(&name).is_some()
+                    || def.field(&name).is_some();
+                if own {
+                    continue;
+                }
+                let Some((_, other, before)) = given.iter().find(|(n, ..)| *n == name) else {
+                    given.push((name, iface.clone(), ty));
+                    continue;
+                };
+                // Two properties of different types are told of as that.
+                let as_types = matches!((before, &ty), (Some(a), Some(b)) if a != b);
+                let theirs = |t: &Ty| matches!(t, Ty::Named(n, _) if said(n));
+                if other == iface
+                    || as_types
+                    || !(theirs(other) || theirs(iface))
+                    || !told.insert(name.clone())
+                {
+                    continue;
+                }
+                let short = crate::project::short(&def.name);
+                self.err(
+                    Diagnostic::error(
+                        "C0229",
+                        format!("`{short}` gets `{name}` from both `{other}` and `{iface}`"),
+                        span,
+                    )
+                    .with_label(format!("needs a `{name}` of its own"))
+                    .with_note(format!(
+                        "one of them would run on `{short}` itself and the other through its interface: write the `{name}` that both then use, or leave out one of the interfaces"
+                    )),
+                );
+            }
+        }
+        told
+    }
+
     /// Two interfaces of one type that give a parameter of the same method different defaults:
     /// no default of the type's own could be both, and a call through a bound would have to
     /// pick. Gives the parameters it told of, by method and place.
@@ -4562,6 +4630,7 @@ impl Checker<'_> {
         def: &TypeDef,
         span: Span,
         said: impl Fn(&str) -> bool,
+        twice: &std::collections::HashSet<String>,
     ) -> std::collections::HashSet<(String, usize)> {
         let mut told = std::collections::HashSet::new();
         let mut given: Vec<(String, usize, String, defaults::WhenLeftOut)> = Vec::new();
@@ -4573,7 +4642,7 @@ impl Checker<'_> {
             if idef.kind != DefKind::Interface {
                 continue;
             }
-            for m in &idef.methods {
+            for m in (idef.methods.iter()).filter(|m| !twice.contains(&m.name)) {
                 for (k, p) in m.params.iter().enumerate() {
                     let Some(d) = &p.default else { continue };
                     let before = (given.iter()).find(|(n, j, ..)| *n == m.name && *j == k);

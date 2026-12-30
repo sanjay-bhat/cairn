@@ -1,21 +1,14 @@
 error[C0229]: `hour` of `Walk.Go` is `7` in `Morning` and `19` in `Evening` when a call leaves it out
-  --> errors/C0229-two-defaults.crn:10:8
+  --> errors/C0229-two-defaults.crn:7:8
    |
-10 | record Walk(string Where) : Morning, Evening { public int Go(int hour) => hour; }
+ 7 | record Walk(string Where) : Morning, Evening { public int Go(int hour) => hour; }
    |        ^^^^ the two interfaces disagree
    = note: the same call would mean one thing through the one and another through the other: give it one default in both, or none in one of them
 
 error[C0229]: `hour` of `Run.Go` is `7` in `Morning` and `19` in `Evening` when a call leaves it out
-  --> errors/C0229-two-defaults.crn:11:8
+  --> errors/C0229-two-defaults.crn:8:8
    |
-11 | record Run(string Where) : Morning, Evening { public int Go(int hour = 7) => hour; }
-   |        ^^^ the two interfaces disagree
-   = note: the same call would mean one thing through the one and another through the other: give it one default in both, or none in one of them
-
-error[C0229]: `how` of `Cat.Nap` is `"long"` in `Rest` and `"short"` in `Break` when a call leaves it out
-  --> errors/C0229-two-defaults.crn:12:8
-   |
-12 | record Cat(string Name) : Rest, Break;
+ 8 | record Run(string Where) : Morning, Evening { public int Go(int hour = 7) => hour; }
    |        ^^^ the two interfaces disagree
    = note: the same call would mean one thing through the one and another through the other: give it one default in both, or none in one of them
 

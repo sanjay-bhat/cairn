@@ -5520,6 +5520,33 @@
      "sources": [
       "decision:0141"
      ]
+    },
+    {
+     "id": "d0142-two-soups",
+     "title": "Two soups",
+     "scene": "fork",
+     "caption": "Two interfaces each lend a type the same method. Which one does it get?",
+     "options": [
+      {
+       "label": "The first one named"
+      },
+      {
+       "label": "Whichever is asked"
+      },
+      {
+       "label": "Neither: it writes its own",
+       "chosen": true
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Whoever writes the type is the one who knows what `Hi` should be, and is there when the error comes."
+      }
+     ],
+     "sources": [
+      "decision:0142"
+     ]
     }
    ]
   },

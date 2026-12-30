@@ -52,3 +52,4 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | 20 | `DbError.TooLarge` says what was too large | Yes |
 | 21 | A built module refuses an option that it doesn't know | Yes |
 | 22 | `version` in `cairn.toml` is `1.2.3` | Yes |
+| 23 | A method that two interfaces of a type both give a body is written by the type ([decision 0142](decisions/0142-a-method-two-interfaces-write.md)) | Yes |

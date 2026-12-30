@@ -6850,3 +6850,11 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Left as it is.** An object with a `then` that isn't a promise. Builders of queries have one, and `query.Where(...)` gives such an object to be held, not waited for.
 - **What it weighs.** The first way cost 800 bytes of every program with a binding, and the smallest conversation had 1,150 left. Read as one more wrong shape, by the code that says those, it is 600.
 - **A test that failed for whoever wasn't watching.** `an_interrupt_after_the_program_is_over_changes_nothing` had failed once before, and was put down to a busy machine. It fails each time it is started in the background, where a shell has what it starts ignore Ctrl-C: the script that stands in for Node slept through its own interrupt. Node puts that right for itself, so only the test was wrong.
+
+## 2026-12-30: 0.2 made ready
+
+- **What `0.2.x` promises** takes the place of what `0.1` did, on the same page. It says one thing more: the library may gain a method, a field and a case, since a program is ready for each now. And it begins with how to come from `0.1`: `cairn check` says what has to change, and answers and conversations saved by a `0.1.x` are read as they are, which the tests have held all along on files no change may touch.
+- **The notes of a release said that something broke, and not what to write.** The page has promised both since `0.1`, and nothing had broken yet to show that only one was there. Each commit that breaks something says it, in the paragraph that begins `BREAKING CHANGE:`, and the notes have that under the line now.
+- **Older programs.** The check that builds each release's programs looks at the tags of `0.2` too, from the first one there is.
+- **A gap in Cairn was "planned for after v0.1".** After `0.2` that would have read as a mistake. It says that it is planned, and that no release is named for it.
+- **A size read with the wrong tool.** The entry before this one has the smallest conversation 1,150 bytes from its limit. That was measured on a computer without `wasm-opt`. What people download goes through it, and there it is 156,111 bytes of 163,840: 7,700 to spare. The site's build stopped on that computer for the same reason, over a program that is 13,700 bytes inside its limit. It says now which of the two it can't tell.

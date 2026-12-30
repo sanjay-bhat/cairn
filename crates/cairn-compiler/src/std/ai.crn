@@ -12,7 +12,7 @@
 using Std.Json;
 using Std.Time;
 
-/// Why a model gave no answer, or one that can't be used. A later `0.1.x` may add a case, so
+/// Why a model gave no answer, or one that can't be used. A later `0.2.x` may add a case, so
 /// a `match` on one needs a catch-all.
 public enum ModelError {
     /// The model or its provider declined.
@@ -47,7 +47,7 @@ record LlmFailure(string? Why, int? MaxTokens, string? Path, string? Wanted, str
 /// What a program's questions have used so far: how many were sent, the tokens of them and
 /// of their answers, and what they cost at the prices `cairn.toml` gives, in dollars. `None`
 /// where one was of a model that has no price there, or ended without a word of what it used.
-/// A later `0.1.x` may add to it.
+/// A later `0.2.x` may add to it.
 public record LlmUsed(int Calls, long Tokens, double? Dollars);
 
 /// What comes of an answer while it is written: more of its text, or a tool that is called.

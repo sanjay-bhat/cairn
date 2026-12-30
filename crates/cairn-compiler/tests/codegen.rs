@@ -644,7 +644,7 @@ fn dead_code_after_return_still_validates() {
 }
 
 /// A gap the phase being built, or a later one, brings is skipped by `cairn test`; one an
-/// earlier phase left is a failure. What Phase 5 left is "planned for after v0.1" (decision
+/// earlier phase left is a failure. What Phase 5 left is "planned" (decision
 /// 0104), so no gap names Phase 5 any more, and this holds the rule to its words.
 #[test]
 fn a_gap_this_phase_or_a_later_one_brings_is_skipped() {
@@ -660,7 +660,9 @@ fn a_gap_this_phase_or_a_later_one_brings_is_skipped() {
     };
     assert!(later_phase_gap(&gap("Phase 7 of the roadmap adds this")));
     assert!(later_phase_gap(&gap("Phase 8 of the roadmap adds this")));
-    assert!(later_phase_gap(&gap("this is planned for after v0.1")));
+    assert!(later_phase_gap(&gap(
+        "this is planned, and no release is named for it yet"
+    )));
     assert!(!later_phase_gap(&gap("Phase 6 of the roadmap adds this")));
     assert!(later_phase_gap(&gap(
         "a later phase of the roadmap adds this"

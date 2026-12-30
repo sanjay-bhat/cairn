@@ -313,7 +313,7 @@ void Charge(Order order, int cents) {
 - **The first line of a run** says which program and when. **The last** says how many calls, how long, the tokens and the cost, and the exit code. A run that was killed has no last line. A file that is a trace already is added to, and any other file is refused. It is for one run at a time.
 - **The program can't read its trace, change it or remove it.** A run whose trace would be in a folder it was granted is refused, unless its name, or a folder's on the way to it, starts with a dot: no program reaches those.
 - **A host is handed the same lines:** `instantiate({ trace: (line) => ... })`, for every request and instance of a server. What it does with one changes nothing for the program.
-- A program's own JavaScript isn't in it, and nor are the recorded answers of `cairn test`. The fields may change in a `0.1.x`.
+- A program's own JavaScript isn't in it, and nor are the recorded answers of `cairn test`. The fields may change in a `0.2.x`.
 
 ## Cryptography
 

@@ -14,7 +14,7 @@ using Std.Ai;
 using Std.Json;
 using Std.Time;
 
-/// Why an agent gave no answer. A later `0.1.x` may add a case, so a `match` on one needs a
+/// Why an agent gave no answer. A later `0.2.x` may add a case, so a `match` on one needs a
 /// catch-all.
 public enum AgentError {
     /// It was still calling tools at the last of this many steps, each a question to the model.
@@ -80,7 +80,7 @@ record AgentSaid(string Id, string Tool, string Text, bool Failed);
 record AgentStep(string? User, string Raw, List<AgentSaid> Said);
 
 /// What `chat.Stream` gives as it comes: some more of what the model says, or the name of a
-/// tool that is being run, one of the program's own. A later `0.1.x` may add a case, so a
+/// tool that is being run, one of the program's own. A later `0.2.x` may add a case, so a
 /// `match` on one needs a catch-all.
 public enum ChatPart {
     Text(string Text),
@@ -111,7 +111,7 @@ public opaque record Agent() {
     }
 }
 
-/// A conversation as `Chat.Save` writes it. Every later `0.1.x` reads version 1.
+/// A conversation as `Chat.Save` writes it. Every later `0.2.x` reads version 1.
 record ChatSaved(string Cairn, int Version, string Model, string System, string Told, bool Outside, List<AgentStep> Steps);
 
 /// What says which version a saved conversation is.

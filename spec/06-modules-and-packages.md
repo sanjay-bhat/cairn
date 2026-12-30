@@ -123,7 +123,7 @@ acme-support/
 name = "acme-support"
 namespace = "Acme"        # the root namespace; without it, AcmeSupport
 version = "0.3.0"
-cairn = "0.1"             # the oldest Cairn it works with
+cairn = "0.2"             # the oldest Cairn it works with
 
 [run]
 grant = ["Net"]           # what `cairn run` grants the program (chapter 3)

@@ -178,7 +178,7 @@ Questions to a language model. Needs `Llm`.
 
 ### ModelError
 
-Why a model gave no answer, or one that can't be used. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+Why a model gave no answer, or one that can't be used. A later `0.2.x` may add a case, so a `match` on one needs a catch-all.
 
 ```text
 enum ModelError {
@@ -208,7 +208,7 @@ enum ModelError {
 
 ### LlmUsed
 
-What a program's questions have used so far: how many were sent, the tokens of them and of their answers, and what they cost at the prices `cairn.toml` gives, in dollars. `None` where one was of a model that has no price there, or ended without a word of what it used. A later `0.1.x` may add to it.
+What a program's questions have used so far: how many were sent, the tokens of them and of their answers, and what they cost at the prices `cairn.toml` gives, in dollars. `None` where one was of a model that has no price there, or ended without a word of what it used. A later `0.2.x` may add to it.
 
 ```text
 record LlmUsed(int Calls, long Tokens, double? Dollars)
@@ -229,7 +229,7 @@ A model that calls the program's own functions. Needs `Llm`, `Agent` and what th
 
 ### AgentError
 
-Why an agent gave no answer. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+Why an agent gave no answer. A later `0.2.x` may add a case, so a `match` on one needs a catch-all.
 
 ```text
 enum AgentError {
@@ -255,7 +255,7 @@ A function marked `[Tool]`, where one is wanted: its name in a list of tools mak
 
 ### ChatPart
 
-What `chat.Stream` gives as it comes: some more of what the model says, or the name of a tool that is being run, one of the program's own. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+What `chat.Stream` gives as it comes: some more of what the model says, or the name of a tool that is being run, one of the program's own. A later `0.2.x` may add a case, so a `match` on one needs a catch-all.
 
 ```text
 enum ChatPart {
@@ -298,7 +298,7 @@ The project's database, its SQL checked when compiling. Needs `Db`.
 
 ### DbError
 
-Why the database didn't do what was asked. Nothing a statement was given is in it. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+Why the database didn't do what was asked. Nothing a statement was given is in it. A later `0.2.x` may add a case, so a `match` on one needs a catch-all.
 
 ```text
 enum DbError {

@@ -224,7 +224,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="chips">
     <span class="chip"><span class="k">Name</span><b>Cairn · .crn · cairn-lang</b></span>
     <span class="chip"><span class="k">Repo</span><b><a href="https://github.com/sanjay-bhat/cairn" style="color:inherit">github.com/sanjay-bhat/cairn</a></b></span>
-    <span class="chip"><span class="k">Now</span><b>v0.1 is out · Phase 7 is done · next: 0.2</b></span>
+    <span class="chip"><span class="k">Now</span><b>v0.2 is out · Phase 7 is done · next: Phase 8, packages</b></span>
     <span class="chip"><span class="k">Syntax</span><b>C#-style</b></span>
     <span class="chip"><span class="k">Types</span><b>Rust-style enums, match, no null</b></span>
     <span class="chip"><span class="k">Memory</span><b>Wasm GC, no borrow checker</b></span>
@@ -235,6 +235,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>v0.2 is out</b>, with everything that had to break in one release: 23 things that Cairn took and then didn't do, or did another way than it said (decisions 0141 and 0142). A program that has to change is told what to write. From here on nothing in a <code>0.2.x</code> breaks one, and the library can grow without doing so. Packages are next.</li>
       <li>Draft 6, updated: <b>what 0.2 breaks</b> (decision 0141). Cairn took some things and then didn't do them: an interface nothing calls, the value of an <code>if</code> nobody reads. <code>0.2</code> refuses them and writes out the fix. An agent has to be told whether its prompt came from a stranger, and a method of your own wins over a new one of the library's.</li>
       <li>Draft 6, updated: <b>a budget by the day</b> (decision 0140). A server that had spent what it may on its model answered nothing more until somebody started it again. With <code>every = "day"</code> in <code>cairn.toml</code> it has the whole budget again at midnight, UTC, and the most a day can cost stays a number you chose.</li>
       <li>Draft 6, updated: <b>the road to 1.0</b> (decision 0138). Phase 7, then a <code>0.2</code> with everything that has to break, packages, Dolmen and a <code>0.3</code>, two weeks in which nothing breaks, and 1.0. It has no date. Apps for phones and TVs come after it, with Cairn as the part that thinks and each system's own screens.</li>
@@ -903,14 +904,14 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="section-head">
     <p class="eyebrow">Stable</p>
     <h2>The road to 1.0</h2>
-    <p>1.0 is the version that promises not to break your programs. It has no date; <code>docs/road-to-1.0.md</code> says where it stands and what <code>0.2</code> breaks (decisions 0138 and 0141).</p>
+    <p>1.0 is the version that promises not to break your programs. It has no date; <code>docs/road-to-1.0.md</code> says where it stands and what <code>0.2</code> broke (decisions 0138 and 0141).</p>
   </div>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Step</th><th>What it is for</th></tr></thead>
       <tbody>
         <tr><td>1. Finish Phase 7: done</td><td>Its security audit and readiness score included</td></tr>
-        <tr><td>2. <code>0.2</code>: next</td><td>Everything that has to break, in one release, while there are no packages for it to break</td></tr>
+        <tr><td>2. <code>0.2</code>: done</td><td>Everything that had to break, in one release, while there were no packages for it to break</td></tr>
         <tr><td>3. Packages (Phase 8), and people to use them</td><td>The rules first: two packages that both extend <code>string</code> need an answer before anybody publishes one</td></tr>
         <tr><td>4. Dolmen (Phase 9), then <code>0.3</code></td><td>A real framework shows what is still wrong, and <code>0.3</code> changes it</td></tr>
         <tr><td>5. Two weeks in which nothing breaks, then 1.0</td><td>Another release that breaks something starts the two weeks again</td></tr>

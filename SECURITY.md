@@ -42,4 +42,4 @@ Since 22 December 2026 no release tag can be moved or deleted, and the files of 
 
 ## Supported versions
 
-Only the latest release gets fixes, so `0.1.x` gets them until there is a `0.2` ([what v0.1 promises](docs/promises.md)).
+Only the latest release gets fixes, so `0.2.x` gets them until there is a `0.3`, and `0.1.x` gets no more ([what v0.2 promises](docs/promises.md)).

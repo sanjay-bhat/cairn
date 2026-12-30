@@ -13,7 +13,7 @@ using Std.Json;
 using Std.Time;
 
 /// Why the database didn't do what was asked. Nothing a statement was given is in it. A later
-/// `0.1.x` may add a case, so a `match` on one needs a catch-all.
+/// `0.2.x` may add a case, so a `match` on one needs a catch-all.
 public enum DbError {
     /// There is no database here, or its file can't be used.
     Unavailable(string Why),

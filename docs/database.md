@@ -548,7 +548,7 @@ Every call gives a `Result`, and a `DbError` says why it failed:
 | `Refused(why)` | This run isn't granted that, the value can't be stored, or a `limit` is below zero |
 | `Failed(why)` | Anything else |
 
-None of them holds a value you sent, so one can go in a log. A later `0.1.x` may add a case, so keep a `_` in your `match`.
+None of them holds a value you sent, so one can go in a log. A later `0.2.x` may add a case, so keep a `_` in your `match`.
 
 Four small print items about values. An `Instant` is kept in whole milliseconds. SQLite's own date functions count in seconds, so divide first: `date(at / 1000, 'unixepoch')`. Hand one straight to such a function and the compiler says so. Of a column it only knows that it holds whole numbers, so there it's on you: without the division you get nothing back, not an error. JSON has no `Instant`, so a record you send to a browser has the time as a `long` or a `string`. And a string with a zero character in it (`\0`) is refused, since SQLite would take that for its end.
 

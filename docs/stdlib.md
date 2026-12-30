@@ -263,7 +263,7 @@ From [decision 0078](decisions/0078-http-requests-and-serving.md). JSON is writt
 
 ### Std.Ai's names
 
-From [decision 0114](decisions/0114-asking-a-model.md). A program may not `extend` these types, which may gain members in a `0.1.x` (C0307).
+From [decision 0114](decisions/0114-asking-a-model.md).
 
 | Name | What | Needs | Status |
 |---|---|---|---|
@@ -276,7 +276,7 @@ From [decision 0114](decisions/0114-asking-a-model.md). A program may not `exten
 
 ### Std.Db's names
 
-From [decision 0113](decisions/0113-sqlite-first-and-smaller.md); [chapter 8](../spec/08-databases.md) says what each does. A program may not `extend` these types (C0307).
+From [decision 0113](decisions/0113-sqlite-first-and-smaller.md); [chapter 8](../spec/08-databases.md) says what each does.
 
 | Name | What | Needs | Status |
 |---|---|---|---|

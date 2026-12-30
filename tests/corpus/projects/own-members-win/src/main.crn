@@ -1,0 +1,11 @@
+using Std.Time;
+
+int Count<T>(List<T> xs) => xs.Count;
+
+extend List<string> {
+    int Count => 50;
+}
+
+let second = Duration.Seconds(1L);
+Console.Print($"{" a ".Trim()} {second.Plus(second)} {second.Both()}");
+Console.Print($"{["a"].Count} {Count(["a"])} {[1].Count}");

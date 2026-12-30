@@ -1,7 +1,0 @@
-// A type of the library's is the same one by its full name: what may not be extended by its
-// short name may not be by this one either.
-using Std.Agents;
-
-extend Std.Agents.ChatPart {
-    public bool IsText() => this is Text(_);
-}

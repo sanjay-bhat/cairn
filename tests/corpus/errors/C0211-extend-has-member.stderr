@@ -1,34 +1,54 @@
 error[C0211]: `int` already has a member `ToString`
-  --> errors/C0211-extend-has-member.crn:4:12
+  --> errors/C0211-extend-has-member.crn:6:12
    |
- 4 |     string ToString() => "n";
-   |            ^^^^^^^^ the language's own
-   = note: an `extend` block adds members, and can't replace one
+ 6 |     string ToString() => "n";
+   |            ^^^^^^^^ the language calls it by itself
+   = note: an `extend` block can't replace what every value has: give it another name, and call that
 
-error[C0211]: `List<int>` already has a member `Count`
-  --> errors/C0211-extend-has-member.crn:9:9
+error[C0211]: `string` already has a member `CompareTo`
+  --> errors/C0211-extend-has-member.crn:11:9
    |
- 9 |     int Count => 0;
-   |         ^^^^^ the language's own
-   = note: an `extend` block adds members, and can't replace one
+11 |     int CompareTo(string other) => 0;
+   |         ^^^^^^^^^ the language calls it by itself
+   = note: an `extend` block can't replace what every value has: give it another name, and call that
 
-error[C0211]: `string` already has a member `ToUpper`
-  --> errors/C0211-extend-has-member.crn:14:12
+error[C0211]: `List<int>` already has a member `Equals`
+  --> errors/C0211-extend-has-member.crn:15:10
    |
-14 |     string ToUpper() => this;
-   |            ^^^^^^^ the language's own
-   = note: an `extend` block adds members, and can't replace one
+15 |     bool Equals(List<int> other) => true;
+   |          ^^^^^^ the language calls it by itself
+   = note: an `extend` block can't replace what every value has: give it another name, and call that
 
-error[C0211]: `int?` already has a member `Unwrap`
-  --> errors/C0211-extend-has-member.crn:18:9
+error[C0211]: `int?` already has a member `GetHashCode`
+  --> errors/C0211-extend-has-member.crn:19:9
    |
-18 |     int Unwrap() => 0;
-   |         ^^^^^^ the language's own
-   = note: an `extend` block adds members, and can't replace one
+19 |     int GetHashCode() => 1;
+   |         ^^^^^^^^^^^ the language calls it by itself
+   = note: an `extend` block can't replace what every value has: give it another name, and call that
 
 error[C0211]: `int.Twice` is declared twice
-  --> errors/C0211-extend-has-member.crn:22:9
+  --> errors/C0211-extend-has-member.crn:23:9
    |
-22 |     int Twice() => this + this;
+23 |     int Twice() => this + this;
    |         ^^^^^ second declaration
+
+error[C0211]: `Duration` already has a member `ToString`
+  --> errors/C0211-extend-has-member.crn:27:19
+   |
+27 |     public string ToString() => "a while";
+   |                   ^^^^^^^^ the language calls it by itself
+   = note: an `extend` block can't replace what every value has: give it another name, and call that
+
+warning[C0324]: `Duration` already has a member `Plus`, and this one is used in its place
+  --> errors/C0211-extend-has-member.crn:28:14
+   |
+28 |     Duration Plus(Duration other) => other;
+   |              ^^^^ hides the library's
+   = note: all of this program's code means this one by `.Plus`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+error[C0211]: `Duration.Plus` is declared twice
+  --> errors/C0211-extend-has-member.crn:32:14
+   |
+32 |     Duration Plus(Duration other) => this;
+   |              ^^^^ second declaration
 

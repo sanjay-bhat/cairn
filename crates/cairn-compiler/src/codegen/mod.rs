@@ -3152,7 +3152,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return self.global(name);
         }
         if let (Some(obj), Some(owner)) = (self.this, &self.owner) {
-            if let Some((field, ty)) = self.m.field_of(owner, name) {
+            let hidden = self.m.hidden(owner, name, Span::at(self.at));
+            if let Some((field, ty)) = self.m.field_of(owner, name).filter(|_| !hidden) {
                 return Some(Var::Field {
                     obj,
                     owner: owner.clone(),
@@ -3395,10 +3396,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 ExprKind::Generic { base, .. } => {
                     matches!(&base.kind, ExprKind::Name(id) if id.name == "Buffer" && self.language_s_own("Buffer", true))
                 }
-                ExprKind::Field { base, name } => matches!(
-                    (self.ty(base), name.name.as_str()),
-                    (Ty::Str, "ToBytes") | (Ty::List(_), "ToBuffer") | (Ty::Buffer(_), "Slice")
-                ),
+                ExprKind::Field { base, name } => {
+                    let of = self.ty(base);
+                    matches!(
+                        (&of, name.name.as_str()),
+                        (Ty::Str, "ToBytes") | (Ty::List(_), "ToBuffer") | (Ty::Buffer(_), "Slice")
+                    ) && !self.added(&of, name)
+                }
                 _ => false,
             },
             ExprKind::Index { base, index } => {
@@ -4071,13 +4075,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     }
                 }
                 match self.ty(base) {
+                    bt if self.added(&bt, name) => {}
                     bt @ Ty::List(_) => return self.list_property(base, &bt, name),
                     bt @ (Ty::Map(..) | Ty::Set(_)) => return self.map_property(base, &bt, name),
                     bt @ Ty::Deque(_) => return self.deque_property(base, &bt, name),
                     bt @ Ty::Buffer(_) => return self.buffer_property(base, &bt, name),
                     _ => {}
                 }
-                if self.ty(base) == Ty::Str {
+                if self.ty(base) == Ty::Str && !self.added(&Ty::Str, name) {
                     return self.string_property(base, name);
                 }
                 if matches!(base.kind, ExprKind::Generic { .. }) {
@@ -4196,14 +4201,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 Ok(t)
             }
             None if self.own_property(&id.name).is_some() => {
-                let (owner, ty) = self.own_property(&id.name).expect("checked");
+                let (owner, name, ty) = self.own_property(&id.name).expect("checked");
                 let this = self.this.expect("only methods have properties in scope");
                 self.emit(Instruction::LocalGet(this));
                 let key = match self.home.clone() {
-                    Some(home) if self.m.inherits_property(&owner, &home, &id.name) => {
-                        Member::PropFrom(owner, home, id.name.clone())
+                    Some(home) if self.m.inherits_property(&owner, &home, &name) => {
+                        Member::PropFrom(owner, home, name)
                     }
-                    _ => Member::Prop(owner, id.name.clone()),
+                    _ => Member::Prop(owner, name),
                 };
                 let key = self.m.member_key(key);
                 self.call(key);
@@ -5147,9 +5152,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
         if self.expr_as(&e.source, &from)? == Ty::Never {
             return Ok(());
         }
-        let key = self
-            .m
-            .member_key(Member::Method(from, "Turns".into(), Vec::new()));
+        let turns = self.m.library_s(&from, "Turns");
+        let key = self.m.member_key(Member::Method(from, turns, Vec::new()));
         self.call(key);
         let (lt, row) = self.list_parts(&Ty::List(Box::new(row)), e.source.span)?;
         self.each_of_list(lt, &row, &e.pat, &mut |g| {
@@ -5316,12 +5320,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 // Inside a method, the type's own methods come next, as in the checker.
                 let mine = !self.not_the_interfaces(&id.name);
                 if let (Some(this), Some(owner), true) = (self.this, self.owner.clone(), mine) {
-                    let sig = self.m.method_sig(&owner, &id.name);
+                    let name = self.m.member_name(&owner, &id.name, id.span);
+                    let sig = self.m.method_sig(&owner, &name);
                     if let Some(sig) = sig.filter(|s| !typed || !s.generics.is_empty()) {
                         if !sig.is_static {
                             self.emit(Instruction::LocalGet(this));
                         }
-                        return self.method_call(&owner, &id.name, args, callee.span, span);
+                        return self.method_call(&owner, &name, args, callee.span, span);
                     }
                 }
                 if let Some(i) = self.fn_index(&id.name) {
@@ -5419,7 +5424,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         && matches!(name.name.as_str(), "ReadLine" | "ReadAll")
                     {
                         let input = Ty::Named(crate::check::std_ns::INPUT.into(), Vec::new());
-                        return self.method_call(&input, &name.name, args, callee.span, span);
+                        let name = self.m.library_s(&input, &name.name);
+                        return self.method_call(&input, &name, args, callee.span, span);
                     }
                     if b.name == "Console"
                         && self.lookup("Console").is_none()
@@ -5448,22 +5454,35 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     return self.unsupported("static methods of a generic type", 2, callee.span);
                 }
                 let bt = self.ty(base);
+                // `3.Twice()`: a method an `extend` block added to the value's type.
+                let added = self.added(&bt, name);
+                // What it goes by, where the library's own code says it.
+                let known = match &bt {
+                    Ty::TypeName(tn) => Ty::Named(tn.clone(), Vec::new()),
+                    t => t.clone(),
+                };
+                let name = &Ident {
+                    name: (self.m.member_name(&known, &name.name, name.span)).into_owned(),
+                    span: name.span,
+                };
+                let hidden = self.m.hidden(&known, &name.name, name.span);
                 // `await task.WithTimeout(limit)` (decision 0077): `Std.Time`'s
                 // `Time.Bound(task, limit)`, as the checker has it.
-                if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" {
+                if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" && !added {
                     let mut all = vec![Arg {
                         name: None,
                         value: (**base).clone(),
                     }];
                     all.extend(args.iter().cloned());
                     let time = Ty::Named("Time".into(), Vec::new());
-                    return self.method_call(&time, "Bound", &all, callee.span, span);
+                    let bound = self.m.library_s(&time, "Bound");
+                    return self.method_call(&time, &bound, &all, callee.span, span);
                 }
                 // `Shape.Circle(1.0)` and `Counter.Create()`.
                 if let Ty::TypeName(tn) = &bt {
                     if let Some(def) = self.m.syms.types.get(tn) {
                         let generic = !def.generics.is_empty();
-                        if let Some(k) = def.case_at(&name.name) {
+                        if let Some(k) = def.case_at(&name.name).filter(|_| !hidden) {
                             let owner = match &here {
                                 Ty::Named(n, _) if n == tn => here.clone(),
                                 _ => Ty::Named(tn.clone(), Vec::new()),
@@ -5498,13 +5517,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         }
                     }
                 }
-                // `3.Twice()`: a method an `extend` block added to the value's type.
-                let added = self.m.syms.ext(&bt).is_some_and(|d| {
-                    d.methods
-                        .iter()
-                        .any(|m| m.name == name.name && !m.is_static)
-                });
-                if added {
+                if added && self.m.method_sig(&bt, &name.name).is_some() {
                     if self.expr_as(base, &bt)? == Ty::Never {
                         return Ok(Ty::Never);
                     }
@@ -5591,7 +5604,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     return self.method_call(&bt, &name.name, args, callee.span, span);
                 }
                 // A field that holds a function: `handler.OnDone(result)`.
-                if let Some((field, ft @ Ty::Func(..))) = self.m.field_of(&bt, &name.name) {
+                let field = self.m.field_of(&bt, &name.name).filter(|_| !hidden);
+                if let Some((field, ft @ Ty::Func(..))) = field {
                     self.valtype(&ft, callee.span)?;
                     if self.expr_as(base, &bt)? == Ty::Never {
                         return Ok(Ty::Never);

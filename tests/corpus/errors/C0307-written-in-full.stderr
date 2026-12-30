@@ -1,7 +1,0 @@
-error[C0307]: `ChatPart` can't be extended
-  --> errors/C0307-written-in-full.crn:5:8
-   |
- 5 | extend Std.Agents.ChatPart {
-   |        ^^^^^^^^^^^^^^^^^^^ the library's, and still growing
-   = note: a later 0.1.x may add a member, and one of your own by that name would stop your program building: write a function that takes what you need, or a type of your own
-

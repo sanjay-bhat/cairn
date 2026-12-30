@@ -1,0 +1,42 @@
+warning[C0324]: `string` already has a member `Trim`, and this one is used in its place
+  --> errors/C0324-hides-the-librarys.crn:7:12
+   |
+ 7 |     string Trim() => $"<{this}>";
+   |            ^^^^ hides the library's
+   = note: all of this program's code means this one by `.Trim`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `List<int>` already has a member `Count`, and this one is used in its place
+  --> errors/C0324-hides-the-librarys.crn:11:9
+   |
+11 |     int Count => 0;
+   |         ^^^^^ hides the library's
+   = note: all of this program's code means this one by `.Count`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `int` already has a member `Parse`, and this one is used in its place
+  --> errors/C0324-hides-the-librarys.crn:16:17
+   |
+16 |     static int? Parse(string text) => Some(1);
+   |                 ^^^^^ hides the library's
+   = note: all of this program's code means this one by `.Parse`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `Duration` already has a member `Plus`, and this one is used in its place
+  --> errors/C0324-hides-the-librarys.crn:20:14
+   |
+20 |     Duration Plus(Duration other) => other;
+   |              ^^^^ hides the library's
+   = note: all of this program's code means this one by `.Plus`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `HttpError` already has a member `TimedOut`, and this one is used in its place
+  --> errors/C0324-hides-the-librarys.crn:25:19
+   |
+25 |     static string TimedOut => "late";
+   |                   ^^^^^^^^ hides the library's
+   = note: all of this program's code means this one by `.TimedOut`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `HttpError` already has a member `TooLarge`, and this one is used in its place
+  --> errors/C0324-hides-the-librarys.crn:29:22
+   |
+29 |     static HttpError TooLarge(long limit) => HttpError.Unreachable($"{limit}");
+   |                      ^^^^^^^^ hides the library's
+   = note: all of this program's code means this one by `.TooLarge`, its own body too: take it out if the library's does the same, or give it a name of its own
+

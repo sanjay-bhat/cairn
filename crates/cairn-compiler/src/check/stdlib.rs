@@ -326,13 +326,22 @@ pub fn member(t: &Ty, name: &str) -> Option<Ty> {
         .map(|(_, t)| t)
 }
 
+/// What every value has, and the language calls by itself: no `extend` block replaces one.
+pub const EVERY: &[&str] = &["ToString", "Equals", "GetHashCode", "CompareTo"];
+
 /// Whether a type the language has already has a member `name`: its own, an `Option`'s
-/// or a `Result`'s, or one of those every value has. An `extend` block can't add it again.
+/// or a `Result`'s, or one of those every value has. One of the program's by that name is
+/// used in its place, in the program's code and not the library's.
 pub fn has_member(t: &Ty, name: &str) -> bool {
-    ["ToString", "Equals", "GetHashCode", "CompareTo"].contains(&name)
+    EVERY.contains(&name)
         || member(t, name).is_some()
-        || (matches!(t, Ty::Option(_) | Ty::Result(..))
-            && (name == "Unwrap" || option_method(t, name).is_some()))
+        || match t {
+            Ty::Option(_) | Ty::Result(..) => name == "Unwrap" || option_method(t, name).is_some(),
+            Ty::Task(_) => name == "WithTimeout",
+            Ty::Int | Ty::Long | Ty::Double => name == "Parse",
+            Ty::Str => name == "FromCode",
+            _ => false,
+        }
 }
 
 /// Whether `spec` (the `F2` in `{x:F2}`) can format a value of type `t`. `Err` says why not.

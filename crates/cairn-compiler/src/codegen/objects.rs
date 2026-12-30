@@ -35,6 +35,7 @@ use super::runtime::Import;
 use super::{scalar_valtype, type_feature, Body, FnGen, FuncKey, Gen, Label, Sig, R};
 use crate::check::symbols::{CaseSig, DefKind, FnSig, ParamSig, Resolver, Symbols, TypeDef};
 use crate::check::ty::Ty;
+use crate::check::{std_ns, stdlib};
 use crate::diag::Span;
 use crate::syntax::ast::*;
 use std::borrow::Cow;
@@ -208,8 +209,8 @@ pub(super) struct TypeAst<'a> {
 #[derive(Clone, Default)]
 pub(super) struct Members<'a> {
     pub(super) items: Vec<&'a Item>,
-    functions: HashMap<&'a str, usize>,
-    properties: HashMap<&'a str, usize>,
+    functions: HashMap<Cow<'a, str>, usize>,
+    properties: HashMap<Cow<'a, str>, usize>,
     /// What a class's constructor takes, if it has one.
     ctor: Option<&'a [Param]>,
 }
@@ -217,19 +218,21 @@ pub(super) struct Members<'a> {
 impl<'a> Members<'a> {
     pub(super) fn of(items: &'a [Item]) -> Members<'a> {
         let mut out = Members::default();
-        out.extend(items);
+        out.extend(items, None);
         out
     }
 
-    fn extend(&mut self, items: &'a [Item]) {
+    /// `of` is the type, where it is one the checker has: what its members go by there.
+    fn extend(&mut self, items: &'a [Item], of: Option<&TypeDef>) {
         for it in items {
             let at = self.items.len();
+            let name = |id: &'a Ident| called(of, id);
             match &it.kind {
                 ItemKind::Function(f) | ItemKind::Extern(f) => {
-                    self.functions.entry(&f.name.name).or_insert(at);
+                    self.functions.entry(name(&f.name)).or_insert(at);
                 }
                 ItemKind::Property(p) => {
-                    self.properties.entry(&p.name.name).or_insert(at);
+                    self.properties.entry(name(&p.name)).or_insert(at);
                 }
                 ItemKind::Constructor(c) => {
                     self.ctor.get_or_insert(&c.params);
@@ -254,6 +257,15 @@ impl<'a> Members<'a> {
             ItemKind::Property(p) => Some((it, p)),
             _ => None,
         }
+    }
+}
+
+/// What a member declared as `id` in the type `of` goes by: one of the library's makes way for
+/// the program's of the same name (`TypeDef::own`).
+fn called<'a>(of: Option<&TypeDef>, id: &'a Ident) -> Cow<'a, str> {
+    match of {
+        Some(def) => std_ns::theirs(def, &id.name, id.span),
+        None => Cow::Borrowed(&id.name),
     }
 }
 
@@ -363,13 +375,19 @@ fn same_default(a: &Expr, b: &Expr) -> bool {
 
 impl<'a> Gen<'a> {
     pub(super) fn declare_type(&mut self, item: &'a Item) {
+        let syms: &'a Symbols = self.syms;
+        let members = |name: &Ident, items: &'a [Item]| {
+            let mut out = Members::default();
+            out.extend(items, syms.types.get(&name.name).map(|d| &**d));
+            out
+        };
         let (name, ast) = match &item.kind {
             ItemKind::Record(r) => (
                 &r.name.name,
                 TypeAst {
                     record_params: Some(&r.params),
                     cases: &[],
-                    members: Members::of(&r.members),
+                    members: members(&r.name, &r.members),
                 },
             ),
             ItemKind::Class(c) => (
@@ -377,7 +395,7 @@ impl<'a> Gen<'a> {
                 TypeAst {
                     record_params: None,
                     cases: &[],
-                    members: Members::of(&c.members),
+                    members: members(&c.name, &c.members),
                 },
             ),
             ItemKind::Enum(e) => (
@@ -385,7 +403,7 @@ impl<'a> Gen<'a> {
                 TypeAst {
                     record_params: None,
                     cases: &e.cases,
-                    members: Members::of(&e.members),
+                    members: members(&e.name, &e.members),
                 },
             ),
             // For the default bodies of its methods.
@@ -394,7 +412,7 @@ impl<'a> Gen<'a> {
                 TypeAst {
                     record_params: None,
                     cases: &[],
-                    members: Members::of(&i.members),
+                    members: members(&i.name, &i.members),
                 },
             ),
             _ => return,
@@ -418,7 +436,8 @@ impl<'a> Gen<'a> {
                 .filter(|short| known(short))
                 .unwrap_or(target);
             if let Some(ast) = self.type_asts.get_mut(&target) {
-                ast.members.extend(&x.members);
+                ast.members
+                    .extend(&x.members, self.syms.types.get(&target).map(|d| &**d));
                 return;
             }
         }
@@ -429,7 +448,7 @@ impl<'a> Gen<'a> {
         };
         let ty = &syms.std_ext[*i].0;
         match self.ext_ids.get(ty) {
-            Some(&i) => self.ext_asts[i].1.extend(&x.members),
+            Some(&i) => self.ext_asts[i].1.extend(&x.members, None),
             None => {
                 self.ext_ids.insert(ty.clone(), self.ext_asts.len());
                 self.ext_asts.push((ty.clone(), Members::of(&x.members)));
@@ -465,9 +484,12 @@ impl<'a> Gen<'a> {
             for m in self.type_asts[&name].members.items.clone() {
                 let member = match &m.kind {
                     ItemKind::Function(f) if f.generics.is_empty() && f.body.is_some() => {
-                        Member::Method(ty.clone(), f.name.name.clone(), Vec::new())
+                        let name = called(Some(def), &f.name).into_owned();
+                        Member::Method(ty.clone(), name, Vec::new())
                     }
-                    ItemKind::Property(p) => Member::Prop(ty.clone(), p.name.name.clone()),
+                    ItemKind::Property(p) => {
+                        Member::Prop(ty.clone(), called(Some(def), &p.name).into_owned())
+                    }
                     _ => continue,
                 };
                 let key = self.member_key(member);
@@ -797,6 +819,7 @@ impl<'a> Gen<'a> {
             private_members: Default::default(),
             opaque: false,
             places: Default::default(),
+            own: Default::default(),
         };
         let made = match t {
             Ty::Option(v) => Some(builtin("Option", vec![("Some", Some(v)), ("None", None)])),
@@ -883,6 +906,27 @@ impl<'a> Gen<'a> {
 
     pub(super) fn is_interface(&self, t: &Ty) -> bool {
         self.def_of(t).is_some_and(|d| d.kind == DefKind::Interface)
+    }
+
+    /// What the member `name` of `t` goes by for code written at `at`: the library's own code
+    /// means the library's, where the program gave the type one of the same name.
+    pub(super) fn member_name<'n>(&self, t: &Ty, name: &'n str, at: Span) -> Cow<'n, str> {
+        match self.def_of(t) {
+            Some(def) => std_ns::theirs(&def, name, at),
+            None => Cow::Borrowed(name),
+        }
+    }
+
+    /// The library's member `name` of its own type `t`, for a call the compiler writes itself.
+    pub(super) fn library_s(&self, t: &Ty, name: &str) -> String {
+        let at = self.def_of(t).map_or(Span::at(0), |d| d.span);
+        self.member_name(t, name, at).into_owned()
+    }
+
+    /// Whether `name`, written at `at` after a value of `t` or after the type, is the
+    /// program's member and not the field or case the library's type has by that name.
+    pub(super) fn hidden(&self, t: &Ty, name: &str, at: Span) -> bool {
+        !std_ns::is_std(at) && self.def_of(t).is_some_and(|d| d.own.contains(name))
     }
 
     /// A record's or class's field: its position in the struct and its type.
@@ -1428,7 +1472,8 @@ impl<'a> Gen<'a> {
         if let Some(prop) = name.strip_prefix(GETTER) {
             // The object's own: a stored field, or a property it declares. Otherwise this
             // interface's default (another interface may have one of the same name).
-            if let Some((field, _)) = g.m.field_of(t, prop) {
+            let hidden = g.m.def_of(t).is_some_and(|d| d.own.contains(prop));
+            if let Some((field, _)) = g.m.field_of(t, prop).filter(|_| !hidden) {
                 g.field_get(t, field);
             } else {
                 let key = match g.m.property_in(t, prop) {
@@ -1904,13 +1949,28 @@ impl FnGen<'_, '_> {
     }
 
     /// A property of the type whose method this is, used by its name alone.
-    pub(super) fn own_property(&self, name: &str) -> Option<(Ty, Ty)> {
+    /// With what the property goes by.
+    pub(super) fn own_property(&self, name: &str) -> Option<(Ty, String, Ty)> {
         self.this?;
         if self.not_the_interfaces(name) {
             return None;
         }
         let owner = self.owner.as_ref()?;
-        self.m.property_of(owner, name).map(|t| (owner.clone(), t))
+        let name = self.m.member_name(owner, name, Span::at(self.at));
+        let ty = self.m.property_of(owner, &name)?;
+        Some((owner.clone(), name.into_owned(), ty))
+    }
+
+    /// Whether `name`, written after a value of `t`, is what an `extend` block of the
+    /// program's gave that type, one the language has. Where the type has one by that name
+    /// itself, the checker says which was meant (`Types::is_own`).
+    pub(super) fn added(&self, t: &Ty, name: &Ident) -> bool {
+        let gives = |d: &TypeDef| {
+            d.property(&name.name).is_some()
+                || (d.methods.iter()).any(|m| m.name == name.name && !m.is_static)
+        };
+        self.m.syms.ext(t).is_some_and(gives)
+            && (!stdlib::has_member(t, &name.name) || self.m.types.is_own(name.span))
     }
 
     pub(super) fn field_get(&mut self, owner: &Ty, field: u32) {
@@ -1933,7 +1993,8 @@ impl FnGen<'_, '_> {
             let Some(def) = self.m.syms.types.get(tn) else {
                 return Ok(None);
             };
-            let Some(k) = def.case_at(&name.name) else {
+            let theirs = std_ns::is_std(name.span) || !def.own.contains(&name.name);
+            let Some(k) = def.case_at(&name.name).filter(|_| theirs) else {
                 if def.method(&name.name).is_some() {
                     return self.unsupported("a method used as a value", 2, span);
                 }
@@ -1949,13 +2010,22 @@ impl FnGen<'_, '_> {
             };
             return self.case_value(&owner, k, None, span).map(Some);
         }
-        if let Some((field, ty)) = self.m.field_of(&bt, &name.name) {
+        let field = self.m.field_of(&bt, &name.name);
+        if let Some((field, ty)) = field.filter(|_| !self.m.hidden(&bt, &name.name, name.span)) {
             if self.expr_as(base, &bt)? == Ty::Never {
                 return Ok(Some(Ty::Never));
             }
             self.field_get(&bt, field);
             return Ok(Some(ty));
         }
+        // Not the program's where the language's was meant.
+        if self.m.syms.ext(&bt).is_some() && !self.added(&bt, name) {
+            return Ok(None);
+        }
+        let name = &Ident {
+            name: (self.m.member_name(&bt, &name.name, name.span)).into_owned(),
+            span: name.span,
+        };
         if let Some(ty) = self.m.property_of(&bt, &name.name) {
             if self.expr_as(base, &bt)? == Ty::Never {
                 return Ok(Some(Ty::Never));
@@ -3360,7 +3430,7 @@ pub(super) fn producer_item(decl: &FnDecl, ret: &Ty) -> Option<Ty> {
 
 /// What a value of the type `n` is called where it is printed: its short name, and a type of
 /// the library's that gave way to the program's own keeps the one it was given.
-fn printed(n: &str) -> &str {
+pub(super) fn printed(n: &str) -> &str {
     let name = crate::project::short(n);
     name.strip_prefix(crate::check::std_ns::UNSAID)
         .unwrap_or(name)

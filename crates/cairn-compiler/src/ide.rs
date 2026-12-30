@@ -1035,34 +1035,48 @@ impl<'a> Ide<'a> {
             kind,
             detail,
         };
+        // One of the library's that gave way to the program's, by a name nobody can write.
+        let theirs = |name: &str| name.starts_with(crate::check::std_ns::UNSAID);
+        // What the program's `extend` blocks gave a type of the language's.
+        if let Some(def) = self.analysis.syms.ext(ty) {
+            for (p, t) in &def.properties {
+                out.push(item(p, "field", t.to_string()));
+            }
+            for m in def.methods.iter().filter(|m| !m.is_static) {
+                out.push(item(&m.name, "method", m.func_ty().to_string()));
+            }
+        }
         match ty {
+            Ty::Option(_) if out.iter().any(|c| c.label == "Unwrap") => {}
             Ty::Option(inner) => {
                 // What `?.` reaches, and what an Option has itself.
                 out.push(item("Unwrap", "method", format!("{inner} Unwrap()")));
             }
             Ty::TypeName(name) => {
                 if let Some(def) = self.analysis.syms.types.get(name) {
-                    for c in &def.cases {
+                    for c in def.cases.iter().filter(|c| !def.own.contains(&c.name)) {
                         let code = self
                             .decl(&Target::Case(name.clone(), c.name.clone()))
                             .map(|d| d.code.clone())
                             .unwrap_or_default();
                         out.push(item(&c.name, "case", code));
                     }
-                    for m in def.methods.iter().filter(|m| m.is_static) {
+                    let statics = def.methods.iter().filter(|m| m.is_static);
+                    for m in statics.filter(|m| !theirs(&m.name)) {
                         out.push(item(&m.name, "method", m.func_ty().to_string()));
                     }
                 }
             }
             Ty::Named(name, _) => {
                 if let Some(def) = self.analysis.syms.types.get(name) {
-                    for f in &def.fields {
+                    for f in def.fields.iter().filter(|f| !def.own.contains(&f.name)) {
                         out.push(item(&f.name, "field", f.ty.to_string()));
                     }
-                    for (p, t) in &def.properties {
+                    for (p, t) in def.properties.iter().filter(|(p, _)| !theirs(p)) {
                         out.push(item(p, "field", t.to_string()));
                     }
-                    for m in def.methods.iter().filter(|m| !m.is_static) {
+                    let methods = def.methods.iter().filter(|m| !m.is_static);
+                    for m in methods.filter(|m| !theirs(&m.name)) {
                         let code = self
                             .decl(&Target::Member(name.clone(), m.name.clone()))
                             .map(|d| d.code.clone())
@@ -1073,6 +1087,9 @@ impl<'a> Ide<'a> {
             }
             other => {
                 for (name, t) in stdlib::members(other).unwrap_or_default() {
+                    if out.iter().any(|c| c.label == name) {
+                        continue;
+                    }
                     let kind = if matches!(t, Ty::Func(..)) {
                         "method"
                     } else {
@@ -1589,7 +1606,7 @@ impl Found<'_> {
         match &ty {
             Ty::TypeName(owner) => {
                 if let Some(def) = types.get(owner) {
-                    if def.case(&name.name).is_some() {
+                    if def.seen_case(&name.name).is_some() {
                         self.uses
                             .push((name.span, Target::Case(owner.clone(), name.name.clone())));
                     } else if def.method(&name.name).is_some() {

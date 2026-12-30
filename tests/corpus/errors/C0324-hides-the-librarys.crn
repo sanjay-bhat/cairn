@@ -1,0 +1,32 @@
+// A member an `extend` block gives a type that has one by that name (decision 0141): the
+// program's is used, and it is told. One the library keeps to itself is nobody's to hide.
+using Std.Http;
+using Std.Time;
+
+extend string {
+    string Trim() => $"<{this}>";
+}
+
+extend List<int> {
+    int Count => 0;
+    int Total() => 0;
+}
+
+extend int {
+    static int? Parse(string text) => Some(1);
+}
+
+extend Duration {
+    Duration Plus(Duration other) => other;
+    long Ns => 1L;
+}
+
+extend HttpError {
+    static string TimedOut => "late";
+}
+
+extend HttpError {
+    static HttpError TooLarge(long limit) => HttpError.Unreachable($"{limit}");
+}
+
+Console.Print(" a ".Trim());

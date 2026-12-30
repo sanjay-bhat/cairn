@@ -17,7 +17,7 @@ Where Cairn is on the way to a version that doesn't break your programs. [Decisi
 
 | | Today |
 |---|---|
-| The library can grow without breaking a program that added a member of the same name | No: a new method on `List` would stop such a program from building (C0211), so new methods wait for `0.2` |
+| The library can grow without breaking a program that added a member of the same name | Yes, from `0.2`: the program's own member is the one its code means, with a warning (C0324), and the library's code keeps to its own |
 | Nothing is accepted and then ignored | No: see the list |
 | Packages have their rules, and can say that an enum may grow | No: Phase 8 |
 | A way to change the language later (an edition), or a decision that there is none | No |
@@ -34,7 +34,7 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | 2 | `Json.Write` stops at a `double` that isn't a number, where it wrote `null` | Yes |
 | 3 | `Db.Write` leaves: `Db` reads and writes, `Db.Read` reads | Yes |
 | 4 | Generic code asks for `Equatable` and `Hashable`, and the call is held to it. A type has them by what it is made of | Yes |
-| 5 | A program's own member wins over the library's, so the library can grow | |
+| 5 | A program's own member wins over the library's, so the library can grow | Yes |
 | 6 | One failure, one name: `BudgetExceeded`, `Mismatch`, a model's `TimedOut`, `StatusCode`, `Ed25519PublicKey` | Yes |
 | 7 | Interfaces are held to: one without its method, one that doesn't exist and one that nothing calls are refused, and so is an `Equals` that `==` never asked | |
 | 8 | `ToString` and `CompareTo` are `public`, or `private` on purpose | |

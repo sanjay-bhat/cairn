@@ -138,6 +138,7 @@ impl Local<'_> {
                 .collect(),
             opaque: d.opaque,
             places: Default::default(),
+            own: d.own.clone(),
         }
     }
 
@@ -231,6 +232,7 @@ impl Local<'_> {
             t.4.iter().map(key).collect(),
             t.5.iter().map(|(k, s)| (key(k), s.clone())).collect(),
             t.6,
+            t.7.iter().map(key).collect(),
         );
         let l = &analysis.locals;
         let locals = Locals {

@@ -6755,3 +6755,12 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Two ways round it, found by trying.** `Index<Box>()`, where the type keeps a map of its `K`, was refused late and on the field's own line; it is refused where it is made. And `Index<K>()` in a function whose own parameter is called `K` as well got through altogether: the check asked whether putting the one in the other's place had changed anything.
 - **A property can't say what it needs of its type's `T`,** nor can a constructor: there is no place for a `where` in either. A method can. A `where` on the type itself would serve all three, and can come in any `0.2.x`, since it refuses nothing.
 - **One of the five models in December's benchmark wrote `where T : Hashable` unasked,** in the task that counts the most common item. The task's signature says it now.
+
+## 2026-12-30: 0.2's fourteenth break: your own members win
+
+- **What was wrong.** A program that gave `string` a method the language has as well was refused. So was any that would come to have one: a new method on `List` in a `0.1.x` would have stopped every program that had added one by that name. That is why no such method could be added, and why the types of `Std.Ai` and `Std.Db`, which had to grow, couldn't be extended at all.
+- **Decided.** The program's member is the one the program means, and a warning says so where it is declared. The library's goes on being the library's in the library's own code. So does the language's in a generic function: `xs.Contains(x)` on a `List<T>` was checked against the language's, and stays with it when `T` turns out to be `int`.
+- **It is the library's that steps aside.** The first plan gave the program's member another name inside. Then everything that asks for a member by name would have had to know: interfaces, printing, hover, rename, the graph of who calls what. The library's own code is one place, and never seen, so its member is the one that goes by a name nobody can write.
+- **A field and a case keep their names.** JSON, patterns, `with` and printing go by those. The program's is only what `x.Data` says.
+- **Four names are still refused:** `ToString`, `CompareTo`, `Equals` and `GetHashCode`. The language calls them itself, in `$"{x}"` and in a sort, so one that only some code saw would be two answers to one question.
+- **A code retired, the first:** C0307, which refused `extend Llm`. Its reason has gone.

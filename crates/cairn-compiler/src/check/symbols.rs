@@ -103,6 +103,13 @@ pub struct TypeDef {
     pub opaque: bool,
     /// Where each member is, by its name: ask with `field`, `property`, `method`, `case`.
     pub places: Places,
+    /// Of a type of the library's or the language's: the names of members that the program's `extend` blocks
+    /// gave it and it had already (decision 0141). The program's are under those names, and
+    /// the library's own methods and properties under ones no program can write, where only
+    /// its own code looks (`std_ns::theirs`). A field or a case keeps its name, since that is
+    /// written in a pattern and on a line of JSON too: ask with `seen_field` and `seen_case`
+    /// what `x.Name` is.
+    pub own: HashSet<String>,
 }
 
 /// The places of a type's members in its lists, made the first time one is asked for. Reading
@@ -145,6 +152,7 @@ pub fn js_value_def() -> TypeDef {
         private_members: HashMap::new(),
         opaque: false,
         places: Places::default(),
+        own: HashSet::new(),
     }
 }
 
@@ -184,6 +192,7 @@ pub fn patch_def() -> TypeDef {
         private_members: HashMap::new(),
         opaque: false,
         places: Places::default(),
+        own: HashSet::new(),
     }
 }
 
@@ -265,6 +274,7 @@ pub fn js_error_def() -> TypeDef {
         private_members: HashMap::new(),
         opaque: false,
         places: Places::default(),
+        own: HashSet::new(),
     }
 }
 
@@ -286,6 +296,16 @@ impl TypeDef {
 
     pub fn field_at(&self, name: &str) -> Option<usize> {
         self.place(0, &self.fields, name, |f| &f.name)
+    }
+
+    /// The field `x.Name` reads, unless the program gave the type a member of that name.
+    pub fn seen_field(&self, name: &str) -> Option<&FieldSig> {
+        self.field(name).filter(|_| !self.own.contains(name))
+    }
+
+    /// The case `Type.Name` is, unless the program gave the type a member of that name.
+    pub fn seen_case(&self, name: &str) -> Option<&CaseSig> {
+        self.case(name).filter(|_| !self.own.contains(name))
     }
 
     pub fn property(&self, name: &str) -> Option<&(String, Ty)> {
@@ -1325,6 +1345,7 @@ fn collect_all(
                     private_members: HashMap::new(),
                     opaque: item.opaque,
                     places: Places::default(),
+                    own: HashSet::new(),
                 };
                 let mut taken = names_of(&def);
                 members(
@@ -1353,6 +1374,7 @@ fn collect_all(
                     private_members: HashMap::new(),
                     opaque: item.opaque,
                     places: Places::default(),
+                    own: HashSet::new(),
                 };
                 let mut taken = names_of(&def);
                 members(
@@ -1430,6 +1452,7 @@ fn collect_all(
                     private_members: HashMap::new(),
                     opaque: item.opaque,
                     places: Places::default(),
+                    own: HashSet::new(),
                 };
                 let mut taken = names_of(&def);
                 members(
@@ -1458,6 +1481,7 @@ fn collect_all(
                     private_members: HashMap::new(),
                     opaque: false,
                     places: Places::default(),
+                    own: HashSet::new(),
                 };
                 let mut taken = names_of(&def);
                 members(
@@ -1472,7 +1496,12 @@ fn collect_all(
     // Pass 3: `extend` blocks add methods and interfaces to existing types.
     // The names each type extended has taken so far, by the type's own.
     let mut taken_by: HashMap<String, HashSet<String>> = HashMap::new();
-    for item in &items {
+    // And of a type of the library's, the names it has without the program. The library's own
+    // blocks come first, so that they are among them.
+    let mut had: HashMap<String, HashSet<String>> = HashMap::new();
+    let ours = |item: &&&ast::Item| super::std_ns::is_std(item.span);
+    let library = items.iter().filter(ours);
+    for item in library.chain(items.iter().filter(|i| !ours(i))) {
         let ItemKind::Extend(x) = &item.kind else {
             continue;
         };
@@ -1517,6 +1546,7 @@ fn collect_all(
                         private_members: HashMap::new(),
                         opaque: false,
                         places: Places::default(),
+                        own: HashSet::new(),
                     };
                     let i = symbols.std_ext.len();
                     symbols.std_ext_of.insert(target.clone(), i);
@@ -1526,52 +1556,41 @@ fn collect_all(
                 }
             };
             symbols.std_ext_at.insert(x.target.span, at);
-            for m in &x.members {
-                // The library's own member of that name is the one a call would reach.
-                let name = match &m.kind {
-                    ItemKind::Function(f) => &f.name,
-                    ItemKind::Property(p) => &p.name,
-                    _ => continue,
-                };
-                if super::stdlib::has_member(&target, &name.name) {
-                    diags.push(
-                        Diagnostic::error(
-                            "C0211",
-                            format!("`{target}` already has a member `{}`", name.name),
-                            name.span,
-                        )
-                        .with_label("the language's own")
-                        .with_note("an `extend` block adds members, and can't replace one"),
-                    );
-                }
-            }
             let def = &mut symbols.std_ext[at].1;
             def.places = Places::default();
             let taken = taken_by.entry(def.name.clone()).or_default();
+            for name in x.members.iter().filter_map(member_name) {
+                if super::stdlib::EVERY.contains(&name.name.as_str()) {
+                    diags.push(kept_member(&target.to_string(), name));
+                } else if super::stdlib::has_member(&target, &name.name)
+                    && !taken.contains(&name.name)
+                {
+                    diags.push(hides(&target.to_string(), name));
+                    def.own.insert(name.name.clone());
+                }
+            }
             members(&resolver, &x.members, &[], def, taken, diags);
             continue;
         };
-        // One of the library's that may gain a member in a later `0.1.x`, which a program's
-        // own of that name would stand in the way of (decision 0114).
-        let short = def.name.strip_prefix(super::std_ns::UNSAID);
-        let short = short.unwrap_or(&def.name);
-        if super::std_ns::may_grow(def.span, short) && !super::std_ns::is_std(x.target.span) {
-            diags.push(
-                Diagnostic::error(
-                    "C0307",
-                    format!("`{}` can't be extended", def.name),
-                    x.target.span,
-                )
-                .with_label("the library's, and still growing")
-                .with_note("a later 0.1.x may add a member, and one of your own by that name would stop your program building: write a function that takes what you need, or a type of your own"),
-            );
-        }
         let generics = def.generics.clone();
         let def = std::sync::Arc::make_mut(def);
         def.places = Places::default();
         def.implements
             .extend(resolver.implements(&x.implements, &generics, diags));
-        let taken = taken_by.entry(name).or_insert_with(|| names_of(def));
+        let taken = taken_by
+            .entry(name.clone())
+            .or_insert_with(|| names_of(def));
+        if super::std_ns::is_std(def.span) && !super::std_ns::is_std(x.target.span) {
+            let had = had.entry(name).or_insert_with(|| {
+                let cases = def.cases.iter().map(|c| c.name.clone());
+                names_of(def).into_iter().chain(cases).collect()
+            });
+            for name in x.members.iter().filter_map(member_name) {
+                if had.remove(&name.name) {
+                    give_way(def, name, taken, diags);
+                }
+            }
+        }
         members(&resolver, &x.members, &generics, def, taken, diags);
     }
 
@@ -1853,14 +1872,13 @@ fn members(
                 diags
                     .extend(kept(&f.name).filter(|_| PRIMITIVE_NAMES.contains(&sig.name.as_str())));
                 if !taken.insert(sig.name.clone()) {
-                    diags.push(
-                        Diagnostic::error(
-                            "C0211",
-                            format!("`{}.{}` is declared twice", def.name, sig.name),
-                            f.name.span,
-                        )
-                        .with_label("second declaration"),
-                    );
+                    let library_s = def
+                        .method(&sig.name)
+                        .is_some_and(|m| super::std_ns::is_std(m.span));
+                    diags.push(match library_s && !super::std_ns::is_std(sig.span) {
+                        true => kept_member(&def.name, &f.name),
+                        false => twice(&def.name, &f.name),
+                    });
                     continue;
                 }
                 def.methods.push(sig);
@@ -1891,6 +1909,78 @@ fn members(
             _ => {}
         }
     }
+}
+
+/// The name of a member an `extend` block may have.
+fn member_name(m: &ast::Item) -> Option<&ast::Ident> {
+    match &m.kind {
+        ItemKind::Function(f) => Some(&f.name),
+        ItemKind::Property(p) => Some(&p.name),
+        _ => None,
+    }
+}
+
+/// A member of the program's by the name of one that `def`, a type of the library's, has
+/// already: the program's is the one its code means, and the library's goes by a name only the
+/// library's own code looks for (`std_ns::theirs`). So the library can be given a member
+/// without a program that had one by that name noticing (decision 0141).
+fn give_way(
+    def: &mut TypeDef,
+    name: &ast::Ident,
+    taken: &mut HashSet<String>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let n = &name.name;
+    if super::stdlib::EVERY.contains(&n.as_str()) {
+        return; // `members` says that there is one
+    }
+    // One the library doesn't offer is nobody's business but its own.
+    let inside = def.opaque && (def.field(n).is_some() || def.case(n).is_some());
+    let offered = !inside && !def.private_members.contains_key(n);
+    if offered {
+        diags.push(hides(&def.name, name));
+    }
+    let apart = super::std_ns::unsaid(n);
+    for m in def.methods.iter_mut().filter(|m| m.name == *n) {
+        m.name = apart.clone();
+    }
+    for (p, _) in def.properties.iter_mut().filter(|(p, _)| p == n) {
+        *p = apart.clone();
+    }
+    if let Some(at) = def.private_members.remove(n) {
+        def.private_members.insert(apart, at);
+    }
+    taken.remove(n);
+    def.own.insert(n.clone());
+    def.places = Places::default();
+}
+
+/// `ToString` and the others every value has: the language calls them itself, wherever a value
+/// is printed or put in order, so one that only some code saw would be two answers to one
+/// question.
+fn kept_member(owner: &str, name: &ast::Ident) -> Diagnostic {
+    Diagnostic::error(
+        "C0211",
+        format!("`{owner}` already has a member `{}`", name.name),
+        name.span,
+    )
+    .with_label("the language calls it by itself")
+    .with_note(
+        "an `extend` block can't replace what every value has: give it another name, and call that",
+    )
+}
+
+fn hides(owner: &str, name: &ast::Ident) -> Diagnostic {
+    let n = &name.name;
+    Diagnostic::warning(
+        "C0324",
+        format!("`{owner}` already has a member `{n}`, and this one is used in its place"),
+        name.span,
+    )
+    .with_label("hides the library's")
+    .with_note(format!(
+        "all of this program's code means this one by `.{n}`, its own body too: take it out if the library's does the same, or give it a name of its own"
+    ))
 }
 
 /// The names of a type's fields, properties and methods, which share one space.

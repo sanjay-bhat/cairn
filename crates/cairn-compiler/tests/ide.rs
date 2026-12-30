@@ -234,6 +234,16 @@ fn completion_offers_members_after_a_dot() {
         list.contains(&"field Count".to_string()) && list.contains(&"method Where".to_string()),
         "{list:?}"
     );
+    // What an `extend` block adds, once each, where the type has one by that name too
+    // (decision 0141); and the library's own goes unseen.
+    let own = "using Std.Time;\nextend string {\n    int Length => 1;\n    int Mine() => 2;\n}\nextend Duration {\n    int Plus() => 3;\n}\nlet a = \"a\".Length;\nlet b = Duration.Seconds(1L).Plus();\n";
+    let text = labels(own, "\"a\".Length", 4);
+    assert_eq!(&text[..2], ["field Length", "method Mine"]);
+    assert!(text.contains(&"method Trim".to_string()), "{text:?}");
+    assert_eq!(text.iter().filter(|l| l.ends_with(" Length")).count(), 1);
+    let time = labels(own, ".Plus()", 1);
+    assert_eq!(time.iter().filter(|l| l.contains("Plus")).count(), 1);
+    assert!(time.contains(&"method Minus".to_string()), "{time:?}");
     // Mid-edit: the line ends at the dot and the file doesn't parse.
     let broken = "record Cell(int Row, int Col);\nlet cell = Cell(1, 2);\nlet r = cell.\n";
     assert_eq!(labels(broken, "cell.\n", 5), ["field Row", "field Col"]);
@@ -330,6 +340,18 @@ fn programs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+/// The sum of what `each` gives for every file, three at a time.
+fn over(files: &[std::path::PathBuf], each: impl Fn(&std::path::Path) -> usize + Sync) -> usize {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
+    let take = || files.get(next.fetch_add(1, Ordering::Relaxed));
+    std::thread::scope(|s| {
+        let work = || std::iter::from_fn(take).map(|f| each(f)).sum::<usize>();
+        let threads: Vec<_> = (0..3).map(|_| s.spawn(work)).collect();
+        threads.into_iter().map(|t| t.join().unwrap()).sum()
+    })
+}
+
 #[test]
 fn every_question_has_an_answer_everywhere_in_every_program() {
     // The examples, the benchmarks, and the corpus, which is full of programs that are
@@ -341,13 +363,13 @@ fn every_question_has_an_answer_everywhere_in_every_program() {
         programs(&root.join(dir), &mut files);
     }
     assert!(files.len() > 100, "found only {} programs", files.len());
-    let mut asked = 0;
-    for path in files {
-        let src = std::fs::read_to_string(&path).unwrap();
+    let asked = over(&files, |path| {
+        let mut asked = 0;
+        let src = std::fs::read_to_string(path).unwrap();
         // The corpus has files nested as deep as the parser allows: those are the
         // parser's test, and asking at each of their 100,000 places would take minutes.
         if src.len() > 20_000 {
-            continue;
+            return 0;
         }
         let (file, _) = parse_file(&src);
         let analysis = analyze(&file, &src);
@@ -400,7 +422,8 @@ fn every_question_has_an_answer_everywhere_in_every_program() {
             ide.completions(o);
             asked += 1;
         }
-    }
+        asked
+    });
     assert!(asked > 50_000);
 }
 
@@ -413,13 +436,13 @@ fn renaming_any_name_in_a_working_program_leaves_it_working() {
     let mut files = Vec::new();
     programs(&root.join("tests/corpus/run"), &mut files);
     programs(&root.join("bench"), &mut files);
-    let mut renames = 0;
-    for path in files {
-        let src = std::fs::read_to_string(&path).unwrap();
+    let renames = over(&files, |path| {
+        let mut renames = 0;
+        let src = std::fs::read_to_string(path).unwrap();
         let (file, diags) = parse_file(&src);
         let analysis = analyze(&file, &src);
         if !diags.is_empty() || analysis.diags.iter().any(|d| d.is_error()) || src.len() > 6_000 {
-            continue;
+            return 0;
         }
         let ide = Ide::new(&src, &file, &analysis);
         let mut done = std::collections::HashSet::new();
@@ -463,7 +486,8 @@ fn renaming_any_name_in_a_working_program_leaves_it_working() {
             );
             renames += 1;
         }
-    }
+        renames
+    });
     assert!(renames > 300, "only {renames} renames tried");
 }
 

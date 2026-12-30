@@ -12,9 +12,10 @@
 //! not that namespace. One the namespace was given in a later release (`ADDED`) only gives
 //! way: a program that was there first goes on opening the namespace (`docs/promises.md`).
 
+use std::borrow::Cow;
 use std::sync::{Mutex, OnceLock};
 
-use crate::check::symbols::suggest;
+use crate::check::symbols::{suggest, TypeDef};
 use crate::check::ty::Ty;
 use crate::diag::{file_base, Diagnostic, Edit, Span, MAX_USER_FILES};
 use crate::syntax::ast::{File, FnBody, ItemKind, TopDecl};
@@ -419,27 +420,6 @@ pub fn asks_for(at: Span, name: &str) -> bool {
     of_span(at).is_some_and(|ns| ASKS_FOR.contains(&(ns.path, name)))
 }
 
-/// The library's types that may gain members in a `0.1.x` (decision 0114), so a program may
-/// not add its own to them: `extend` on one is C0307. A type of the program's own that has
-/// one of these names is its own to extend.
-pub const MAY_GROW: &[&str] = &[
-    "Llm",
-    "LlmUsed",
-    "ModelError",
-    "Db",
-    "DbError",
-    "Sql",
-    "Agent",
-    "AgentError",
-    "Chat",
-    "ChatPart",
-    "Tool",
-    "ToolCall",
-    "Mcp",
-    "Dataset",
-    "Score",
-];
-
 /// What `0.2` calls by another name (decision 0141): a type's case or member, or with no type
 /// before it, a type. One with no single new name says what it became.
 const RENAMED: &[(&str, &str, &str, &str)] = &[
@@ -498,11 +478,6 @@ pub fn renamed(of: Option<(&str, Span)>, old: &str, at: Span) -> Option<Diagnost
         "" => d,
         note => d.with_note(note),
     })
-}
-
-/// Whether the type `name`, declared at `at`, is one of `MAY_GROW`.
-pub fn may_grow(at: Span, name: &str) -> bool {
-    is_std(at) && MAY_GROW.contains(&name)
 }
 
 /// The methods, and the class whose constructor, whose `model` is a name the host gives one
@@ -654,8 +629,19 @@ pub fn declaring(name: &str) -> Option<&'static Namespace> {
 /// How the name of a type or function of the library's begins where no program can say it.
 pub const UNSAID: &str = "the library's ";
 
-fn unsaid(name: &str) -> String {
+pub fn unsaid(name: &str) -> String {
     format!("{UNSAID}{name}")
+}
+
+/// What the member `name` of `def` goes by for code written at `at`: the library's own code
+/// means the library's member, whatever a program added by that name (`TypeDef::own`).
+pub fn theirs<'a>(def: &TypeDef, name: &'a str, at: Span) -> Cow<'a, str> {
+    match is_std(at) && def.own.contains(name) {
+        true if def.method(&unsaid(name)).is_some() || def.property(&unsaid(name)).is_some() => {
+            Cow::Owned(unsaid(name))
+        }
+        _ => Cow::Borrowed(name),
+    }
 }
 
 /// A type as a program would write it: one of the library's that gave way to the program's own

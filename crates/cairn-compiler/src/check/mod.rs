@@ -165,6 +165,11 @@ pub struct Types(
     HashMap<(u32, u32), Arc<db::Statement>>,
     /// Whether the entry file reads `args`, what the program was handed (decision 0132).
     bool,
+    /// The members named here, by where, that an `extend` block of the program's gave a type
+    /// the language has, and that type has one of that name itself (decision 0141). The code
+    /// generator can't tell by the type: in a generic function's copy for `int`, a list of `T`
+    /// is a `List<int>`, and the function meant the language's.
+    std::collections::HashSet<(u32, u32)>,
 );
 
 impl Types {
@@ -178,6 +183,13 @@ impl Types {
         self.4.extend(other.4.iter().copied());
         self.5.extend(other.5.iter().map(|(k, v)| (*k, v.clone())));
         self.6 |= other.6;
+        self.7.extend(other.7.iter().copied());
+    }
+
+    /// Whether the member named at `span` is the program's, where the type has one of its own
+    /// by that name.
+    pub fn is_own(&self, span: Span) -> bool {
+        self.7.contains(&(span.start, span.end))
     }
 
     /// Whether the entry file reads `args` and has none of its own.
@@ -2038,6 +2050,25 @@ impl Checker<'_> {
             .cloned()
     }
 
+    /// The same, for a call or a value of it written at `name`: the code generator is told
+    /// that this is the one that was meant.
+    fn ext_method_at(&mut self, base: &Ty, name: &Ident) -> Option<FnSig> {
+        let sig = self.ext_method(base, &name.name);
+        self.note_which(name, sig.is_some());
+        sig
+    }
+
+    /// Whether the member named at `name` is one an `extend` block of the program's gave a
+    /// type the language has. An expression may be checked again, with its type known better.
+    fn note_which(&mut self, name: &Ident, own: bool) {
+        let at = (name.span.start, name.span.end);
+        if own {
+            self.types.7.insert(at);
+        } else if !self.types.7.is_empty() {
+            self.types.7.remove(&at);
+        }
+    }
+
     /// A static method an `extend` block adds to the type named before the dot:
     /// `int.Zero()`.
     fn ext_static(&self, base: &Expr, name: &str) -> Option<FnSig> {
@@ -3005,19 +3036,20 @@ impl Checker<'_> {
         let Some(def) = self.def(tn) else { return };
         if let Some(&at) = def.private_members.get(name) {
             let owner = crate::project::short(&def.name).to_string();
-            self.private_member(at, &owner, name, span);
+            let hides = def.own.contains(name);
+            self.private_member(at, &owner, name, span, hides);
         }
     }
 
     /// The same for what an `extend` block added to `base`, a type the program didn't
     /// declare: `extend int { private int Twice() => this * 2; }`.
     fn reach_added(&mut self, base: &Ty, name: &Ident) {
-        let at = self
-            .syms
-            .ext(base)
-            .and_then(|d| d.private_members.get(&name.name));
-        if let Some(&at) = at {
-            self.private_member(at, &base.to_string(), &name.name, name.span);
+        let Some(def) = self.syms.ext(base) else {
+            return;
+        };
+        if let Some(&at) = def.private_members.get(&name.name) {
+            let hides = def.own.contains(&name.name);
+            self.private_member(at, &base.to_string(), &name.name, name.span, hides);
         }
     }
 
@@ -3026,15 +3058,18 @@ impl Checker<'_> {
         let ExprKind::Name(id) = &base.kind else {
             return;
         };
-        let added = self.syms.ext_named(&id.name);
-        if let Some(&at) = added.and_then(|(_, d)| d.private_members.get(&name.name)) {
-            self.private_member(at, &id.name, &name.name, name.span);
+        let Some((_, def)) = self.syms.ext_named(&id.name) else {
+            return;
+        };
+        if let Some(&at) = def.private_members.get(&name.name) {
+            let hides = def.own.contains(&name.name);
+            self.private_member(at, &id.name, &name.name, name.span, hides);
         }
     }
 
     /// Reports a use, from another file, of `owner`'s member `name`, which is `private` and
-    /// declared at `at`.
-    fn private_member(&mut self, at: Span, owner: &str, name: &str, span: Span) {
+    /// declared at `at`. `hides` says that the type has one by that name without it.
+    fn private_member(&mut self, at: Span, owner: &str, name: &str, span: Span, hides: bool) {
         if at.file() == Span::at(self.base).file()
             || (std_ns::is_std(at) && std_ns::is_std(Span::at(self.base)))
         {
@@ -3050,7 +3085,12 @@ impl Checker<'_> {
             (None, Some(names)) => names.path(at).to_string(),
             (None, None) => return,
         };
-        let d = symbols::private_to(&what, &path, span);
+        let mut d = symbols::private_to(&what, &path, span);
+        if hides {
+            d = d.with_note(format!(
+                "it is used in place of the library's `{name}`, in every file: give it a name of its own there, and this is the library's again"
+            ));
+        }
         // An assignment reads its target twice.
         if !self
             .diags
@@ -4909,6 +4949,8 @@ impl Checker<'_> {
                     let bt = self.types.of(base);
                     let m = name.name.as_str();
                     let pure = match &bt {
+                        // One of the program's own says what it does itself.
+                        _ if self.types.is_own(name.span) => false,
                         Ty::Str => true,
                         Ty::List(_) => LIST_PURE.contains(&m),
                         Ty::Option(_) | Ty::Result(..) => {
@@ -4976,6 +5018,7 @@ impl Checker<'_> {
                     if let ExprKind::Name(b) = &base.kind {
                         if b.name == id.name
                             && LIST_CHANGES.contains(&name.name.as_str())
+                            && !self.types.is_own(name.span)
                             && decl_of(self, b.span) == looped
                             && found.is_none()
                         {
@@ -7380,7 +7423,8 @@ impl Checker<'_> {
         }
         if let Some(def) = self.ctx.self_def.as_ref().and_then(|n| self.def(n)) {
             candidates.extend(def.fields.iter().map(|f| f.name.as_str()));
-            candidates.extend(def.methods.iter().map(|f| f.name.as_str()));
+            let methods = def.methods.iter().map(|f| f.name.as_str());
+            candidates.extend(methods.filter(|n| !n.starts_with(std_ns::UNSAID)));
         }
         candidates.extend(STD_VALUES.iter().copied());
         // Sorted, so that of two as close the same one is always given.
@@ -7476,7 +7520,7 @@ impl Checker<'_> {
     /// What kind of member of the current type `name` is, if it is one.
     fn self_member_kind(&self, name: &str) -> Option<Resolved> {
         let def = self.def(self.ctx.self_def.as_ref()?)?;
-        if def.field(name).is_some() {
+        if def.seen_field(name).is_some() {
             return Some(Resolved::Field);
         }
         if def.property(name).is_some() || self.inherited_property(def, name).is_some() {
@@ -7516,7 +7560,7 @@ impl Checker<'_> {
     /// An unqualified name inside a method that refers to the type's own member.
     fn self_member(&self, name: &str) -> Option<Ty> {
         let def = self.def(self.ctx.self_def.as_ref()?)?;
-        if let Some(f) = def.field(name) {
+        if let Some(f) = def.seen_field(name) {
             return Some(f.ty.clone());
         }
         if let Some((_, t)) = def.property(name) {
@@ -7585,7 +7629,7 @@ impl Checker<'_> {
             self.note_member(tn, &name.name);
             // What doesn't exist here has no type here: the library's own may be of a type
             // no program can write.
-            let field = self.def(tn).is_some_and(|d| d.field(&name.name).is_some());
+            let field = (self.def(tn)).is_some_and(|d| d.seen_field(&name.name).is_some());
             if field && self.walled(tn).is_some() {
                 return Ty::Unknown;
             }
@@ -7595,12 +7639,12 @@ impl Checker<'_> {
             self.reach_added(base, name);
             self.note_member(&base.to_string(), &name.name);
         }
-        if let Some(def) = self.syms.ext(base) {
-            if let Some((_, t)) = def.property(&name.name) {
-                return t.clone();
-            }
+        let read = self.syms.ext(base).and_then(|def| def.property(&name.name));
+        if let Some((_, t)) = read.cloned() {
+            self.note_which(name, true);
+            return t;
         }
-        if let Some(sig) = self.ext_method(base, &name.name) {
+        if let Some(sig) = self.ext_method_at(base, name) {
             return self.as_value(&sig);
         }
         match base {
@@ -7610,7 +7654,7 @@ impl Checker<'_> {
                 let Some(def) = self.def(tn).cloned() else {
                     return Ty::Unknown;
                 };
-                if let Some(case) = def.case(&name.name) {
+                if let Some(case) = def.seen_case(&name.name) {
                     let self_ty = Ty::Named(
                         def.name.clone(),
                         def.generics.iter().map(|_| Ty::Unknown).collect(),
@@ -7644,7 +7688,7 @@ impl Checker<'_> {
                 candidates.extend(
                     def.methods
                         .iter()
-                        .filter(|m| m.is_static)
+                        .filter(|m| m.is_static && !m.name.starts_with(std_ns::UNSAID))
                         .map(|m| m.name.as_str()),
                 );
                 let what = if def.kind == DefKind::Enum {
@@ -7688,7 +7732,7 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 };
                 let subst = self.type_subst(tn, args);
-                if let Some(f) = def.field(&name.name) {
+                if let Some(f) = def.seen_field(&name.name) {
                     return f.ty.subst(&subst);
                 }
                 if let Some((_, t)) = def.property(&name.name) {
@@ -7726,7 +7770,7 @@ impl Checker<'_> {
                 let candidates: Vec<&str> = fields
                     .chain(def.properties.iter().map(|(n, _)| n.as_str()))
                     .chain(methods.map(|m| m.name.as_str()))
-                    .filter(|n| !elsewhere(n))
+                    .filter(|n| !elsewhere(n) && !n.starts_with(std_ns::UNSAID))
                     .collect();
                 let mut d = Diagnostic::error(
                     "C0203",
@@ -8242,7 +8286,7 @@ impl Checker<'_> {
                     .and_then(|n| self.def(n))
                     .cloned()
                 {
-                    if let Some(f) = def.field(&id.name) {
+                    if let Some(f) = def.seen_field(&id.name) {
                         self.resolve_as(id.span, Resolved::Field);
                         self.field_assign(&def, f.mutable, &id.name, id.span, true);
                         return f.ty.clone();
@@ -8302,7 +8346,7 @@ impl Checker<'_> {
                 if let Ty::Named(n, _) = &bt {
                     self.reach(n, &name.name, name.span);
                     if let Some(def) = self.def(n).cloned() {
-                        if let Some(f) = def.field(&name.name) {
+                        if let Some(f) = def.seen_field(&name.name) {
                             let own = matches!(base.kind, ExprKind::This);
                             self.field_assign(&def, f.mutable, &name.name, name.span, own);
                         } else if def.property(&name.name).is_some() {
@@ -8310,7 +8354,8 @@ impl Checker<'_> {
                         }
                     }
                 }
-                if stdlib::member(&bt, &name.name).is_some() {
+                let added = (self.syms.ext(&bt)).is_some_and(|d| d.property(&name.name).is_some());
+                if added || stdlib::member(&bt, &name.name).is_some() {
                     self.computed_assign(&name.name, name.span);
                 }
                 self.member(&bt, name)
@@ -9592,7 +9637,7 @@ impl Checker<'_> {
                     if self.is_js_value(&bt) {
                         return self.js_value_call(name, Some(&tys), args, span);
                     }
-                    if let Some(sig) = self.ext_method(&bt, &name.name) {
+                    if let Some(sig) = self.ext_method_at(&bt, name) {
                         self.reach_added(&bt, name);
                         return self.call_sig(&sig, &[], Some(&tys), args, &name.name, span);
                     }
@@ -9772,6 +9817,10 @@ impl Checker<'_> {
                 if self.is_std(base, "Task") {
                     return self.task_call(name, args, span);
                 }
+                if let Some(sig) = self.ext_static(base, &name.name) {
+                    self.reach_added_static(base, name);
+                    return self.call_sig(&sig, &[], None, args, &name.name, span);
+                }
                 // `int.Parse(text)`: the number, or `None` if the text isn't one.
                 if let (ExprKind::Name(id), "Parse") = (&base.kind, name.name.as_str()) {
                     let number = match id.name.as_str() {
@@ -9816,10 +9865,6 @@ impl Checker<'_> {
                         return Ty::Option(Box::new(Ty::Str));
                     }
                 }
-                if let Some(sig) = self.ext_static(base, &name.name) {
-                    self.reach_added_static(base, name);
-                    return self.call_sig(&sig, &[], None, args, &name.name, span);
-                }
                 if self.built_type_member(base, name) {
                     self.args_unknown(args);
                     return Ty::Unknown;
@@ -9829,7 +9874,10 @@ impl Checker<'_> {
                     self.args_unknown(args);
                     return Ty::Never;
                 }
-                if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" {
+                if matches!(bt, Ty::Task(_))
+                    && name.name == "WithTimeout"
+                    && self.ext_method(&bt, "WithTimeout").is_none()
+                {
                     return self.with_timeout(base, name, args, span);
                 }
                 self.receiver = members::receiver(base);
@@ -10091,7 +10139,11 @@ impl Checker<'_> {
         // step away", which the hole didn't keep until decision 0074).
         for (name, t) in visible {
             for member in ["Count", "Length", "IsEmpty"] {
-                if let Some(mt) = stdlib::member(t, member) {
+                let own = self.syms.ext(t).and_then(|d| d.property(member));
+                if let Some(mt) = own
+                    .map(|(_, t)| t.clone())
+                    .or_else(|| stdlib::member(t, member))
+                {
                     if !matches!(mt, Ty::Func(..)) && self.fits(&mt, wanted) {
                         out.push(format!("{name}.{member}"));
                     }
@@ -10113,9 +10165,10 @@ impl Checker<'_> {
             let members = def
                 .fields
                 .iter()
-                .filter(|_| !walled)
+                .filter(|f| !walled && !def.own.contains(&f.name))
                 .map(|f| (&f.name, &f.ty))
-                .chain(def.properties.iter().map(|(n, t)| (n, t)));
+                .chain(def.properties.iter().map(|(n, t)| (n, t)))
+                .filter(|(n, _)| !n.starts_with(std_ns::UNSAID));
             for (member, mt) in members {
                 let kept = self.names.is_some()
                     && def
@@ -10232,7 +10285,10 @@ impl Checker<'_> {
                 }
             }
             for m in &methods {
-                if seen.contains(&m.name) || (!m.is_static && (self.ctx.in_static || building)) {
+                if m.name.starts_with(std_ns::UNSAID)
+                    || seen.contains(&m.name)
+                    || (!m.is_static && (self.ctx.in_static || building))
+                {
                     continue;
                 }
                 seen.push(m.name.clone());
@@ -10463,7 +10519,7 @@ impl Checker<'_> {
             }
         }
         // What an `extend` block added to a type the program didn't declare.
-        if let Some(sig) = self.ext_method(&bt, &name.name) {
+        if let Some(sig) = self.ext_method_at(&bt, name) {
             self.reach_added(&bt, name);
             self.note_member(&bt.to_string(), &name.name);
             return self.call_sig(&sig, &[], None, args, &name.name, span);
@@ -10495,7 +10551,7 @@ impl Checker<'_> {
             Ty::TypeName(tn) => {
                 let tn = tn.clone();
                 if let Some(def) = self.def(&tn).cloned() {
-                    if let Some(case) = def.case(&name.name) {
+                    if let Some(case) = def.seen_case(&name.name) {
                         return match &case.fields {
                             Some(fields) => {
                                 let mut subst = Vec::new();

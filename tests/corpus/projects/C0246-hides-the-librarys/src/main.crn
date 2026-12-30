@@ -1,0 +1,4 @@
+using Std.Time;
+
+Console.Print($"{"abc".Size()} {Never(Duration.Zero())}");
+Console.Print($"{"abc".Length} {Duration.Zero().IsZero}");

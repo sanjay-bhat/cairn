@@ -1,0 +1,22 @@
+warning[C0324]: `List<string>` already has a member `Count`, and this one is used in its place
+  --> src/main.crn:6:9
+   |
+ 6 |     int Count => 50;
+   |         ^^^^^ hides the library's
+   = note: all of this program's code means this one by `.Count`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `string` already has a member `Trim`, and this one is used in its place
+  --> src/text.crn:5:12
+   |
+ 5 |     string Trim() => $"<{this}>";
+   |            ^^^^ hides the library's
+   = note: all of this program's code means this one by `.Trim`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `Duration` already has a member `Plus`, and this one is used in its place
+  --> src/text.crn:9:14
+   |
+ 9 |     Duration Plus(Duration other) => Duration.Zero();
+   |              ^^^^ hides the library's
+   = note: all of this program's code means this one by `.Plus`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+Checked 2 files: no errors, 3 warnings.

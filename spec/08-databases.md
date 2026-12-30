@@ -80,7 +80,7 @@ The compiler can't tell a time from a count, since both are `integer`: that is t
 
 ### When it fails
 
-`DbError` says why. A later `0.1.x` may add a case, so a `match` on one needs a catch-all ([decision 0110](../docs/decisions/0110-the-librarys-errors-may-grow.md)), and neither it nor `Db` can be extended (C0307).
+`DbError` says why. A later `0.1.x` may add a case, so a `match` on one needs a catch-all ([decision 0110](../docs/decisions/0110-the-librarys-errors-may-grow.md)).
 
 | Case | When |
 |---|---|

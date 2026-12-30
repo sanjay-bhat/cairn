@@ -205,8 +205,13 @@ function explained(result) {
       return `The program stopped${result.panic.line ? ` at line ${result.panic.line}` : ""}: ${result.panic.message}.${printed}${failed}${done}`;
     case "budget":
       return `The program was stopped: it ran out of ${{ steps: "steps", time: "time", memory: "memory", output: "room for output" }[result.budget.limit] ?? result.budget.limit}${result.budget.line ? ` at line ${result.budget.line}` : ""} (${result.budget.max}${{ time: " ms", memory: " MB" }[result.budget.limit] ?? ""} allowed).${printed}${failed}${done}`;
-    default:
+    case "unable":
+      // A model told that its program broke would write another, and that one would fare no better.
+      return `The program couldn't be run${result.steps === 0 ? "" : " to its end"}: ${result.unable.message}. Nothing in the program is at fault, so don't change it${result.steps === 0 ? ": it can be run again as it is" : ""}.${printed}${failed}${done}`;
+    case "diverged":
       return `The replay stopped: the program made a call the trace doesn't have there.${printed}`;
+    default:
+      return `The run didn't finish: ${result.outcome}.${printed}${failed}${done}`;
   }
 }
 
@@ -827,7 +832,9 @@ function runInProcess(job, limits, callTool, stoppedAt, stopped, clock) {
       child?.kill("SIGKILL");
       resolve(result);
     };
-    const failed = (message) => finish({ outcome: "panicked", output: printed, steps: null, panic: { message, frames: [] } });
+    // The host's trouble and not the program's, which hasn't begun until its process says so.
+    let begun = false;
+    const failed = (message) => finish({ outcome: "unable", output: printed, steps: begun ? null : 0, unable: { message } });
     const starting = setTimeout(() => failed("the runner's process didn't start"), START_MS);
     try {
       child = fork(join(here, "codemode-child.mjs"), [], {
@@ -846,6 +853,7 @@ function runInProcess(job, limits, callTool, stoppedAt, stopped, clock) {
     child.on("message", async (m) => {
       if (settled) return;
       if (m.type === "started") {
+        begun = true;
         clearTimeout(starting);
         time = makeClock(
           limits.ms,
@@ -882,10 +890,11 @@ function runInProcess(job, limits, callTool, stoppedAt, stopped, clock) {
     });
     child.on("error", (e) => failed(`the runner's process couldn't start: ${e.message}`));
     // V8 ends its process when it has no memory left, and a system short of it ends it from
-    // outside: either is a signal, or the code a shell gives one.
+    // outside: either is a signal, or the code a shell gives one. Before the program has begun it
+    // has used none.
     child.on("exit", (code, signal) => {
-      if (signal !== null || code >= 128) finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "memory", max: limits.memoryMb } });
-      else failed("the runner's process stopped before the program ended");
+      if (begun && (signal !== null || code >= 128)) finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "memory", max: limits.memoryMb } });
+      else failed(begun ? "the runner's process stopped before the program ended" : "the runner's process stopped before the program began");
     });
     // One that couldn't start has no way to be sent anything, and says so by its error.
     send({ ...job, wasm: Buffer.from(job.wasm).toString("base64") });

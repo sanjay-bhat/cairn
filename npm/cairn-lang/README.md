@@ -142,7 +142,7 @@ const declarations = await declareTools("tracker", await client.listTools()); //
 const runner = await createRunner({ tools: { tracker: { declarations, call: fromMcp(client) } } });
 // Tell the model `${PRIMER}\n\n${runner.signatures}` and the task; then, with what it wrote:
 const result = await runner.run(code, { grant: ["Tracker.SearchIssues", "Tracker.AddLabel"], budget: { steps: 1_000_000 } });
-// result.outcome: "errors", "refused", "finished", "panicked", "ended" or "budget"
+// result.outcome: "errors", "refused", "finished", "panicked", "ended", "budget", or "unable": the host couldn't run it
 // result.failures: calls that failed or weren't allowed, though the program may have finished
 // explain(result): any of it as text to send back to the model
 ```

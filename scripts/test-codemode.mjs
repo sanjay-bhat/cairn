@@ -1,5 +1,5 @@
 // Holds `cairn-lang/codemode` (decision 0093) to what it promises: what a model is shown,
-// checking without running, every one of a run's six outcomes, each reason a program is
+// checking without running, every one of a run's seven outcomes, each reason a program is
 // refused before any of it runs (a tool its grant doesn't cover, an `extern`, a tool whose
 // pinned definition changed or went), the limits of steps, calls, time, memory and output,
 // a run inline, and the adapters for an MCP client and for plain functions. Decision 0090's
@@ -10,7 +10,7 @@
 //   node scripts/build-npm.mjs && node scripts/test-codemode.mjs
 
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -1116,6 +1116,50 @@ await test("a run's process is given nothing of its host's, and is gone when the
   assert.equal(r.output, "1\n");
   await none();
   assert.doesNotMatch(readFileSync(join(root, "npm/cairn-lang/codemode.mjs"), "utf8"), /\.\.\.process\.env/);
+});
+
+await test("unable: a run its host couldn't start, or go on with, is no fault of the program's", async () => {
+  const node = process.execPath;
+  const own = mkdtempSync(join(tmpdir(), "cairn-unable-"));
+  const by = async (program) => {
+    process.execPath = program;
+    try {
+      return await runner.run('Console.Print("one");\n', { record: true });
+    } finally {
+      process.execPath = node;
+    }
+  };
+  try {
+    const windows = process.platform === "win32";
+    const cases = [
+      [join(own, "nothing-here"), /^the runner's process couldn't start: /],
+      [windows ? join(process.env.SystemRoot, "System32", "where.exe") : "/usr/bin/false", /^the runner's process stopped before the program began$/],
+    ];
+    if (!windows) {
+      // Ended from outside before it began, which isn't the program's memory.
+      writeFileSync(join(own, "killed"), "#!/bin/sh\nkill -9 $$\n", { mode: 0o755 });
+      cases.push([join(own, "killed"), /^the runner's process stopped before the program began$/]);
+    }
+    for (const [program, why] of cases) {
+      const r = await by(program);
+      assert.equal(r.outcome, "unable", JSON.stringify(r));
+      assert.match(r.unable.message, why);
+      assert.deepEqual([r.steps, r.output, r.calls, r.panic, r.trace.outcome], [0, "", {}, undefined, "unable"]);
+      assert.match(explain(r), /^The program couldn't be run: the runner's process [^\n]*\. Nothing in the program is at fault, so don't change it: it can be run again as it is\.$/);
+    }
+    // And one whose worker stops once its process is there: nobody can say how far it got.
+    cpSync(join(root, "npm/cairn-lang"), join(own, "cairn-lang"), { recursive: true, filter: (p) => !p.includes("node_modules") });
+    const worker = join(own, "cairn-lang/codemode-worker.mjs");
+    writeFileSync(worker, `import { workerData as job } from "node:worker_threads";\nif (job?.cairnCodemode) throw new Error("no room");\n${readFileSync(worker, "utf8")}`);
+    const other = await import(pathToFileURL(join(own, "cairn-lang/codemode.mjs")).href);
+    const r = await (await other.createRunner({ tools: {} })).run("Console.Print(1);\n");
+    assert.deepEqual([r.outcome, r.steps, r.unable], ["unable", null, { message: "the runner's worker stopped: no room" }]);
+    assert.match(other.explain(r), /^The program couldn't be run to its end: the runner's worker stopped: no room\. Nothing in the program is at fault, so don't change it\.$/);
+  } finally {
+    rmSync(own, { recursive: true, force: true });
+  }
+  // What a later version says is a run that didn't finish.
+  assert.equal(explain({ outcome: "paused", output: "" }), "The run didn't finish: paused.");
 });
 
 await test("a failure with no words is a failure all the same", async () => {

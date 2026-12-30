@@ -245,6 +245,7 @@ console.log(explain(result));
 | `ended` | A `?` met a failure and ended it | Yes |
 | `panicked` | It broke, as by reading past a list's end | Yes |
 | `budget` | It ran out of steps, time, memory or room for output. Give it more with `budget: { steps, ms, memoryMb, output }`; for calls, `calls` and `sent` | Yes |
+| `unable` | Your machine couldn't run it: its process didn't start, or stopped. Why is in `result.unable.message` | Not if `result.steps` is 0 |
 
 **After a "yes" in the last column, look at `result.failures`** before you try again: every call that
 failed, wasn't allowed, was past its budget of calls, or had no answer when the run ended. A program

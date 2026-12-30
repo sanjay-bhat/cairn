@@ -48,7 +48,7 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | 16 | A promise given to an `extern` without `async` is a failure, where it was `Ok` | |
 | 17 | A negative `limit` in a query is refused, where it was every row | Yes |
 | 18 | An `Instant` put straight into one of SQLite's date functions is refused | Yes |
-| 19 | Code mode that can't start has an outcome of its own, and its outcomes may grow | |
+| 19 | Code mode that can't start has an outcome of its own, and its outcomes may grow | Yes |
 | 20 | `DbError.TooLarge` says what was too large | Yes |
 | 21 | A built module refuses an option that it doesn't know | Yes |
 | 22 | `version` in `cairn.toml` is `1.2.3` | Yes |

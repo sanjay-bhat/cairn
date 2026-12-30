@@ -379,6 +379,10 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
             ])
         })
         .collect();
+    let packages: Vec<Value> = (found.iter())
+        .flat_map(crate::project::in_use)
+        .map(|p| p.to_json())
+        .collect();
     // What the program logs and what crosses its edge, so a pull request that changes
     // either says so (decision 0087).
     let logs = logs_table(&loaded).map_or(Value::Null, Value::from);
@@ -390,6 +394,8 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
         ("interface", interface.into()),
         ("modules", modules.into()),
         ("npm", pinned.into()),
+        // The packages (decision 0147): each one's version, and what it is allowed.
+        ("packages", packages.into()),
         ("logs", logs),
         ("wire", wire),
         // The ledger (decision 0074, J-3): each public or `[Tool]` declaration that rests

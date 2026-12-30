@@ -4,17 +4,23 @@
 //! them, and both make the same project.
 
 use crate::broken::Broken;
+use crate::lock::Version;
 use crate::manifest::{self, is_name, Found, Manifest};
 use crate::project::{pascal, Layout, Member, Need, Package, Role};
 use std::collections::{HashMap, HashSet};
 
-/// A line of `[dependencies]`: `slugs = { path = "../slugs", uses = ["Clock"] }`.
+/// A line of `[dependencies]`: `slugs = { version = "1.2.0" }`, or `{ path = "../slugs", uses =
+/// ["Clock"] }`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dependency {
     /// The package's name, as its own `cairn.toml` has it.
     pub name: String,
-    /// Its folder, from the folder of the `cairn.toml` that has the line.
+    /// Its folder, from the folder of the `cairn.toml` that has the line. Empty where the line
+    /// has a version.
     pub path: String,
+    /// The oldest version of it that will do, where it comes from npm's registry (decision
+    /// 0147). `cairn.lock` has the one that is used.
+    pub version: Option<Version>,
     /// What it may use (decision 0146): nothing that isn't here. Written as a grant is, and
     /// also without the brackets: `Fs.Read` is every folder that whoever has the line may read.
     pub uses: Vec<String>,
@@ -45,7 +51,7 @@ pub fn leads(d: &Dependency, at: Option<String>, own: &str, shown: &str) -> Resu
 /// Reads a line of `[dependencies]`.
 pub fn line(line: &str) -> Result<Dependency, String> {
     let shape = |name: &str| {
-        format!("a line of `[dependencies]` names a package and its folder: `{name} = {{ path = \"../{}\" }}`", bare(name))
+        format!("a line of `[dependencies]` names a package and its version, or its folder: `{name} = {{ version = \"1.0.0\" }}`, which `cairn add {}` writes, or `{name} = {{ path = \"../{}\" }}`", name.trim_matches('"'), bare(name))
     };
     let Some((key, value)) = line.split_once('=') else {
         return Err(shape("slugs"));
@@ -75,6 +81,12 @@ pub fn line(line: &str) -> Result<Dependency, String> {
         match (key.as_str(), value) {
             ("path", Value::Text(path)) => d.path = path,
             ("path", _) => return Err(wants("a folder, in double quotes")),
+            ("version", Value::Text(v)) => {
+                d.version = Some(Version::read(&v).ok_or_else(|| {
+                    wants(&format!("the oldest version that will do, three numbers as in `\"1.2.0\"`, not `\"{v}\"`"))
+                })?)
+            }
+            ("version", _) => return Err(wants("three numbers in double quotes, as in `\"1.2.0\"`")),
             ("uses", Value::List(all)) => {
                 for one in &all {
                     may_use(one).map_err(|why| format!("in `{name}`'s line of `[dependencies]`, {why}"))?;
@@ -93,22 +105,25 @@ pub fn line(line: &str) -> Result<Dependency, String> {
             ("modules", _) => return Err(wants("a list, as in `modules = [\"./js/shapes.mjs\"]`")),
             (other, _) => {
                 return Err(format!(
-                    "`{other}` in `{name}`'s line of `[dependencies]` isn't one Cairn reads: it reads `path`, `uses` and `modules`"
+                    "`{other}` in `{name}`'s line of `[dependencies]` isn't one Cairn reads: it reads `version`, `path`, `uses` and `modules`"
                 ))
             }
         }
         seen.push(key);
     }
-    match d.path.is_empty() {
-        true => Err(shape(key)),
-        false => Ok(d),
+    match (d.path.is_empty(), d.version) {
+        (true, None) => Err(shape(key)),
+        (false, Some(_)) => Err(format!(
+            "`{name}`'s line of `[dependencies]` has a `path` and a `version`: a package comes from a folder or from npm's registry"
+        )),
+        _ => Ok(d),
     }
 }
 
 /// What a line may say of a capability: what a grant may, and also a name alone where a grant
 /// has to say which (`Fs.Read`, `Env`), and a package's own capability with what it is held to
 /// (`Stripe.Read(api.stripe.com)`).
-fn may_use(one: &str) -> Result<(), String> {
+pub(crate) fn may_use(one: &str) -> Result<(), String> {
     if matches!(one, "Env" | "Fs" | "Fs.Read" | "Fs.Write") {
         return Ok(());
     }
@@ -125,14 +140,28 @@ fn may_use(one: &str) -> Result<(), String> {
 }
 
 /// What an inline table's key holds: a text, or a list of them.
-enum Value {
+pub(crate) enum Value {
     Text(String),
     List(Vec<String>),
 }
 
+pub(crate) fn text_of(v: Value) -> Option<String> {
+    match v {
+        Value::Text(t) => Some(t),
+        Value::List(_) => None,
+    }
+}
+
+pub(crate) fn list_of(v: Value) -> Option<Vec<String>> {
+    match v {
+        Value::List(all) => Some(all),
+        Value::Text(_) => None,
+    }
+}
+
 /// An inline table on one line: `{ path = "../a", uses = ["Net", "Clock"] }`. `None` where it
 /// isn't one, or holds anything but texts and lists of them.
-fn table(text: &str) -> Option<Vec<(String, Value)>> {
+pub(crate) fn table(text: &str) -> Option<Vec<(String, Value)>> {
     let mut at = Reader(text.trim());
     at.eat('{')?;
     let mut out = Vec::new();
@@ -437,17 +466,26 @@ mod tests {
             is("@acme/slugs", "p")
         );
         for (wrong, why) in [
-            ("slugs", "names a package and its folder"),
-            ("slugs = \"../slugs\"", "names a package and its folder"),
-            ("slugs = { }", "names a package and its folder"),
-            ("slugs = { path = \"\" }", "names a package and its folder"),
+            ("slugs", "names a package and its version"),
+            ("slugs = \"../slugs\"", "names a package and its version"),
+            ("slugs = { }", "names a package and its version"),
+            ("slugs = { path = \"\" }", "names a package and its version"),
             (
                 "slugs = { path = ../slugs }",
-                "names a package and its folder",
+                "names a package and its version",
             ),
             (
                 "slugs = { path = \"a\", path = \"b\" }",
                 "`path` is there twice",
+            ),
+            (
+                "slugs = { version = \"1.2\" }",
+                "is the oldest version that will do",
+            ),
+            ("slugs = { version = [\"1.2.0\"] }", "is three numbers"),
+            (
+                "slugs = { version = \"1.2.0\", path = \"a\" }",
+                "has a `path` and a `version`",
             ),
             ("slugs = { git = \"a\" }", "`git` in `slugs`'s line"),
             ("Slugs = { path = \"a\" }", "isn't a package's name"),
@@ -486,7 +524,7 @@ mod tests {
             ("uses = [\"Net,Db\"]", "one capability to each"),
             ("uses = [\"Env(a b)\"]", "doesn't name a setting"),
             ("uses = [\"Charts.Draw(https://b)\"]", "without a scheme"),
-            ("uses = [\"Net\" \"Db\"]", "names a package and its folder"),
+            ("uses = [\"Net\" \"Db\"]", "names a package and its version"),
             (
                 "modules = [\"../a.mjs\"]",
                 "neither a file of the package's",

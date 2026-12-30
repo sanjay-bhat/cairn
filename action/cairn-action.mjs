@@ -131,6 +131,29 @@ export function summary(path, base, head, check) {
     );
   }
 
+  // Cairn packages (decision 0147): a new one, another version, and above all what its line in
+  // `cairn.toml` allows it now that it didn't before.
+  const packageWas = new Map((base.packages ?? []).map((p) => [p.name, p]));
+  const packageNow = new Map((head.packages ?? []).map((p) => [p.name, p]));
+  const packageLines = [];
+  const at = (p) => `\`${code(`${p.name}${p.version ? `@${p.version}` : ""}`)}\`${p.version ? "" : ` in \`${code(p.folder)}\``}`;
+  const allowed = (p) => [...(p.uses ?? []), ...(p.modules ?? [])];
+  const spans = (all) => all.map((u) => `\`${code(u)}\``).join(", ");
+  for (const [name, p] of packageNow) {
+    const was = packageWas.get(name);
+    const may = added(allowed(p), was ? allowed(was) : [], (u) => u);
+    const more = may.length ? `, ${was ? "**now also allowed**" : "allowed"} ${spans(may)}` : was ? "" : ", allowed nothing";
+    const says = `${p.direct ? "" : ", which another package uses"}${more}`;
+    if (!was) packageLines.push(`- new: ${at(p)}${says}`);
+    else if (at(was) !== at(p)) packageLines.push(`- ${at(was)} is now ${at(p)}${says}`);
+    else if (may.length) packageLines.push(`- ${at(p)}${says}`);
+  }
+  for (const [name, p] of packageWas) if (!packageNow.has(name)) packageLines.push(`- gone: ${at(p)}`);
+  if (packageLines.length) {
+    changed = true;
+    out.push("**Packages** (each may do what its line in `cairn.toml` allows, and nothing else):", ...listed(packageLines, (l) => l), "");
+  }
+
   // What the pinned npm packages bring (decision 0086): a dependency is held by the lock,
   // not by a pin, so each one added, gone, or at another version or hash is shown.
   const npmKey = (p) => `${p.name}\u0000${p.pin}`;

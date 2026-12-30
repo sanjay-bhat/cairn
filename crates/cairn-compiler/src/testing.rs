@@ -391,6 +391,24 @@ pub fn rows(results: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// What is said of the packages in `left`, whose folders `command` found files in and left
+/// alone: a package's tests run with what its own `cairn.toml` grants them (decision 0146).
+pub fn left_alone(left: &[String], command: &str) -> String {
+    let named: Vec<String> = left.iter().map(|p| format!("`{command} {p}`")).collect();
+    match named.as_slice() {
+        [] => String::new(),
+        [one] => format!(
+            "Not run: what is in {}. It is a package that this uses, and its tests run with what its own `cairn.toml` allows them. To run them: {one}\n",
+            left[0]
+        ),
+        all => format!(
+            "Not run: what is in {}. They are packages that this uses, and their tests run with what their own `cairn.toml` allows them. To run them: {}\n",
+            left.join(", "),
+            all.join(", ")
+        ),
+    }
+}
+
 /// The report of a run over `files` files, as text or as JSON, and whether it passed: no
 /// test failed, and every file built. A file whose tests can't be built yet hasn't passed
 /// either: with one in it, a run that said so ended with 0, and a CI that runs only the

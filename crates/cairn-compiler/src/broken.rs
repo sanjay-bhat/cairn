@@ -19,7 +19,7 @@ struct Wrong {
 
 /// A message with nothing in it that a terminal would obey, or that hides itself: it holds a
 /// file's name and its words, and the project may be someone else's.
-fn shown(message: &str) -> String {
+pub fn shown(message: &str) -> String {
     let hidden = |c: char| c != '\n' && (c.is_control() || crate::syntax::lexer::invisible(c));
     message
         .chars()

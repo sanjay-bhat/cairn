@@ -317,6 +317,7 @@ pub(crate) fn with_tests(
         Ok(f) => f,
         Err(e) => return Outcome::fail(e),
     };
+    let (files, not_run) = own_tests(&paths, files, command);
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
     if let Some(problem) = node_problem(&node, crate::RUN_NEEDS) {
         return Outcome::fail(problem.replace("`cairn run`", &format!("`{command}`")));
@@ -400,5 +401,58 @@ pub(crate) fn with_tests(
             &files, &member_of, &named, &read, limit, doc_tests, granted, asking, &mut run,
         )
     };
-    work(&mut once, files.len())
+    let mut out = work(&mut once, files.len());
+    out.stderr.insert_str(0, &not_run);
+    out
+}
+
+/// The files whose tests run where `paths` were named, and what is said of the others. A
+/// package's tests are its own (decision 0146): they run with what its own `cairn.toml` grants a
+/// test, which whoever uses it never agreed to, so they run only where its folder is named.
+fn own_tests(paths: &[String], files: Vec<String>, command: &str) -> (Vec<String>, String) {
+    let real = |p: &str| std::fs::canonicalize(p).ok();
+    let named: Vec<PathBuf> = paths.iter().filter_map(|p| real(p)).collect();
+    let mut roots: Vec<PathBuf> = Vec::new();
+    let above = |p: &PathBuf| crate::project::root_above(p);
+    let of_files = files
+        .iter()
+        .filter_map(|f| real(f))
+        .filter_map(|f| above(&f));
+    for root in named.iter().filter_map(above).chain(of_files) {
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    let mut packages: Vec<PathBuf> = Vec::new();
+    for root in &roots {
+        let (theirs, known) = crate::project::package_folders(root);
+        packages.extend(theirs);
+        // Any other project may be a package of one that can't be read.
+        if !known {
+            packages.extend(roots.iter().filter(|r| *r != root).cloned());
+        }
+    }
+    packages.sort();
+    packages.dedup();
+    let mut left: Vec<&PathBuf> = Vec::new();
+    let runs = |f: &String| {
+        let Some(at) = real(f) else { return true };
+        let asked = |p: &PathBuf| {
+            let mut named = named.iter();
+            named.any(|n| n.starts_with(p) && at.starts_with(n))
+        };
+        let of = packages.iter().find(|p| at.starts_with(p) && !asked(p));
+        if let Some(p) = of.filter(|p| !left.contains(p)) {
+            left.push(p);
+        }
+        of.is_none()
+    };
+    let files = files.into_iter().filter(runs).collect();
+    let cwd = std::env::current_dir().and_then(std::fs::canonicalize);
+    let shown = |p: &Path| match &cwd {
+        Ok(cwd) => crate::project::relative(cwd, p),
+        Err(_) => p.to_string_lossy().into_owned(),
+    };
+    let left: Vec<String> = left.into_iter().map(|p| shown(p)).collect();
+    (files, testing::left_alone(&left, command))
 }

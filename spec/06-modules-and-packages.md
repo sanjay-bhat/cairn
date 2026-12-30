@@ -156,6 +156,7 @@ grant = ["Net"]           # what `cairn test` grants a test that asks with `[All
 [dependencies]
 slugs         = { path = "../slugs" }          # a folder, from this file's own
 "@acme/urls"  = { path = "../urls" }
+"@acme/pages" = { version = "1.2.0" }          # from npm's registry: this one, or a newer that fits
 ```
 
 - The files under the package's `src/` are part of the program. Its `src/main.crn` and its `tests/` aren't.
@@ -198,9 +199,26 @@ public enum Refusal { NoMoney, Stolen(string Since) }
 
 A `match` on this one in another package has a `_` too (C0209). In its own it needs none.
 
-- `cairn add` fetches one from npm's registry and writes its line in the manifest, `cairn.lock` holds every package, direct or not, to a hash of its contents, and `cairn update` moves to newer versions. Nothing in a package runs when it is fetched. *(Not built.)*
-- An update that needs more than the package's line allows is refused. *(Not built.)*
-- There is one version of a package in a program. *(Not built.)*
+### Packages from the registry
+
+A line with a `version` names a package in npm's registry ([decision 0147](../docs/decisions/0147-getting-a-package.md)):
+
+| Command | Does |
+|---|---|
+| `cairn add <package>` | Writes its line, with the newest version that is a week old, and says what the package asks for |
+| `cairn update [<package>]` | Moves to newer versions that fit, or to the one that is named |
+| `cairn remove <package>` | Takes its line out |
+| `cairn fetch` | Gets what `cairn.lock` names, and changes nothing else: after a clone, and in CI |
+
+- **`version` is the oldest that will do:** three plain numbers. A newer one fits if its first number is the same, or before `1.0.0` its first two.
+- **There is one version of a package in a program,** the highest that a line in it asks for. A newer one isn't taken because it is there. Lines that no version fits are refused, and the message names them.
+- **A version younger than a week isn't taken,** also where another package needs it, nor one marked deprecated. Naming it (`slugs@1.3.0`) is a yes to that one, and `--wait <days>` sets another wait.
+- **`cairn.lock` holds every package, direct or not,** to its version, the hash of its archive and a hash of its unpacked files, and has what its code asks for. It is committed. The files are in `.cairn/packages`, which isn't. Every command that reads the project checks them against it (C0315).
+- **`add` allows a package nothing by itself.** `--allow <capability>`, or a JavaScript file or package, puts that in its line.
+- **A version that asks for more than the one before is refused,** unless its line covers that, `--allow` says it or the version is named: a capability it didn't use, one of its own that stands for more than it did, or new JavaScript.
+- **A Cairn package's `package.json` has `"engines": { "cairn": ">=0.2" }`,** with the oldest Cairn it works with. Its `cairn.toml` has the same name and version, and names no folder in `[dependencies]`. Any other npm package is refused, and belongs in `[modules]`.
+- **Nothing in a package runs when it is fetched.** An archive that holds a link, a path that leads out, or two names that some disks take for one is refused, and nothing is changed.
+- **A package's tests and evals are its own.** `cairn test` and `cairn eval` don't run them unless its folder is named, since they run with what its own `cairn.toml` allows.
 
 ## Publishing
 

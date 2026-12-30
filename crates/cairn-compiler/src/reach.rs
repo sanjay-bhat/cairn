@@ -251,15 +251,8 @@ fn needs_of(path: &str, file: &File, r: &mut Reader) -> Vec<Need> {
             }
             TopDecl::Item(it) => {
                 item(it, None, &mut out, r);
-                let (name, members) = match &it.kind {
-                    ItemKind::Record(d) => (d.name.name.clone(), &d.members),
-                    ItemKind::Class(d) => (d.name.name.clone(), &d.members),
-                    ItemKind::Enum(d) => (d.name.name.clone(), &d.members),
-                    ItemKind::Interface(d) => (d.name.name.clone(), &d.members),
-                    ItemKind::Extend(d) => {
-                        (crate::syntax::outline::type_str(&d.target), &d.members)
-                    }
-                    _ => continue,
+                let Some((name, members)) = members_of(it) else {
+                    continue;
                 };
                 // An `extern class`'s members bind the module its own `[Js(...)]` names.
                 let host = match &it.kind {
@@ -273,6 +266,50 @@ fn needs_of(path: &str, file: &File, r: &mut Reader) -> Vec<Need> {
                 }
             }
             _ => {}
+        }
+    }
+    out
+}
+
+/// The name of a type, or of what an `extend` is for, and its members.
+fn members_of(it: &Item) -> Option<(String, &[Item])> {
+    Some(match &it.kind {
+        ItemKind::Record(d) => (d.name.name.clone(), &d.members),
+        ItemKind::Class(d) => (d.name.name.clone(), &d.members),
+        ItemKind::Enum(d) => (d.name.name.clone(), &d.members),
+        ItemKind::Interface(d) => (d.name.name.clone(), &d.members),
+        ItemKind::Extend(d) => (crate::syntax::outline::type_str(&d.target), &d.members),
+        _ => return None,
+    })
+}
+
+/// The capabilities a file declares, each with what it is narrower than.
+pub fn declared_in(file: &File) -> Vec<(String, String)> {
+    let all = file.decls.iter();
+    all.filter_map(|d| match d {
+        TopDecl::Capability(c) => Some((c.name.name.clone(), c.parent.name.clone())),
+        _ => None,
+    })
+    .collect()
+}
+
+/// Each capability that a function, a method, an interface or an `extern` of a file says it
+/// uses, with that one's name (`Orders.Find` for a method).
+pub fn uses_in(file: &File) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut of = |it: &Item, owner: Option<&str>| {
+        if let ItemKind::Function(f) | ItemKind::Extern(f) = &it.kind {
+            let name = owner.map_or(f.name.name.clone(), |o| format!("{o}.{}", f.name.name));
+            // `uses Nothing` says that there is none.
+            let some = f.uses.iter().filter(|u| u.name != "Nothing");
+            out.extend(some.map(|u| (u.name.clone(), name.clone())));
+        }
+    };
+    for d in &file.decls {
+        let TopDecl::Item(it) = d else { continue };
+        of(it, None);
+        if let Some((name, members)) = members_of(it) {
+            members.iter().for_each(|m| of(m, Some(&name)));
         }
     }
     out

@@ -262,7 +262,7 @@ charts = { path = "../charts", uses = ["Dom"], modules = ["./js/draw.mjs"] }
 4. **The run holds a package to the names.** A request, a setting, a question to a model or a file that code of the package's asks for has to be in its line and in the run's grants. If it isn't, it fails as an ungranted one does (`Refused`), and says which package it was. Whose code it is goes by where it is written: a task, a stream or a function that a package starts or hands on is held as the package is, and a function that you hand a package is yours.
 5. **JavaScript is allowed by its name, by the program itself.** `modules` lists the files, as the package's own `[modules]` writes them, and the npm packages that a package may bind ([chapter 7](07-runtime.md#javascript-interop)). Cairn can hold JavaScript to nothing, so a package can't allow it to another: the program needs a line for that one too. A global of the host's needs `Ffi` (C0273).
 
-An update that needs more than before is refused until the line says so. *(Not built.)*
+**An update that asks for more than before is refused** until you say yes ([chapter 6](06-modules-and-packages.md#packages-from-the-registry), [decision 0147](../docs/decisions/0147-getting-a-package.md)). A package's tests run only where its folder is named, and then with what its own `cairn.toml` grants them.
 
 ## Not in v0
 

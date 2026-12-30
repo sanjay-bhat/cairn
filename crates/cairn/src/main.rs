@@ -21,6 +21,7 @@ mod inside;
 pub use cairn_compiler::{dts, json};
 mod lsp;
 mod mcp;
+mod packages_cmd;
 mod project;
 mod snippet;
 mod sourcemap;
@@ -80,14 +81,17 @@ const COMMANDS: &[(&str, &str, u8)] = &[
         "Run eval blocks against recorded or live model calls",
         7,
     ),
-    ("add", "Add a dependency from git", 8),
-    ("publish", "Publish a package (git tag, or --npm)", 8),
+    ("add", "Add a package from npm's registry", 8),
+    ("update", "Take newer versions of a project's packages", 8),
+    ("remove", "Take a package out of a project", 8),
+    ("fetch", "Get the packages that `cairn.lock` lists", 8),
+    ("publish", "Publish a package to npm's registry", 8),
 ];
 
 /// Commands that work today.
 const AVAILABLE: &[&str] = &[
     "check", "build", "run", "test", "db", "fmt", "fix", "why", "new", "init", "audit", "tools",
-    "types", "lsp", "mcp", "eval",
+    "types", "lsp", "mcp", "eval", "add", "update", "remove", "fetch",
 ];
 
 /// What a command printed and how it ended, so tests can check it without a process.
@@ -150,6 +154,9 @@ fn usage() -> String {
     out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
     out.push_str("cairn types [--check] <file.crn>\n");
     out.push_str("cairn tools <server> <tools.json or -> [-o <file.crn or ->]\n");
+    for does in cairn_compiler::fetching::Does::ALL {
+        out.push_str(&format!("{}\n", does.usage()));
+    }
     out
 }
 
@@ -208,6 +215,11 @@ fn run(args: &[String]) -> Outcome {
         },
         Some("types") => types_command(&args[1..]),
         Some("tools") => tools_command(&args[1..]),
+        Some(name @ ("add" | "update" | "remove" | "fetch")) => {
+            use cairn_compiler::fetching::Does;
+            let does = Does::ALL.into_iter().find(|d| d.name() == name);
+            packages_cmd::packages_command(does.unwrap_or(Does::Fetch), &args[1..])
+        }
         // Run from `main`, which hands it the real input and output; here there's only
         // what to say when it's asked for with something extra.
         Some("lsp") => Outcome::usage(
@@ -2503,7 +2515,9 @@ mod tests {
         let (good, bad) = (good.to_str().unwrap(), bad.to_str().unwrap());
         for (line, code) in [
             (vec!["nosuch"], 2),
-            (vec!["add", "x"], 2),
+            (vec!["publish"], 2),
+            (vec!["add"], 2),
+            (vec!["add", "slugs@latest"], 2),
             (vec!["eval", "--yes"], 2),
             (vec!["check", "--bogus", good], 2),
             (vec!["check", "--format", "xml", good], 2),

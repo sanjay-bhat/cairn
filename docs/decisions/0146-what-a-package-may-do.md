@@ -38,6 +38,8 @@ charts = { path = "../charts", uses = ["Dom"], modules = ["./js/draw.mjs", "d3"]
 6. **A package may have capabilities of its own to offer:** `public capability Stripe.Refund : Net;`. The name begins with the package's namespace (C0279). One that isn't `public` is the package's own (C0246), and a `public` function can't use it (C0247), since nobody could declare it.
 7. **A declared capability stands for the one it is narrower than, where it was declared.** Inside `stripe`, a function that says `uses Stripe.Refund` may call `Http.Get`; everywhere else, calling it takes `Stripe.Refund`. It is so in any project. It doesn't hold for `Ffi`, `Tool`, `Agent`, `Reveal` and `EveryOwner`, which are asked for by their own name wherever they are used.
 
+8. **A package's tests and evals run only where its folder is named.** They run with what the package's own `cairn.toml` grants them, which is right for its author and nobody else. `cairn test` on a project says which it left alone.
+
 ## Why
 
 - **Refused where it is used, not where it is written,** because the author of a package can't know which half of it you trust. An honest package costs nothing to those who use its harmless part, and a dishonest one has to say what it does or doesn't compile.

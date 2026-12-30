@@ -62,6 +62,8 @@ if (option("--swap") !== undefined) {
   }
 }
 
+// The loader has the list that each module puts what holds a package in (decision 0146).
+globalThis.HOLDS = {};
 const { filesSystem, filesGrants, filesImported, makeFiles, filesReady } = await import(pathToFileURL(join(resolve(option("--from") ?? SOURCE), "files.mjs")));
 const system = await filesSystem(option("--way"));
 

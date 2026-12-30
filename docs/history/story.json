@@ -5655,6 +5655,33 @@
      "sources": [
       "decision:0146"
      ]
+    },
+    {
+     "id": "d0147-car-keys",
+     "title": "A chair and the car keys",
+     "scene": "fork",
+     "caption": "A package you use has a new version. It wants the network, and the old one didn't.",
+     "options": [
+      {
+       "label": "Take it: it's the newest"
+      },
+      {
+       "label": "Take it, and mention it"
+      },
+      {
+       "label": "Refuse it until you say yes",
+       "chosen": true
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A question that comes that seldom is read."
+      }
+     ],
+     "sources": [
+      "decision:0147"
+     ]
     }
    ]
   },

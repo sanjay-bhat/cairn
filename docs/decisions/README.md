@@ -150,5 +150,6 @@ Each record states one design decision, the options that were considered and why
 | [0144](0144-phase-8-plan.md) | Phase 8 is packages: their rules first, then what one may do, getting one, giving one, and the server's memory. They are source, kept on npm and not fetched from git; one may do nothing that the project's line for it doesn't allow; a new version waits a week; most of the roadmap's other ideas leave the phase | Accepted (v0) |
 | [0145](0145-two-packages-in-one-program.md) | Two packages in one program: what one adds to `string` is seen where a file says `using`, your own wins, and there are no editions | Accepted |
 | [0146](0146-what-a-package-may-do.md) | What a package may do: what its line in `cairn.toml` says, and nothing without one. The compiler refuses to use the rest of it, and the run holds it to the hosts, settings, models and folders that are named, whoever starts its code | Accepted |
+| [0147](0147-getting-a-package.md) | Getting a package: `cairn add`, `update`, `remove` and `fetch`, and `cairn.lock`. The oldest version that will do, one of each, a week old, held to a hash of its files. A version that asks for more than the one before is refused until you say yes | Accepted |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

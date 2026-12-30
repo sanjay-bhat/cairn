@@ -1545,6 +1545,16 @@ Record: [0143](../decisions/0143-what-else-0-2-refuses.md).
 
 **Cost.** 7 KB for a package that makes requests, reads settings and reads files, and 2 KB of loader, for whoever holds one to a name. What you hand a package, it has: your own function still runs as yours.
 
+### 0147: getting a package
+
+**Problem.** Whoever takes "the newest that fits" takes a stolen one within hours of its publishing. A lockfile holds the archive, and the build reads the folder. No package manager we read about says that an update wants something new.
+
+**Options.** The newest that everybody's ranges allow, with a solver, or the oldest that everybody can work with, without one. npm fetches, or Cairn does. A version that asks for more is taken with a remark, or refused.
+
+**Chosen.** The oldest, as Go does it. Cairn fetches from npm's registry itself, runs nothing of it, and takes only what is a week old. `cairn.lock` has a hash of the unpacked files and what each package's code asks for, which the compiler works out. A version that asks for more is refused by name, until you say that name back.
+
+**Cost.** A bad version that asks for nothing new gets through. A project needs `cairn fetch` after a clone. A registry that wants a sign-in can't be used yet.
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

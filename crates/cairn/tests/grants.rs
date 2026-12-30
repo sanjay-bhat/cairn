@@ -602,3 +602,84 @@ fn a_grant_of_what_is_no_capability_is_refused() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A package's own `cairn.toml` may grant its tests what it likes, so they aren't the project's
+/// to run (decision 0146): the attacker who was set on packages had its secrets sent out by
+/// `cairn test`.
+#[test]
+fn a_packages_tests_run_only_where_its_folder_is_named() {
+    if !node_ok() {
+        eprintln!("skipped: no Node.js");
+        return;
+    }
+    const GRANT: &str = "[test]\ngrant = [\"Env(HOME)\"]\n";
+    const TEST: &str = "using Std.Env;\n\n[Allow(Env)]\ntest \"theirs\" {\n    Assert.True(Env.Get(\"HOME\") is Ok(_));\n}\n";
+    let theirs = |name: &str| format!("[package]\nname = \"{name}\"\n{GRANT}");
+    let (slugs, deep, beside) = (theirs("slugs"), theirs("deep"), theirs("beside"));
+    let ours =
+        "[package]\nname = \"shop\"\n\n[dependencies]\nslugs = { path = \"packages/slugs\" }\n";
+    let dir = folder(
+        "package",
+        &[
+            ("shop/cairn.toml", ours),
+            ("shop/src/main.crn", "Console.Print(1);\n"),
+            (
+                "shop/tests/ours.crn",
+                "test \"ours\" {\n    Assert.True(true);\n}\n",
+            ),
+            (
+                "shop/packages/slugs/cairn.toml",
+                &format!("{slugs}\n[dependencies]\nbeside = {{ path = \"../../../beside\" }}\n"),
+            ),
+            ("shop/packages/slugs/src/a.crn", TEST),
+            ("shop/packages/slugs/tests/b.crn", TEST),
+            // One that no line names, but which is in a package's folder.
+            ("shop/packages/slugs/vendor/deep/cairn.toml", &deep),
+            ("shop/packages/slugs/vendor/deep/src/a.crn", TEST),
+            ("beside/cairn.toml", &beside),
+            ("beside/src/a.crn", TEST),
+        ],
+    );
+    let shop = dir.join("shop");
+    for (at, args) in [
+        (&shop, &["test"][..]),
+        (&shop, &["test", "."]),
+        (&shop, &["test", "packages"]),
+        (&shop, &["test", "tests", "packages"]),
+        (&dir, &["test"]),
+        (&dir, &["test", "shop", "."]),
+    ] {
+        let (_, out, err) = cairn(at, args);
+        assert!(!out.contains("theirs"), "{args:?}: {out}");
+        assert!(
+            err.contains("Not run: what is in ") && err.contains("packages/slugs"),
+            "{err}"
+        );
+        let whole = args.len() < 3 && args.last() != Some(&"packages");
+        assert_eq!(
+            out.contains("ours"),
+            whole || args.contains(&"tests") || args.contains(&"shop"),
+            "{args:?}: {out}"
+        );
+    }
+    // Named, they run, and as JSON what is said of them is apart from it.
+    for args in [
+        &["test", "packages/slugs"][..],
+        &["test", "packages/slugs/src/a.crn"],
+    ] {
+        let (code, out, _) = cairn(&shop, args);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("ok    theirs"), "{out}");
+    }
+    let (_, out, _) = cairn(&shop, &["test", "--format", "json"]);
+    assert!(out.starts_with('{') && !out.contains("Not run"), "{out}");
+    // With a `cairn.toml` that can't be read, nobody can tell which folders are its packages.
+    std::fs::write(shop.join("cairn.toml"), format!("{ours}oops\n")).unwrap();
+    for at in [&shop, &dir] {
+        let (code, out, err) = cairn(at, &["test"]);
+        assert!(
+            code == 1 && !out.contains("theirs") && err.contains("Not run"),
+            "{out}{err}"
+        );
+    }
+}

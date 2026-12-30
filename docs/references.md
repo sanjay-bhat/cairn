@@ -26,7 +26,7 @@ Open-source languages on GitHub to study before building each part of Cairn. Rea
 | 3 | Playground (compiler in the browser) | Gleam's `compiler-wasm` |
 | 4 | JS interop, hosts | [denoland/deno](https://github.com/denoland/deno) (a Rust tool hosting JS and Wasm); Kotlin/Wasm's JS interop |
 | 5 | Permissions | Deno's `--allow-net` style permissions; WASI's capability model |
-| 8 | Packages from git, lockfiles | Gleam's `hexpm` and `dependency`; Go modules; Deno's imports |
+| 8 | Packages from npm, lockfiles | Gleam's `hexpm` and `dependency`; Go modules; Deno's imports |
 | All | Language change process | [rust-lang/rfcs](https://github.com/rust-lang/rfcs); [swiftlang/swift-evolution](https://github.com/swiftlang/swift-evolution) (proposal templates) |
 | All | A C#-style compiler | [dotnet/roslyn](https://github.com/dotnet/roslyn) (syntax trees, diagnostics, code fixes as a first-class API) |
 

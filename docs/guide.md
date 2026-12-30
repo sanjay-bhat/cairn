@@ -616,7 +616,7 @@ Everything below comes after the first release, in the order people ask for it. 
 |---|---|---|
 | 8.1 | The rules for two packages in one program | Two strangers add the same method to `string`. Whose is meant? Settled before anybody can publish one |
 | 8.2 | What a package may do | Nothing, unless your `cairn.toml` says so |
-| 8.3 | `cairn add`, `cairn update`, `cairn.lock` | Packages are source, kept on npm ([decision 0144](decisions/0144-phase-8-plan.md)). If an update suddenly wants `Net`, it is refused until you approve it |
+| 8.3 | `cairn add`, `cairn update`, `cairn.lock` | Packages are source, kept on npm ([decision 0144](decisions/0144-phase-8-plan.md)). If an update suddenly wants `Net`, it is refused until you approve it ([decision 0147](decisions/0147-getting-a-package.md)) |
 | 8.4 | `cairn publish` | Share one, and find out before anybody else does that you broke it |
 | 8.5 | The server's memory | No more than TypeScript's |
 

@@ -817,6 +817,16 @@ fn cairn_version(v: &str) -> Option<[u32; 3]> {
     Some(out)
 }
 
+/// Whether this Cairn is one that a package works with which needs `least` (`0.2`). A build of
+/// no release can't tell, and takes it.
+pub fn works_with(least: &str) -> bool {
+    let this = cairn_version(crate::VERSION).filter(|_| crate::VERSION != "0.0.0");
+    match (cairn_version(least), this) {
+        (Some(least), Some(this)) => least <= this,
+        (least, _) => least.is_some(),
+    }
+}
+
 /// The Cairn `[package]` names, read before the rest of the file: a project for a later one
 /// may have lines this one can't read, and what is wrong is the version, not the line.
 fn written_for(
@@ -1461,7 +1471,7 @@ mod tests {
             ("uses = [\"Net\"]", "limit nothing"),
             (
                 "[dependencies]\nx = \"y\"",
-                "names a package and its folder",
+                "names a package and its version, or its folder",
             ),
             ("[llm]", "a name of its own"),
             ("nmae = \"q\"", "did you mean `name`?"),

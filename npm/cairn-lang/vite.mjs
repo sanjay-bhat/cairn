@@ -239,6 +239,7 @@ export default function cairn(options = {}) {
         // Its pinned npm modules, held to what npm installed (decision 0068).
         Object.assign(p, await installed(root, p.manifest, await compile()));
         this.addWatchFile(join(root, "package-lock.json"));
+        if (p.cairnLock !== undefined) this.addWatchFile(join(root, "cairn.lock"));
         request = { project: p, pins: true };
       } else {
         this.addWatchFile(id);

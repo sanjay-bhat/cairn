@@ -46,9 +46,17 @@ A script that runs it at night should mind the 1. It is the only one who will.
 - **1** when the project has an error, or no `[database]`, or Node is too old.
 - **2** when it was asked wrongly.
 
+## `cairn add`, `update`, `remove` and `fetch`
+
+- **0** when `cairn.toml`, `cairn.lock` and the packages' files are as was asked. `cairn update` with no name also ends with 0 when it left a package as it was because the new version asks for more, and says which.
+- **1** when it can't be done: no such package or version, one that isn't Cairn's, one that is younger than the week, two lines that no version fits, a version you asked for by its package's name that wants more than its line allows, an archive that isn't what the registry said, no answer from the registry, no Node. Nothing is changed then, neither file nor folder.
+- **2** when it was asked wrongly.
+
+`cairn fetch` is the one for CI. It gets what `cairn.lock` names and never writes to it ([chapter 6](../spec/06-modules-and-packages.md#packages-from-the-registry)).
+
 ## `cairn test`
 
-Every test it could run has to pass, and every file has to build. A file's evals are built and not run, and it says how many there are. A test that allows itself what this run doesn't grant is counted as not run, and is no failure.
+Every test it could run has to pass, and every file has to build. A file's evals are built and not run, and it says how many there are. A test that allows itself what this run doesn't grant is counted as not run, and is no failure. A package's own tests are left alone unless its folder is named, which is said and not counted.
 
 ## `cairn test --record`
 

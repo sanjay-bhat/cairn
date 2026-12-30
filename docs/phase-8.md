@@ -21,8 +21,8 @@ It ends with a security audit and a readiness score by independent agents, as ev
 | Milestone | Status |
 |---|---|
 | M1. The rules | Built, 30 December 2026 ([decision 0145](decisions/0145-two-packages-in-one-program.md)) |
-| M2. What a package may do | Built, 30 December 2026 ([decision 0146](decisions/0146-what-a-package-may-do.md)). An agent that tries to get round it comes next |
-| M3. Getting one | Not begun |
+| M2. What a package may do | Built, 30 December 2026 ([decision 0146](decisions/0146-what-a-package-may-do.md)), and attacked the same day by an agent set to get round it. It couldn't from inside a program. It could with a test: `cairn test` ran a package's own tests with what the package had granted them, and doesn't any more |
+| M3. Getting one | Built, 30 December 2026 ([decision 0147](decisions/0147-getting-a-package.md)) |
 | M4. Giving one | Not begun |
 | M5. The server's memory | Not begun |
 

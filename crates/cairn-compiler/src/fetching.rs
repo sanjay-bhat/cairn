@@ -1,0 +1,1767 @@
+//! `cairn add`, `update`, `remove` and `fetch` (decision 0147): which packages a program gets,
+//! in which versions, and what is said of them.
+//!
+//! Pure, and asked again until it is done: `step` is given what is known so far, and says
+//! either what else it needs from npm's registry or what to write. So the native command and
+//! npm's reach the same answer, and nothing here can reach a network.
+
+use crate::check::ty::covers;
+use crate::json::{obj, Value};
+use crate::lock::{self, contents, folder, key, quoted, Lock, Locked, Version};
+use crate::manifest::{self, Manifest, Source};
+use crate::packages::{is_package, Dependency};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Does {
+    Add,
+    Update,
+    Remove,
+    Fetch,
+}
+
+/// How long a version is out before it is taken without being named: of the attacks that the
+/// research lists, most were found within it.
+pub const WAIT: u32 = 7;
+
+impl Does {
+    pub const ALL: [Does; 4] = [Does::Add, Does::Update, Does::Remove, Does::Fetch];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Does::Add => "add",
+            Does::Update => "update",
+            Does::Remove => "remove",
+            Does::Fetch => "fetch",
+        }
+    }
+
+    pub fn usage(self) -> &'static str {
+        match self {
+            Does::Add => "cairn add <package>[@<version>]... [--allow <capability or JavaScript file>]... [--wait <days>]",
+            Does::Update => "cairn update [<package>[@<version>]]... [--allow <capability or JavaScript file>]... [--wait <days>]",
+            Does::Remove => "cairn remove <package>...",
+            Does::Fetch => "cairn fetch",
+        }
+    }
+}
+
+/// What was asked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+    pub does: Does,
+    pub packages: Vec<(String, Option<Version>)>,
+    /// What the package's line is to allow, beside what it does.
+    pub uses: Vec<String>,
+    pub modules: Vec<String>,
+    /// In days.
+    pub wait: u32,
+}
+
+/// Reads what follows the command. What is wrong with it is told in full.
+pub fn asked(does: Does, args: &[String]) -> Result<Asked, String> {
+    let wrong = |why: String| Err(format!("error: {why}\nUsage: {}\n", does.usage()));
+    let mut asked = Asked {
+        does,
+        packages: Vec::new(),
+        uses: Vec::new(),
+        modules: Vec::new(),
+        wait: WAIT,
+    };
+    let takes = matches!(does, Does::Add | Does::Update);
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--allow" if takes => match rest.next() {
+                Some(one) if one.starts_with("./") || is_package(one) => {
+                    asked.modules.push(one.clone())
+                }
+                Some(one) => match crate::packages::may_use(one) {
+                    Ok(()) => asked.uses.push(one.clone()),
+                    Err(why) => return wrong(format!("in `--allow`, {why}")),
+                },
+                None => return wrong("`--allow` takes a capability, as in `--allow \"Net(api.example.com)\"`, or a JavaScript file of the package's, as in `--allow ./js/shapes.mjs`".into()),
+            },
+            "--wait" if takes => match rest.next().and_then(|d| d.parse().ok()) {
+                Some(days) if days <= 365 => asked.wait = days,
+                _ => return wrong("`--wait` takes a number of days, up to 365, like `--wait 7`".into()),
+            },
+            a if a.starts_with('-') => return wrong(format!("unknown option `{a}`")),
+            a if does == Does::Fetch => {
+                return wrong(format!("`cairn fetch` gets every package that `cairn.lock` lists, and takes no name: not `{a}`"))
+            }
+            a => {
+                // The `@` of a scope is the first character, and never that of a version.
+                let at = a.char_indices().skip(1).find(|(_, c)| *c == '@');
+                let (name, version) = match at {
+                    Some((i, _)) => (&a[..i], Some(&a[i + 1..])),
+                    None => (a, None),
+                };
+                if !is_package(name) {
+                    return wrong(format!("`{name}` isn't a package's name: lower-case letters, digits, `-`, `_` and `.`, maybe after a scope, like `slugs` or `@acme/slugs`"));
+                }
+                let version = match version {
+                    Some(v) if takes => match Version::read(v) {
+                        Some(v) => Some(v),
+                        None => return wrong(format!("a version is three numbers, as in `{name}@1.2.0`, not `{v}`")),
+                    },
+                    Some(_) => return wrong(format!("`cairn remove` takes a package's name alone: `{name}`")),
+                    None => None,
+                };
+                if asked.packages.iter().any(|(n, _)| n == name) {
+                    return wrong(format!("`{name}` is there twice"));
+                }
+                asked.packages.push((name.to_string(), version));
+            }
+        }
+    }
+    if asked.packages.is_empty() && matches!(does, Does::Add | Does::Remove) {
+        return wrong(format!(
+            "say which package `cairn {}` is about",
+            does.name()
+        ));
+    }
+    if asked.packages.len() != 1 && !(asked.uses.is_empty() && asked.modules.is_empty()) {
+        return wrong("`--allow` is about one package: name that one".into());
+    }
+    Ok(asked)
+}
+
+/// A version of a package, as the registry has it.
+#[derive(Clone, Debug)]
+pub struct Published {
+    pub version: Version,
+    /// When, in seconds since 1970, by the registry's clock.
+    pub at: i64,
+    pub integrity: String,
+    /// Where its archive is.
+    pub archive: String,
+    /// The oldest Cairn it works with, if it is a Cairn package: `engines` in its
+    /// `package.json` has a `cairn`.
+    pub needs: Option<String>,
+    pub deprecated: bool,
+}
+
+/// A package's folder, as it is on the disk now.
+#[derive(Clone, Debug, Default)]
+pub struct Folder {
+    pub manifest: String,
+    /// Every file, with its SHA-256 in hexadecimal.
+    pub files: Vec<(String, String)>,
+    /// The text of each `.crn` file under its `src`, by its path.
+    pub sources: Vec<(String, String)>,
+}
+
+/// What is known so far.
+#[derive(Default)]
+pub struct World {
+    /// The program's `cairn.toml`, and how a message shows it.
+    pub manifest: String,
+    pub shown: String,
+    pub lock: Option<String>,
+    /// The `cairn.toml` of each package that is a folder, in the same way.
+    pub folders: Vec<(String, String)>,
+    /// What the registry has of each package that was asked for. An empty list: nothing.
+    pub registry: HashMap<String, Vec<Published>>,
+    pub packages: HashMap<(String, Version), Folder>,
+    /// Those that the registry gave during this command.
+    pub got: BTreeSet<(String, Version)>,
+    /// Seconds since 1970.
+    pub now: i64,
+}
+
+/// An archive to get, and what it has to be.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Get {
+    pub name: String,
+    pub version: Version,
+    pub integrity: String,
+    /// Where it is, if the registry was asked. A lock has only its hash.
+    pub archive: Option<String>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Done {
+    /// What to write, where it isn't what is there already.
+    pub manifest: Option<String>,
+    pub lock: Option<String>,
+    /// The folders of the packages the program has now, from its own.
+    pub keep: Vec<String>,
+    pub said: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Step {
+    /// What the registry has to be asked for, and then `step` again.
+    Ask {
+        packages: Vec<String>,
+        get: Vec<Get>,
+    },
+    Done(Done),
+}
+
+/// A package that something in the program wants, and who.
+struct Wanted {
+    name: String,
+    version: Version,
+    by: String,
+}
+
+/// What a package's code asks for: each capability with the functions that use it, and its
+/// JavaScript.
+#[derive(Default)]
+struct Asks {
+    uses: BTreeMap<String, Vec<String>>,
+    modules: Vec<String>,
+}
+
+type Chosen = BTreeMap<String, Version>;
+
+/// The next thing to do. An `Err` is what to say where nothing is done: nothing is written.
+pub fn step(asked: &Asked, w: &World) -> Result<Step, String> {
+    let lock = match &w.lock {
+        None => None,
+        Some(text) => Some(Lock::read(text).map_err(|why| format!("cairn.lock: {why}"))?),
+    };
+    // Those that ask for more than they did stay as they are, where nobody named them.
+    let mut held: BTreeMap<String, String> = BTreeMap::new();
+    loop {
+        let plan = Plan {
+            asked,
+            w,
+            lock: lock.as_ref(),
+            held: &held,
+            need: Need::default(),
+            notes: Vec::new(),
+        };
+        match plan.run()? {
+            Ran::Step(step) => return Ok(step),
+            Ran::Hold(name, why) => {
+                held.insert(name, why);
+            }
+        }
+    }
+}
+
+enum Ran {
+    Step(Step),
+    Hold(String, String),
+}
+
+#[derive(Default)]
+struct Need {
+    packages: BTreeSet<String>,
+    get: Vec<Get>,
+}
+
+struct Plan<'a> {
+    asked: &'a Asked,
+    w: &'a World,
+    lock: Option<&'a Lock>,
+    held: &'a BTreeMap<String, String>,
+    need: Need,
+    notes: Vec<String>,
+}
+
+impl Plan<'_> {
+    fn run(mut self) -> Result<Ran, String> {
+        let mut m = manifest::read(&self.w.manifest, &self.w.shown).map_err(String::from)?;
+        let mut text = self.w.manifest.clone();
+        let does = self.asked.does;
+        let before = m.dependencies.clone();
+        match does {
+            Does::Fetch => return self.fetch(&m).map(Ran::Step),
+            Does::Remove => self.remove(&mut m, &mut text)?,
+            Does::Add | Does::Update => self.choose(&mut m, &mut text)?,
+        }
+        if let Some(step) = self.asks() {
+            return Ok(Ran::Step(step));
+        }
+        // Everything that anything asks for, and what each of those asks for in turn.
+        let mut wanted = self.roots(&m)?;
+        let mut newest = Chosen::new();
+        let mut seen = BTreeSet::new();
+        let mut i = 0;
+        while i < wanted.len() {
+            let (name, version) = (wanted[i].name.clone(), wanted[i].version);
+            i += 1;
+            let most = newest.entry(name.clone()).or_insert(version);
+            *most = version.max(*most);
+            if seen.insert((name.clone(), version)) {
+                wanted.extend(self.wants(&name, version, &wanted[i - 1].by)?);
+            }
+        }
+        if let Some(step) = self.asks() {
+            return Ok(Ran::Step(step));
+        }
+        // The same again with the one version of each that is left: what an older one asked
+        // for is nobody's any more.
+        let mut chosen = Chosen::new();
+        let mut wanted = self.roots(&m)?;
+        let mut by: HashMap<String, Wanted> = HashMap::new();
+        let mut i = 0;
+        while i < wanted.len() {
+            let one = Wanted {
+                name: wanted[i].name.clone(),
+                version: wanted[i].version,
+                by: wanted[i].by.clone(),
+            };
+            i += 1;
+            let version = newest[&one.name];
+            if let Some(other) = by.get(&one.name) {
+                if !one.version.fits(other.version) {
+                    return Err(format!(
+                        "`{}` is wanted twice, in versions that don't go together: {} by {}, and {} by {}. A program has one version of a package.\nhelp: a newer version of one of the two may agree with the other: `cairn update`",
+                        one.name, other.version, other.by, one.version, one.by
+                    ));
+                }
+            }
+            if chosen.insert(one.name.clone(), version).is_none() {
+                wanted.extend(self.wants(&one.name, version, &one.by)?);
+                by.insert(one.name.clone(), one);
+            }
+        }
+        // `newest` may be of another line than what is left asks for.
+        for (name, version) in &chosen {
+            let one = &by[name];
+            if !version.fits(one.version) {
+                return Err(format!(
+                    "`{name}` is wanted at {} by {}, and at {version} by a version of a package that this program doesn't use: `cairn update` may find ones that go together",
+                    one.version, one.by
+                ));
+            }
+        }
+        self.old_enough(&chosen, &by)?;
+        if let Some(step) = self.asks() {
+            return Ok(Ran::Step(step));
+        }
+        self.finish(&m, &before, text, &chosen, &by)
+    }
+
+    fn asks(&mut self) -> Option<Step> {
+        let packages: Vec<String> = std::mem::take(&mut self.need.packages)
+            .into_iter()
+            .collect();
+        let get = std::mem::take(&mut self.need.get);
+        (!packages.is_empty() || !get.is_empty()).then_some(Step::Ask { packages, get })
+    }
+
+    /// What the registry has of `name`, or nothing yet: then it is asked.
+    fn published(&mut self, name: &str) -> Result<Option<&[Published]>, String> {
+        let w = self.w;
+        match w.registry.get(name) {
+            None => {
+                self.need.packages.insert(name.to_string());
+                Ok(None)
+            }
+            Some(all) if all.is_empty() => Err(format!("npm's registry has no package `{name}`\nhelp: is it spelt as its author spells it? A name that a model made up is often free for anybody to take, so look at who publishes a package before you add it")),
+            Some(all) => Ok(Some(all)),
+        }
+    }
+
+    /// The version of `name` to take where nobody names one: the newest that is old enough,
+    /// is a Cairn package and works with this Cairn, and with `like` where that is given.
+    fn newest(&mut self, name: &str, like: Option<Version>) -> Result<Option<Version>, String> {
+        let (now, wait) = (self.w.now, self.asked.wait);
+        let Some(all) = self.published(name)? else {
+            return Ok(None);
+        };
+        if all.iter().all(|p| p.needs.is_none()) {
+            return Err(not_cairns(name));
+        }
+        let mut all: Vec<Published> = all.iter().filter(|p| p.needs.is_some()).cloned().collect();
+        all.sort_by_key(|p| std::cmp::Reverse(p.version));
+        let mut notes = Vec::new();
+        let mut found = None;
+        for p in &all {
+            let v = p.version;
+            if like.is_some_and(|l| v <= l) {
+                break;
+            }
+            if like.is_some_and(|l| !v.fits(l)) {
+                notes.push(format!(
+                    "{v} is out, and may ask for changes to your code: `cairn update {name}@{v}`"
+                ));
+                continue;
+            }
+            let needs = p.needs.as_deref().unwrap_or("");
+            if p.deprecated {
+                notes.push(format!("{v} is out, and its author advises against it"));
+            } else if !manifest::works_with(needs) {
+                notes.push(format!("{v} is out, and needs Cairn {needs}"));
+            } else if days(now, p.at) < i64::from(wait) {
+                notes.push(format!("{v} is out, published {}, and a new version waits {wait} days, because most that turn out to be poisoned are found by then. To take it now, name it: `cairn {} {name}@{v}`", ago(now, p.at), self.asked.does.name()));
+            } else {
+                found = Some(v);
+                break;
+            }
+        }
+        // One line for each reason is enough, and the newest comes first.
+        notes.truncate(3);
+        if found.is_none() && like.is_none() {
+            return Err(format!(
+                "no version of `{name}` can be taken yet:\n  {}",
+                notes.join("\n  ")
+            ));
+        }
+        let says = notes.into_iter().map(|n| format!("`{name}` {n}"));
+        self.notes.extend(says);
+        Ok(found.or(like))
+    }
+
+    /// Puts what was asked for into the manifest.
+    fn choose(&mut self, m: &mut Manifest, text: &mut String) -> Result<(), String> {
+        let adds = self.asked.does == Does::Add;
+        let named = !self.asked.packages.is_empty();
+        let targets = match named {
+            true => self.asked.packages.clone(),
+            false => (m.dependencies.iter())
+                .filter(|d| d.version.is_some())
+                .map(|d| (d.name.clone(), None))
+                .collect(),
+        };
+        if targets.is_empty() {
+            return Err(format!(
+                "{}: no package here comes from the registry, so there is nothing to update",
+                self.w.shown
+            ));
+        }
+        for (name, asked_for) in targets {
+            let place = m.dependencies.iter().position(|d| d.name == name);
+            let have = place.and_then(|i| m.dependencies[i].version);
+            let locked = self.lock.and_then(|l| l.get(&name)).map(|l| l.version);
+            if place.is_some() && have.is_none() {
+                return Err(format!("{}: `{name}` is a folder here, `{}`: take that line out first if you want the published one", self.w.shown, m.dependencies[place.unwrap_or(0)].path));
+            }
+            if adds && have.is_some() && asked_for.is_none() {
+                return Err(format!("{}: `{name}` is there already, at {}: `cairn update {name}` looks for a newer one", self.w.shown, have.unwrap_or(Version(0, 0, 0))));
+            }
+            if !adds && have.is_none() && locked.is_none() {
+                return Err(format!(
+                    "{}: this project has no package `{name}`: `cairn add {name}` adds one",
+                    self.w.shown
+                ));
+            }
+            let version = match (self.held.contains_key(&name), asked_for) {
+                (true, _) => have.or(locked),
+                (_, Some(v)) => {
+                    let Some(all) = self.published(&name)? else {
+                        continue;
+                    };
+                    let Some(p) = all.iter().find(|p| p.version == v) else {
+                        let mut has: Vec<Version> = all.iter().map(|p| p.version).collect();
+                        has.sort();
+                        let last: Vec<String> =
+                            has.iter().rev().take(5).map(Version::to_string).collect();
+                        return Err(format!(
+                            "npm's registry has no `{name}` {v}: the newest it has are {}",
+                            last.join(", ")
+                        ));
+                    };
+                    if p.needs.is_none() {
+                        return Err(not_cairns(&name));
+                    }
+                    Some(v)
+                }
+                (_, None) => self.newest(&name, have.max(locked))?,
+            };
+            let Some(version) = version else { continue };
+            match place {
+                Some(i) => {
+                    m.dependencies[i].version = Some(version);
+                    set_version(text, &name, version);
+                }
+                None => {
+                    m.dependencies.push(Dependency {
+                        name: name.clone(),
+                        version: Some(version),
+                        ..Dependency::default()
+                    });
+                    insert(
+                        text,
+                        &format!("{} = {{ version = \"{version}\" }}", key(&name)),
+                    );
+                }
+            }
+            let d = m.dependencies.iter_mut().find(|d| d.name == name);
+            let Some(d) = d else { continue };
+            for (new, old, what) in [
+                (&self.asked.uses, &mut d.uses, "uses"),
+                (&self.asked.modules, &mut d.modules, "modules"),
+            ] {
+                let more: Vec<String> = new.iter().filter(|n| !old.contains(n)).cloned().collect();
+                if !more.is_empty() {
+                    old.extend(more);
+                    set_list(text, &name, what, old);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn remove(&mut self, m: &mut Manifest, text: &mut String) -> Result<(), String> {
+        for (name, _) in &self.asked.packages {
+            let Some(i) = m.dependencies.iter().position(|d| d.name == *name) else {
+                let shown = &self.w.shown;
+                return Err(match self.lock.and_then(|l| l.get(name)) {
+                    Some(_) => format!("{shown}: `{name}` isn't in this file: a package that you use brings it, and it goes when that does"),
+                    None => format!("{shown}: this project has no package `{name}`"),
+                });
+            };
+            m.dependencies.remove(i);
+            take_out(text, name);
+        }
+        Ok(())
+    }
+
+    /// What the program and its folders ask of the registry.
+    fn roots(&self, m: &Manifest) -> Result<Vec<Wanted>, String> {
+        let wants = |m: &Manifest, by: &str| -> Vec<Wanted> {
+            let all = m.dependencies.iter();
+            all.filter_map(|d| {
+                Some(Wanted {
+                    name: d.name.clone(),
+                    version: d.version?,
+                    by: format!("`{by}`"),
+                })
+            })
+            .collect()
+        };
+        let mut out = wants(m, &self.w.shown);
+        for (shown, text) in &self.w.folders {
+            let theirs = manifest::read(text, shown).map_err(String::from)?;
+            out.extend(wants(&theirs, shown));
+        }
+        Ok(out)
+    }
+
+    /// The folder of `name` at `version`, if it is here and is what it has to be. If not, it
+    /// is asked for.
+    fn folder_of(&mut self, name: &str, version: Version) -> Result<Option<&Folder>, String> {
+        let at = (name.to_string(), version);
+        let locked = self
+            .lock
+            .and_then(|l| l.get(name))
+            .filter(|l| l.version == version);
+        if let Some(there) = self.w.packages.get(&at) {
+            let same = locked.map(|l| l.contents == contents(&there.files));
+            if same == Some(true) || (same.is_none() && self.w.got.contains(&at)) {
+                return Ok(Some(there));
+            }
+            if self.w.got.contains(&at) {
+                return Err(format!("what the registry has as `{name}` {version} isn't what `cairn.lock` says it is, though its archive has the right hash: the lock was changed by hand. Take the file as your project's history has it"));
+            }
+        }
+        let get = match locked {
+            Some(l) => Get {
+                name: at.0,
+                version,
+                integrity: l.integrity.clone(),
+                archive: None,
+            },
+            None => {
+                let Some(all) = self.published(name)? else {
+                    return Ok(None);
+                };
+                let Some(p) = all.iter().find(|p| p.version == version) else {
+                    return Err(format!("npm's registry has no `{name}` {version}"));
+                };
+                if p.needs.is_none() {
+                    return Err(not_cairns(name));
+                }
+                if !lock::is_integrity(&p.integrity) {
+                    return Err(format!("npm's registry gives no strong hash (sha512) for `{name}` {version}, so there is nothing to hold it to"));
+                }
+                Get {
+                    name: at.0,
+                    version,
+                    integrity: p.integrity.clone(),
+                    archive: Some(p.archive.clone()),
+                }
+            }
+        };
+        if !self.need.get.contains(&get) {
+            self.need.get.push(get);
+        }
+        Ok(None)
+    }
+
+    /// What the package `name` at `version`, which `by` asked for, asks for itself.
+    fn wants(&mut self, name: &str, version: Version, by: &str) -> Result<Vec<Wanted>, String> {
+        let Some(there) = self.folder_of(name, version)? else {
+            return Ok(Vec::new());
+        };
+        let shown = format!("{name} {version}");
+        let m = read_theirs(there, name, version, by)?;
+        let theirs = m.dependencies.into_iter();
+        theirs
+            .map(|d| match d.version {
+                Some(version) => Ok(Wanted {
+                    name: d.name,
+                    version,
+                    by: format!("`{shown}`"),
+                }),
+                None => Err(format!("`{shown}` names `{}` by a folder, and it came from the registry without one: its author has to publish it again", d.name)),
+            })
+            .collect()
+    }
+
+    /// Refuses a version that is new here and to the world, unless it was named.
+    fn old_enough(&mut self, chosen: &Chosen, by: &HashMap<String, Wanted>) -> Result<(), String> {
+        let (now, wait) = (self.w.now, self.asked.wait);
+        for (name, version) in chosen {
+            let locked = self.lock.and_then(|l| l.get(name));
+            let named = self
+                .asked
+                .packages
+                .contains(&(name.clone(), Some(*version)));
+            if named || locked.is_some_and(|l| l.version == *version) {
+                continue;
+            }
+            let Some(all) = self.published(name)? else {
+                continue;
+            };
+            let at = all.iter().find(|p| p.version == *version).map(|p| p.at);
+            let Some(at) = at.filter(|at| days(now, *at) < i64::from(wait)) else {
+                continue;
+            };
+            return Err(format!(
+                "`{name}` {version}, which {} asks for, was published {}, and a new version waits {wait} days, because most that turn out to be poisoned are found by then\nhelp: to take it now, say `--wait {}`",
+                by[name].by,
+                ago(now, at),
+                days(now, at).max(0)
+            ));
+        }
+        Ok(())
+    }
+
+    fn fetch(mut self, m: &Manifest) -> Result<Step, String> {
+        let mut any = false;
+        for d in &m.dependencies {
+            any |= d.version.is_some();
+            lock::leads(d, self.lock, &self.w.shown, false).map_err(String::from)?;
+        }
+        for (shown, text) in &self.w.folders {
+            let theirs = manifest::read(text, shown).map_err(String::from)?;
+            for d in &theirs.dependencies {
+                any |= d.version.is_some();
+                lock::leads(d, self.lock, shown, false).map_err(String::from)?;
+            }
+        }
+        let all = self.lock.map_or(Vec::new(), |l| l.packages.clone());
+        for l in &all {
+            self.folder_of(&l.name, l.version)?;
+        }
+        if let Some(step) = self.asks() {
+            return Ok(step);
+        }
+        let got = self.w.got.len();
+        let said = match (any, got) {
+            (false, 0) => {
+                "No package here comes from the registry: there is nothing to fetch.\n".to_string()
+            }
+            (_, 0) => format!(
+                "{} here already, and as `cairn.lock` says.\n",
+                count(all.len(), "package is", "packages are")
+            ),
+            _ => format!(
+                "Fetched {}, as `cairn.lock` says.\n",
+                count(got, "package", "packages")
+            ),
+        };
+        Ok(Step::Done(Done {
+            keep: all.iter().map(|l| folder(&l.name, l.version)).collect(),
+            said,
+            ..Done::default()
+        }))
+    }
+
+    fn finish(
+        mut self,
+        m: &Manifest,
+        before: &[Dependency],
+        text: String,
+        chosen: &Chosen,
+        by: &HashMap<String, Wanted>,
+    ) -> Result<Ran, String> {
+        let mut new = Lock::default();
+        let mut said = String::new();
+        let mut others = Vec::new();
+        for (name, version) in chosen {
+            let old = self.lock.and_then(|l| l.get(name));
+            let integrity = match old.filter(|l| l.version == *version) {
+                Some(l) => l.integrity.clone(),
+                None => {
+                    let all = self.published(name)?.unwrap_or(&[]);
+                    let p = all.iter().find(|p| p.version == *version);
+                    p.map_or(String::new(), |p| p.integrity.clone())
+                }
+            };
+            let Some(there) = self.folder_of(name, *version)? else {
+                return Err(format!("`{name}` {version} wasn't read"));
+            };
+            let theirs = read_theirs(there, name, *version, &by[name].by)?;
+            let asks = asks_of(there, &theirs, name)?;
+            let one = Locked {
+                name: name.clone(),
+                version: *version,
+                integrity,
+                contents: contents(&there.files),
+                uses: asks.uses.keys().cloned().collect(),
+                modules: asks.modules.clone(),
+            };
+            let line = m.dependencies.iter().find(|d| d.name == *name);
+            let line = line.filter(|d| d.version.is_some());
+            let changed = old.is_none_or(|l| l.version != *version);
+            if let (Some(old), Some(line), true) = (old, line, changed) {
+                let more = grown(old, &one, line, &self.asked.uses, &self.asked.modules);
+                let named = self
+                    .asked
+                    .packages
+                    .contains(&(name.clone(), Some(*version)));
+                if !more.is_empty() && !named {
+                    let why = wants_more(name, old.version, *version, &more, &asks);
+                    if self.asked.packages.iter().any(|(n, _)| n == name) {
+                        return Err(why);
+                    }
+                    return Ok(Ran::Hold(name.clone(), why));
+                }
+            }
+            let when = self.w.registry.get(name).and_then(|all| {
+                let p = all.iter().find(|p| p.version == *version)?;
+                Some(format!(", published {}", ago(self.w.now, p.at)))
+            });
+            let when = when.unwrap_or_default();
+            let was = before
+                .iter()
+                .any(|d| d.name == *name && d.version.is_some());
+            let more = !self.asked.uses.is_empty() || !self.asked.modules.is_empty();
+            let named = self.asked.packages.iter().any(|(n, _)| n == name);
+            match (line, old.map(|l| l.version).filter(|_| changed)) {
+                (Some(line), then) if changed || !was || (named && more) => {
+                    said.push_str(&match then {
+                        Some(then) => format!("{name} {then} -> {version}{when}.\n"),
+                        None if changed => format!("Added {name} {version}{when}.\n"),
+                        None => {
+                            format!("{name} {version} is in `cairn.toml` with the line below.\n")
+                        }
+                    });
+                    said.push_str(&describe(line, &asks));
+                }
+                (None, then) if was => {
+                    let then = then.map_or(String::new(), |v| format!(" (it was {v})"));
+                    let by = &by[name].by;
+                    said.push_str(&format!("Took {name} out of `cairn.toml`. It stays, for {by}, at {version}{then}.\n"));
+                }
+                (None, Some(then)) => others.push(format!(
+                    "{name} {then} -> {version}{when}, for {}",
+                    by[name].by
+                )),
+                (None, None) if changed => {
+                    others.push(format!("{name} {version}{when}, for {}", by[name].by))
+                }
+                _ => {}
+            }
+            new.packages.push(one);
+        }
+        for one in &others {
+            said.push_str(&format!("With it: {one}\n"));
+        }
+        let gone: Vec<&Locked> = self.lock.map_or(Vec::new(), |l| {
+            l.packages
+                .iter()
+                .filter(|p| !chosen.contains_key(&p.name))
+                .collect()
+        });
+        for l in gone {
+            said.push_str(&format!("Took out {} {}.\n", l.name, l.version));
+        }
+        for d in before.iter().filter(|d| d.version.is_none()) {
+            if !m.dependencies.iter().any(|now| now.name == d.name) {
+                said.push_str(&format!(
+                    "Took out {}. Its folder, `{}`, is as it was.\n",
+                    d.name, d.path
+                ));
+            }
+        }
+        if said.is_empty() && self.held.is_empty() {
+            said.push_str("Every package is the newest there is to take.\n");
+        }
+        for why in self.held.values() {
+            said.push_str(&format!("{why}\n"));
+        }
+        for note in &self.notes {
+            said.push_str(&format!("{note}\n"));
+        }
+        let keep = new
+            .packages
+            .iter()
+            .map(|l| folder(&l.name, l.version))
+            .collect();
+        // A program with none left has no lock.
+        let lock = new.write();
+        let lock = match new.packages.is_empty() && self.w.lock.is_none() {
+            true => None,
+            false => Some(lock).filter(|l| Some(l) != self.w.lock.as_ref()),
+        };
+        Ok(Ran::Step(Step::Done(Done {
+            manifest: (text != self.w.manifest).then_some(text),
+            lock,
+            keep,
+            said,
+        })))
+    }
+}
+
+fn not_cairns(name: &str) -> String {
+    format!("`{name}` on npm isn't a Cairn package. If it is JavaScript that you want to call, it goes under `[modules]` in `cairn.toml`, with its version and its hash: spec chapter 7, \"JavaScript interop\"")
+}
+
+/// The manifest of a package that was fetched, held to be the one that was asked for.
+fn read_theirs(there: &Folder, name: &str, version: Version, by: &str) -> Result<Manifest, String> {
+    let shown = format!("{name} {version}, cairn.toml");
+    let m = manifest::read(&there.manifest, &shown)
+        .map_err(|b| format!("{}\n{by} asks for it", String::from(b)))?;
+    if m.name != name || m.version.as_deref() != Some(&version.to_string()) {
+        return Err(format!(
+            "what the registry has as `{name}` {version} calls itself `{}` {} in its own `cairn.toml`, so it isn't taken",
+            m.name,
+            m.version.as_deref().unwrap_or("without a version")
+        ));
+    }
+    Ok(m)
+}
+
+/// What a package's files say they use, whether or not anybody allows it. Read from each
+/// `uses`, so nothing has to be compiled, and nothing in a package can hide one: a function
+/// that uses more than it says doesn't compile.
+fn asks_of(there: &Folder, m: &Manifest, name: &str) -> Result<Asks, String> {
+    let mut asks = Asks::default();
+    let mut own: BTreeMap<String, String> = BTreeMap::new();
+    let mut found: Vec<(String, String)> = Vec::new();
+    for (path, text) in &there.sources {
+        // Its own program, if it has one, is nobody's but its own.
+        if path == "src/main.crn" {
+            continue;
+        }
+        let file = crate::syntax::parse_file(text).0;
+        for (capability, parent) in crate::reach::declared_in(&file) {
+            own.insert(capability, parent);
+        }
+        found.extend(crate::reach::uses_in(&file));
+    }
+    let root = crate::packages::namespace_of(name);
+    for (capability, by) in found {
+        let ours = capability.split('.').next() == root.split('.').next();
+        let shown = match own.get(&capability) {
+            Some(parent) => format!("{capability}: {parent}"),
+            // A group of its own: `Stripe` for `Stripe.Read` and `Stripe.Refund`.
+            None if ours => {
+                let parent = own.iter().find(|(c, _)| covers(&capability, c));
+                match parent {
+                    Some((_, p)) => format!("{capability}: {p}"),
+                    None => capability.clone(),
+                }
+            }
+            None => capability.clone(),
+        };
+        let all = asks.uses.entry(shown).or_default();
+        if !all.contains(&by) {
+            all.push(by);
+        }
+    }
+    for (_, from) in &m.modules {
+        asks.modules.push(match from {
+            Source::File(path) => path.clone(),
+            Source::Npm(pin) => pin.npm.clone(),
+        });
+    }
+    asks.modules.sort();
+    asks.modules.dedup();
+    Ok(asks)
+}
+
+/// `Net` of `Net(api.example.com)`, and of `Stripe.Read: Net` its own name.
+fn family(one: &str) -> &str {
+    one.split(['(', ':']).next().unwrap_or(one)
+}
+
+/// What `new` asks for that `old` didn't, and that nobody said yes to since. A permission of
+/// the package's own is only as good as what it stands for, so one that stands for something
+/// else now is a new one.
+fn grown(
+    old: &Locked,
+    new: &Locked,
+    line: &Dependency,
+    uses: &[String],
+    modules: &[String],
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for one in new.uses.iter().filter(|u| !old.uses.contains(u)) {
+        let own = one.contains(": ");
+        let yes = match own {
+            true => uses.iter().any(|u| family(u) == family(one)),
+            false => {
+                let before = old.uses.iter().filter(|o| !o.contains(": "));
+                (before.chain(&line.uses).chain(uses)).any(|u| covers(family(u), one))
+            }
+        };
+        if !yes {
+            out.push(one.clone());
+        }
+    }
+    for one in new.modules.iter().filter(|m| !old.modules.contains(m)) {
+        if !line.modules.contains(one) && !modules.contains(one) {
+            out.push(one.clone());
+        }
+    }
+    out
+}
+
+/// A capability as a line can allow it, with something to fill in where it names something.
+fn as_line(one: &str) -> String {
+    match family(one) {
+        "Net" => "Net(api.example.com)".into(),
+        "Env" => "Env(NAME)".into(),
+        "Fs.Read" => "Fs.Read(./data)".into(),
+        "Fs" | "Fs.Write" => "Fs(./data)".into(),
+        "Llm" => "Llm(fast)".into(),
+        // One of its own that stands for the network can be held to a host too.
+        own if one.ends_with(": Net") => format!("{own}(api.example.com)"),
+        other => other.into(),
+    }
+}
+
+/// `Net (in Charge, Refund and 3 more)`
+fn with_places(one: &str, asks: &Asks) -> String {
+    let Some(by) = asks.uses.get(one) else {
+        return format!("the JavaScript `{one}`");
+    };
+    let said = match one.split_once(": ") {
+        Some((own, parent)) => format!("{own}, a narrower {parent}"),
+        None => one.to_string(),
+    };
+    let first: Vec<&str> = by.iter().take(3).map(String::as_str).collect();
+    match by.len().checked_sub(first.len()) {
+        Some(0) | None => format!("{said} (in {})", listed(&first)),
+        Some(more) => format!("{said} (in {} and {more} more)", first.join(", ")),
+    }
+}
+
+fn listed(all: &[&str]) -> String {
+    match all {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+fn wants_more(name: &str, old: Version, new: Version, more: &[String], asks: &Asks) -> String {
+    let each: Vec<String> = more.iter().map(|m| with_places(m, asks)).collect();
+    let each: Vec<&str> = each.iter().map(String::as_str).collect();
+    let allow: Vec<String> = (more.iter())
+        .map(|m| match asks.uses.contains_key(m) {
+            true => format!("--allow \"{}\"", as_line(m)),
+            false => format!("--allow {m}"),
+        })
+        .collect();
+    format!(
+        "`{name}` {new} asks for what {old} didn't: {}. It stays at {old}.\nhelp: if you trust it with that: `cairn update {name} {}`\nhelp: to take it and leave that part of it unusable: `cairn update {name}@{new}`",
+        listed(&each),
+        allow.join(" ")
+    )
+}
+
+/// What a package asks for, and what its line lets it do.
+fn describe(line: &Dependency, asks: &Asks) -> String {
+    let mut out = String::new();
+    let allowed = |one: &str| {
+        let own = family(one);
+        line.uses.iter().any(|u| covers(family(u), own))
+    };
+    let (yes, no): (Vec<&String>, Vec<&String>) = asks.uses.keys().partition(|u| allowed(u));
+    if asks.uses.is_empty() && asks.modules.is_empty() {
+        out.push_str("  It asks for nothing: no network, no files, no settings, no JavaScript.\n");
+    }
+    if !yes.is_empty() {
+        let each: Vec<String> = yes.iter().map(|u| with_places(u, asks)).collect();
+        let each: Vec<&str> = each.iter().map(String::as_str).collect();
+        out.push_str(&format!(
+            "  It uses {}, as far as its line allows: {}.\n",
+            listed(&each),
+            quoted(&line.uses)
+        ));
+    }
+    if !no.is_empty() {
+        let each: Vec<String> = no.iter().map(|u| with_places(u, asks)).collect();
+        let each: Vec<&str> = each.iter().map(String::as_str).collect();
+        let allow: Vec<String> = no.iter().map(|u| as_line(u)).collect();
+        out.push_str(&format!(
+            "  It asks for {}, and its line in cairn.toml doesn't allow that. You can use the rest of it.\n  If you trust it with that, its line can say so: uses = {}\n",
+            listed(&each),
+            quoted(&line.uses.iter().cloned().chain(allow).collect::<Vec<_>>())
+        ));
+    }
+    let (ours, theirs): (Vec<&String>, Vec<&String>) =
+        (asks.modules.iter()).partition(|m| line.modules.contains(m));
+    if !theirs.is_empty() {
+        let all: Vec<String> = line
+            .modules
+            .iter()
+            .cloned()
+            .chain(theirs.iter().map(|m| (*m).clone()))
+            .collect();
+        out.push_str(&format!("  It brings JavaScript, which Cairn can't hold to anything. If you trust that: modules = {}\n", quoted(&all)));
+    }
+    if !ours.is_empty() {
+        out.push_str("  Its line allows its JavaScript, which Cairn can't hold to anything. Read what changed in it.\n");
+    }
+    out
+}
+
+/// Whole days between two times.
+fn days(now: i64, at: i64) -> i64 {
+    (now - at).div_euclid(86_400)
+}
+
+fn ago(now: i64, at: i64) -> String {
+    match days(now, at) {
+        d if d < 0 => "at a time that hasn't come yet".into(),
+        0 => "today".into(),
+        1 => "yesterday".into(),
+        n => format!("{n} days ago"),
+    }
+}
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// The lines of `text` with their line breaks, and whether each is in `[dependencies]`.
+fn lines(text: &str) -> Vec<(bool, String)> {
+    let mut inside = false;
+    text.split_inclusive('\n')
+        .map(|raw| {
+            let line = raw.split('#').next().unwrap_or("").trim();
+            if let Some(rest) = line.strip_prefix('[') {
+                inside = rest.trim_end_matches(']').trim() == "dependencies";
+                return (false, raw.to_string());
+            }
+            (inside, raw.to_string())
+        })
+        .collect()
+}
+
+fn joined(all: Vec<(bool, String)>) -> String {
+    all.into_iter().map(|(_, l)| l).collect()
+}
+
+/// Whether a line of `[dependencies]` is `name`'s.
+fn is_of(line: &str, name: &str) -> bool {
+    let key = line.split('#').next().unwrap_or("").split('=').next();
+    key.is_some_and(|k| k.trim().trim_matches('"') == name)
+}
+
+/// Changes one line of the file and no other character of it.
+fn change(text: &mut String, name: &str, with: impl Fn(&str) -> Option<String>) {
+    let mut all = lines(text);
+    if let Some((_, line)) = all.iter_mut().find(|(inside, l)| *inside && is_of(l, name)) {
+        if let Some(new) = with(line) {
+            *line = new;
+        }
+    }
+    *text = joined(all);
+}
+
+/// The place of what follows `key =` in an inline table.
+fn after(line: &str, key: &str) -> Option<usize> {
+    let mut from = line.find('{')? + 1;
+    while let Some(i) = line[from..].find(key) {
+        let at = from + i;
+        let clear = line[..at].trim_end().ends_with(['{', ',']);
+        let rest = line[at + key.len()..].trim_start();
+        if clear && rest.starts_with('=') {
+            let value = rest[1..].trim_start();
+            return Some(line.len() - value.len());
+        }
+        from = at + key.len();
+    }
+    None
+}
+
+fn set_version(text: &mut String, name: &str, version: Version) {
+    change(text, name, |line| {
+        let at = after(line, "version")? + 1;
+        let end = at + line[at..].find('"')?;
+        Some(format!("{}{version}{}", &line[..at], &line[end..]))
+    });
+}
+
+fn set_list(text: &mut String, name: &str, key: &str, all: &[String]) {
+    change(text, name, |line| {
+        if let Some(at) = after(line, key) {
+            let end = at + line[at..].find(']')? + 1;
+            return Some(format!("{}{}{}", &line[..at], quoted(all), &line[end..]));
+        }
+        let end = line.split('#').next()?.rfind('}')?;
+        let before = line[..end].trim_end().trim_end_matches(',');
+        Some(format!(
+            "{before}, {key} = {} {}",
+            quoted(all),
+            &line[end..]
+        ))
+    });
+}
+
+/// Puts a line at the end of `[dependencies]`, which is made where there is none.
+fn insert(text: &mut String, line: &str) {
+    let mut all = lines(text);
+    let head = |l: &str| {
+        let l = l.split('#').next().unwrap_or("").trim();
+        l.strip_prefix('[')
+            .is_some_and(|r| r.trim_end_matches(']').trim() == "dependencies")
+    };
+    let last = (0..all.len()).rev().find(|&i| {
+        let said = all[i].1.split('#').next().unwrap_or("").trim();
+        head(&all[i].1) || (all[i].0 && !said.is_empty())
+    });
+    let ends = |l: &mut String| {
+        if !l.ends_with('\n') {
+            l.push('\n');
+        }
+    };
+    match last {
+        Some(i) => {
+            ends(&mut all[i].1);
+            all.insert(i + 1, (true, format!("{line}\n")));
+        }
+        None => {
+            if let Some((_, l)) = all.last_mut() {
+                ends(l);
+            }
+            all.push((false, format!("\n[dependencies]\n{line}\n")));
+        }
+    }
+    *text = joined(all);
+}
+
+fn take_out(text: &mut String, name: &str) {
+    let mut all = lines(text);
+    all.retain(|(inside, l)| !(*inside && is_of(l, name)));
+    *text = joined(all);
+}
+
+/// What the registry says, as `registry.mjs` has it: `{"slugs": [{"version": "1.0.0", ...}]}`.
+pub fn told(w: &mut World, versions: &Value) {
+    for (name, all) in versions.as_obj().unwrap_or(&[]) {
+        let each = all.as_array().iter().filter_map(|p| {
+            let text = |k: &str| p.get(k).as_str().map(str::to_string);
+            Some(Published {
+                version: Version::read(p.get("version").as_str()?)?,
+                at: i64::from(p.get("at").as_u32()?),
+                integrity: text("integrity").unwrap_or_default(),
+                archive: text("archive").unwrap_or_default(),
+                needs: text("needs"),
+                deprecated: p.get("deprecated").as_bool() == Some(true),
+            })
+        });
+        w.registry.insert(name.clone(), each.collect());
+    }
+}
+
+/// What npm's command knows so far, which it sends whole with every request.
+pub fn world(p: &Value) -> World {
+    let text = |v: &Value, k: &str| v.get(k).as_str().unwrap_or("").to_string();
+    let pairs = |v: &Value| -> Vec<(String, String)> {
+        let each = v.as_array().iter();
+        each.filter_map(|p| match p.as_array() {
+            [a, b] => Some((a.as_str()?.to_string(), b.as_str()?.to_string())),
+            _ => None,
+        })
+        .collect()
+    };
+    let mut w = World {
+        manifest: text(p, "manifest"),
+        shown: text(p, "shown"),
+        lock: p.get("lock").as_str().map(str::to_string),
+        folders: pairs(p.get("folders")),
+        now: i64::from(p.get("now").as_u32().unwrap_or(0)),
+        ..World::default()
+    };
+    told(&mut w, p.get("registry"));
+    for one in p.get("packages").as_array() {
+        let Some(version) = Version::read(&text(one, "version")) else {
+            continue;
+        };
+        let at = (text(one, "name"), version);
+        if one.get("got").as_bool() == Some(true) {
+            w.got.insert(at.clone());
+        }
+        // One that isn't there has no files.
+        if one.has("files") {
+            let folder = Folder {
+                manifest: text(one, "manifest"),
+                files: pairs(one.get("files")),
+                sources: pairs(one.get("sources")),
+            };
+            w.packages.insert(at, folder);
+        }
+    }
+    w
+}
+
+impl Step {
+    /// The same for npm's command: `{"ask": ...}` as `to_ask` has it, or `{"done": ...}`.
+    pub fn reply(&self) -> Value {
+        match self {
+            Step::Ask { packages, get } => obj([("ask", to_ask(packages, get))]),
+            Step::Done(done) => {
+                let or_null = |t: &Option<String>| t.as_deref().map_or(Value::Null, Value::from);
+                let keep: Vec<Value> = done.keep.iter().map(|k| k.as_str().into()).collect();
+                let said = crate::broken::shown(&done.said);
+                let done = obj([
+                    ("manifest", or_null(&done.manifest)),
+                    ("lock", or_null(&done.lock)),
+                    ("keep", keep.into()),
+                    ("said", said.into()),
+                ]);
+                obj([("done", done)])
+            }
+        }
+    }
+}
+
+/// What `registry.mjs` is asked for: `{"packages": ["slugs"], "get": [{"name": ...}]}`.
+pub fn to_ask(packages: &[String], get: &[Get]) -> Value {
+    let get: Vec<Value> = (get.iter())
+        .map(|g| {
+            obj([
+                ("name", g.name.as_str().into()),
+                ("version", g.version.to_string().into()),
+                ("integrity", g.integrity.as_str().into()),
+                (
+                    "archive",
+                    g.archive.as_deref().map_or(Value::Null, Value::from),
+                ),
+            ])
+        })
+        .collect();
+    let packages: Vec<Value> = packages.iter().map(|p| p.as_str().into()).collect();
+    obj([("packages", packages.into()), ("get", get.into())])
+}
+
+/// What is said where no project is.
+pub fn no_project(does: Does) -> String {
+    format!(
+        "error: there is no `cairn.toml` in or above this folder, and packages are a project's\nhelp: run `cairn {}` in the project's folder. `cairn new` makes a project\n",
+        does.name()
+    )
+}
+
+/// Every place that a file of a program can lead to, for a package that names one by a folder.
+pub fn folders_in(m: &Manifest) -> impl Iterator<Item = &str> {
+    let all = m.dependencies.iter();
+    all.filter(|d| d.version.is_none()).map(|d| d.path.as_str())
+}
+
+/// Where each package of the lock is, for whoever reads them before the first step.
+pub fn here(lock: &Lock) -> Vec<(String, Version, String)> {
+    let all = lock.packages.iter();
+    all.map(|l| (l.name.clone(), l.version, folder(&l.name, l.version)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_800_000_000;
+    const OLD: i64 = 30;
+
+    /// A registry of the test's own: each package's versions, how many days ago each was
+    /// published, what its manifest has after its version, and its code.
+    #[derive(Default)]
+    struct Registry(Vec<(&'static str, &'static str, i64, &'static str, &'static str)>);
+
+    fn v(text: &str) -> Version {
+        Version::read(text).unwrap()
+    }
+
+    fn hash(name: &str, version: Version) -> String {
+        let hex = lock::hex(&crate::tools::sha256(format!("{name}{version}").as_bytes()));
+        format!("sha512-{}==", format!("{hex}{hex}").split_at(86).0)
+    }
+
+    impl Registry {
+        fn published(&self, name: &str) -> Vec<Published> {
+            let all = self.0.iter().filter(|p| p.0 == name);
+            all.map(|p| Published {
+                version: v(p.1),
+                at: NOW - p.2 * 86_400,
+                integrity: hash(name, v(p.1)),
+                archive: "https://registry.test/a.tgz".into(),
+                needs: (!p.3.contains("# not cairn")).then(|| match p.3.split_once("needs ") {
+                    Some((_, n)) => n.split(' ').next().unwrap_or("").to_string(),
+                    None => "0.2".into(),
+                }),
+                deprecated: p.3.contains("# deprecated"),
+            })
+            .collect()
+        }
+
+        fn folder(&self, name: &str, version: Version) -> Folder {
+            let p = self
+                .0
+                .iter()
+                .find(|p| p.0 == name && v(p.1) == version)
+                .unwrap();
+            let manifest = format!(
+                "[package]\nname = \"{name}\"\nversion = \"{version}\"\n{}",
+                p.3
+            );
+            let sha = |t: &str| lock::hex(&crate::tools::sha256(t.as_bytes()));
+            Folder {
+                files: vec![
+                    ("cairn.toml".into(), sha(&manifest)),
+                    ("src/a.crn".into(), sha(p.4)),
+                ],
+                manifest,
+                sources: vec![("src/a.crn".into(), p.4.into())],
+            }
+        }
+    }
+
+    /// A project, and the command run in it.
+    struct Shop {
+        registry: Registry,
+        manifest: String,
+        lock: Option<String>,
+        folders: Vec<(String, String)>,
+        /// What the last command got.
+        got: Vec<String>,
+    }
+
+    fn shop(registry: Registry) -> Shop {
+        Shop {
+            registry,
+            manifest: "[package]\nname = \"shop\"\n".into(),
+            lock: None,
+            folders: Vec::new(),
+            got: Vec::new(),
+        }
+    }
+
+    impl Shop {
+        fn run(&mut self, does: Does, args: &str) -> Result<String, String> {
+            let args: Vec<String> = args.split_whitespace().map(str::to_string).collect();
+            let asked = asked(does, &args)?;
+            let mut w = World {
+                manifest: self.manifest.clone(),
+                shown: "cairn.toml".into(),
+                lock: self.lock.clone(),
+                folders: self.folders.clone(),
+                now: NOW,
+                ..World::default()
+            };
+            for _ in 0..20 {
+                match step(&asked, &w)? {
+                    Step::Done(done) => {
+                        self.manifest = done.manifest.unwrap_or(self.manifest.clone());
+                        self.lock = done.lock.or(self.lock.take());
+                        self.got = w.got.iter().map(|(n, v)| format!("{n}@{v}")).collect();
+                        // What was written is a project that this Cairn reads.
+                        let m = manifest::manifest(&self.manifest).expect("a manifest");
+                        let lock = self.lock.as_ref().map(|l| Lock::read(l).expect("a lock"));
+                        for d in &m.dependencies {
+                            lock::leads(d, lock.as_ref(), "cairn.toml", false).expect("agree");
+                        }
+                        return Ok(done.said);
+                    }
+                    Step::Ask { packages, get } => {
+                        assert!(!packages.is_empty() || !get.is_empty());
+                        for name in packages {
+                            let all = self.registry.published(&name);
+                            assert!(w.registry.insert(name, all).is_none(), "asked twice");
+                        }
+                        for g in get {
+                            assert_eq!(g.integrity, hash(&g.name, g.version));
+                            let at = (g.name.clone(), g.version);
+                            assert!(w.got.insert(at.clone()), "got twice: {at:?}");
+                            let folder = self.registry.folder(&g.name, g.version);
+                            w.packages.insert(at, folder);
+                        }
+                    }
+                }
+            }
+            panic!("it never ends");
+        }
+
+        fn has(&self) -> String {
+            let lock = self.lock.as_ref().map(|l| Lock::read(l).unwrap());
+            let all = lock.map_or(Vec::new(), |l| l.packages);
+            let each: Vec<String> = all
+                .iter()
+                .map(|l| format!("{} {}", l.name, l.version))
+                .collect();
+            each.join(", ")
+        }
+    }
+
+    const PURE: &str = "public int One() => 1;";
+    const NET: &str = "public int One() uses Net => 1;";
+
+    #[test]
+    fn a_package_is_added_and_its_line_allows_nothing() {
+        let mut s = shop(Registry(vec![
+            ("slugs", "1.0.0", 90, "", PURE),
+            ("slugs", "1.1.0", OLD, "", PURE),
+            ("slugs", "1.2.0", 2, "", PURE),
+            ("pay", "0.3.1", OLD, "", "public capability Pay.Read : Net;\npublic int One() uses Pay.Read => 1;\npublic int Two() uses Env => 1;"),
+        ]));
+        let said = s.run(Does::Add, "slugs").unwrap();
+        assert!(
+            said.starts_with("Added slugs 1.1.0, published 30 days ago.\n  It asks for nothing"),
+            "{said}"
+        );
+        assert!(
+            said.contains("1.2.0 is out, published 2 days ago"),
+            "{said}"
+        );
+        assert!(
+            s.manifest
+                .ends_with("\n\n[dependencies]\nslugs = { version = \"1.1.0\" }\n"),
+            "{}",
+            s.manifest
+        );
+        let said = s.run(Does::Add, "pay").unwrap();
+        assert!(said.contains("It asks for Env (in Two) and Pay.Read, a narrower Net (in One), and its line in cairn.toml doesn't allow that"), "{said}");
+        assert!(
+            said.contains("uses = [\"Env(NAME)\", \"Pay.Read(api.example.com)\"]"),
+            "{said}"
+        );
+        assert_eq!(s.has(), "pay 0.3.1, slugs 1.1.0");
+        let lock = s.lock.clone().unwrap();
+        assert!(
+            lock.contains("uses = [\"Env\", \"Pay.Read: Net\"]"),
+            "{lock}"
+        );
+        // Named, the young one is taken; and it isn't added twice.
+        assert!(s
+            .run(Does::Add, "slugs")
+            .unwrap_err()
+            .contains("is there already, at 1.1.0"));
+        let said = s.run(Does::Update, "slugs@1.2.0").unwrap();
+        assert!(
+            said.starts_with("slugs 1.1.0 -> 1.2.0, published 2 days ago."),
+            "{said}"
+        );
+        assert_eq!(s.got, ["pay@0.3.1", "slugs@1.2.0"]);
+    }
+
+    #[test]
+    fn a_line_is_changed_where_it_has_to_be_and_nowhere_else() {
+        let mut s = shop(Registry(vec![
+            ("slugs", "1.0.0", 90, "", PURE),
+            ("slugs", "1.1.0", OLD, "", PURE),
+            ("@acme/urls", "2.0.0", OLD, "", NET),
+        ]));
+        s.manifest = "[package]\nname = \"shop\"\n\n[dependencies]\n# Ours.\nmine = { path = \"../mine\" }\nslugs = {uses=[\"Clock\"], version=\"1.0.0\"}   # for \"slugs\", version = \"1.0.0\"\n\n[run]\ngrant = [\"Net\"]\n".into();
+        s.folders = vec![(
+            "../mine/cairn.toml".into(),
+            "[package]\nname = \"mine\"\n".into(),
+        )];
+        s.run(
+            Does::Update,
+            "slugs --allow Net(a.example) --allow ./js/a.mjs",
+        )
+        .unwrap();
+        s.run(Does::Add, "@acme/urls --allow Net").unwrap();
+        assert_eq!(s.manifest, "[package]\nname = \"shop\"\n\n[dependencies]\n# Ours.\nmine = { path = \"../mine\" }\nslugs = {uses=[\"Clock\", \"Net(a.example)\"], version=\"1.1.0\", modules = [\"./js/a.mjs\"] }   # for \"slugs\", version = \"1.0.0\"\n\"@acme/urls\" = { version = \"2.0.0\", uses = [\"Net\"] }\n\n[run]\ngrant = [\"Net\"]\n");
+        let said = s.run(Does::Remove, "slugs mine").unwrap();
+        assert_eq!(
+            said,
+            "Took out slugs 1.1.0.\nTook out mine. Its folder, `../mine`, is as it was.\n"
+        );
+        assert_eq!(s.manifest, "[package]\nname = \"shop\"\n\n[dependencies]\n# Ours.\n\"@acme/urls\" = { version = \"2.0.0\", uses = [\"Net\"] }\n\n[run]\ngrant = [\"Net\"]\n");
+        assert_eq!(s.has(), "@acme/urls 2.0.0");
+        assert!(s
+            .run(Does::Remove, "slugs")
+            .unwrap_err()
+            .contains("has no package `slugs`"));
+    }
+
+    #[test]
+    fn an_update_that_asks_for_more_waits_for_a_yes() {
+        let own = |parent| match parent {
+            "Net" => "public capability Pay.Read : Net;\npublic int One() uses Pay.Read => 1;",
+            _ => "public capability Pay.Read : Fs;\npublic int One() uses Pay.Read => 1;",
+        };
+        let mut s = shop(Registry(vec![
+            ("slugs", "1.0.0", 90, "", PURE),
+            ("pay", "1.0.0", 90, "", own("Net")),
+            ("urls", "1.0.0", 90, "", PURE),
+        ]));
+        s.run(Does::Add, "slugs pay urls").unwrap();
+        s.run(Does::Update, "pay --allow Pay.Read").unwrap();
+        let more = [
+            (
+                "slugs",
+                "1.1.0",
+                OLD,
+                "[modules]\na = \"./js/a.mjs\"\n",
+                NET,
+            ),
+            ("pay", "1.1.0", OLD, "", own("Fs")),
+            ("urls", "1.1.0", OLD, "", PURE),
+        ];
+        s.registry.0.extend(more);
+        // All of them: what asks for nothing goes on, and the others are said and stay.
+        let said = s.run(Does::Update, "").unwrap();
+        assert_eq!(s.has(), "pay 1.0.0, slugs 1.0.0, urls 1.1.0", "{said}");
+        assert!(said.contains("`slugs` 1.1.0 asks for what 1.0.0 didn't: Net (in One) and the JavaScript `./js/a.mjs`. It stays at 1.0.0."), "{said}");
+        assert!(
+            said.contains(
+                "`cairn update slugs --allow \"Net(api.example.com)\" --allow ./js/a.mjs`"
+            ),
+            "{said}"
+        );
+        assert!(
+            said.contains("Pay.Read, a narrower Fs"),
+            "one that stands for something else is new: {said}"
+        );
+        // By its name: refused, and nothing is written.
+        let before = (s.manifest.clone(), s.lock.clone());
+        assert!(s
+            .run(Does::Update, "slugs")
+            .unwrap_err()
+            .contains("asks for what 1.0.0 didn't"));
+        assert_eq!(before, (s.manifest.clone(), s.lock.clone()));
+        // With a yes, and by its version.
+        s.run(
+            Does::Update,
+            "slugs --allow Net(a.example) --allow ./js/a.mjs",
+        )
+        .unwrap();
+        s.run(Does::Update, "pay@1.1.0").unwrap();
+        assert_eq!(s.has(), "pay 1.1.0, slugs 1.1.0, urls 1.1.0");
+        assert!(s.run(Does::Update, "").unwrap().contains("newest there is"));
+    }
+
+    #[test]
+    fn a_program_has_one_version_of_a_package() {
+        let mut s = shop(Registry(vec![
+            (
+                "a",
+                "1.0.0",
+                OLD,
+                "[dependencies]\nurls = { version = \"1.1.0\" }\n",
+                PURE,
+            ),
+            (
+                "b",
+                "1.0.0",
+                OLD,
+                "[dependencies]\nurls = { version = \"1.3.0\" }\nold = { version = \"1.0.0\" }\n",
+                PURE,
+            ),
+            (
+                "c",
+                "1.0.0",
+                OLD,
+                "[dependencies]\nurls = { version = \"2.0.0\" }\n",
+                PURE,
+            ),
+            ("old", "1.0.0", OLD, "", PURE),
+            (
+                "urls",
+                "1.1.0",
+                90,
+                "[dependencies]\nold = { version = \"1.0.0\" }\n",
+                PURE,
+            ),
+            ("urls", "1.2.0", 80, "", PURE),
+            ("urls", "1.3.0", 70, "", PURE),
+            ("urls", "1.4.0", 60, "", PURE),
+            ("urls", "2.0.0", 50, "", PURE),
+        ]));
+        let said = s.run(Does::Add, "a").unwrap();
+        assert_eq!(s.has(), "a 1.0.0, old 1.0.0, urls 1.1.0");
+        assert!(
+            said.contains("With it: urls 1.1.0, published 90 days ago, for `a 1.0.0`"),
+            "{said}"
+        );
+        // The newest that anything asks for, and never one that nothing does.
+        s.run(Does::Add, "b").unwrap();
+        assert_eq!(s.has(), "a 1.0.0, b 1.0.0, old 1.0.0, urls 1.3.0");
+        let said = s.run(Does::Remove, "b").unwrap();
+        assert_eq!(s.has(), "a 1.0.0, old 1.0.0, urls 1.1.0", "{said}");
+        // One that only another package asks for can be asked for here too.
+        s.run(Does::Update, "urls").unwrap();
+        assert_eq!(
+            s.has(),
+            "a 1.0.0, urls 1.4.0",
+            "and what 1.1.0 asked for has gone"
+        );
+        let why = s.run(Does::Add, "c").unwrap_err();
+        assert!(
+            why.contains("`urls` is wanted twice, in versions that don't go together"),
+            "{why}"
+        );
+        assert!(why.contains("2.0.0 by `c 1.0.0`"), "{why}");
+    }
+
+    #[test]
+    fn what_cant_be_taken_is_said_and_nothing_is_written() {
+        let mut s = shop(Registry(vec![
+            ("new", "1.0.0", 0, "", PURE),
+            ("left-pad", "1.3.0", 900, "# not cairn", ""),
+            ("later", "1.0.0", OLD, "# needs 9.0 ", PURE),
+            ("bad", "1.0.0", OLD, "# deprecated", PURE),
+            (
+                "near",
+                "1.0.0",
+                OLD,
+                "[dependencies]\nthere = { path = \"../there\" }\n",
+                PURE,
+            ),
+            (
+                "young",
+                "1.0.0",
+                OLD,
+                "[dependencies]\nnew = { version = \"1.0.0\" }\n",
+                PURE,
+            ),
+            (
+                "gone",
+                "1.0.0",
+                OLD,
+                "[dependencies]\nnowhere = { version = \"1.0.0\" }\n",
+                PURE,
+            ),
+        ]));
+        for (args, why) in [
+            ("nowhere", "has no package `nowhere`"),
+            ("new", "a new version waits 7 days"),
+            ("left-pad", "isn't a Cairn package"),
+            ("left-pad@1.3.0", "isn't a Cairn package"),
+            ("bad", "its author advises against it"),
+            ("near", "by a folder"),
+            (
+                "young",
+                "`new` 1.0.0, which `young 1.0.0` asks for, was published today",
+            ),
+            ("gone", "has no package `nowhere`"),
+            (
+                "new@1.0.1",
+                "has no `new` 1.0.1: the newest it has are 1.0.0",
+            ),
+        ] {
+            let said = s.run(Does::Add, args).unwrap_err();
+            assert!(said.contains(why), "{args}: {said}");
+            assert!(s.lock.is_none() && !s.manifest.contains("dependencies"));
+        }
+        s.run(Does::Add, "new@1.0.0").unwrap();
+        s.run(Does::Add, "young").unwrap();
+        s.run(Does::Remove, "new young").unwrap();
+        s.run(Does::Add, "young --wait 0").unwrap();
+        assert!(s
+            .run(Does::Remove, "new")
+            .unwrap_err()
+            .contains("a package that you use brings it"));
+    }
+
+    #[test]
+    fn what_calls_itself_something_else_isnt_taken() {
+        for (name, version) in [("other", "1.0.0"), ("slugs", "1.0.1")] {
+            let mut w = World {
+                manifest: "[package]\nname = \"shop\"\n".into(),
+                shown: "cairn.toml".into(),
+                now: NOW,
+                ..World::default()
+            };
+            let r = Registry(vec![("slugs", "1.0.0", OLD, "", PURE)]);
+            w.registry.insert("slugs".into(), r.published("slugs"));
+            let at = ("slugs".to_string(), v("1.0.0"));
+            let mut folder = r.folder("slugs", v("1.0.0"));
+            folder.manifest = format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\n");
+            w.packages.insert(at.clone(), folder);
+            w.got.insert(at);
+            let asked = asked(Does::Add, &["slugs".to_string()]).unwrap();
+            let why = step(&asked, &w).unwrap_err();
+            assert!(why.contains("calls itself"), "{why}");
+        }
+    }
+
+    #[test]
+    fn fetch_gets_what_the_lock_says_and_nothing_else() {
+        let mut s = shop(Registry(vec![
+            ("slugs", "1.0.0", 90, "", PURE),
+            ("slugs", "1.1.0", OLD, "", PURE),
+        ]));
+        assert!(s.run(Does::Fetch, "").unwrap().contains("nothing to fetch"));
+        s.run(Does::Add, "slugs@1.0.0").unwrap();
+        let before = (s.manifest.clone(), s.lock.clone());
+        assert_eq!(
+            s.run(Does::Fetch, "").unwrap(),
+            "Fetched 1 package, as `cairn.lock` says.\n"
+        );
+        assert_eq!(
+            (s.got.join(" "), &before),
+            ("slugs@1.0.0".into(), &(s.manifest.clone(), s.lock.clone()))
+        );
+        // One that is another than the lock says is got again, and is the same again.
+        s.registry.0[0].4 = NET;
+        assert!(s
+            .run(Does::Fetch, "")
+            .unwrap_err()
+            .contains("the lock was changed by hand"));
+        s.manifest = s.manifest.replace("1.0.0", "1.1.0");
+        assert!(s
+            .run(Does::Fetch, "")
+            .unwrap_err()
+            .contains("`cairn update slugs@1.1.0`"));
+        s.lock = None;
+        assert!(s
+            .run(Does::Fetch, "")
+            .unwrap_err()
+            .contains("isn't in `cairn.lock`"));
+    }
+
+    #[test]
+    fn a_command_says_what_it_takes() {
+        let ask = |does, args: &str| {
+            let args: Vec<String> = args.split_whitespace().map(str::to_string).collect();
+            asked(does, &args)
+        };
+        let a = ask(
+            Does::Add,
+            "@acme/urls@1.2.0 --allow Net --allow d3 --wait 3",
+        )
+        .unwrap();
+        assert_eq!(a.packages, [("@acme/urls".to_string(), Some(v("1.2.0")))]);
+        assert_eq!(
+            (a.uses.join(","), a.modules.join(","), a.wait),
+            ("Net".into(), "d3".into(), 3)
+        );
+        for (does, args, why) in [
+            (Does::Add, "", "say which package"),
+            (Does::Add, "Slugs", "isn't a package's name"),
+            (Does::Add, "slugs@^1.2", "three numbers"),
+            (Does::Add, "slugs slugs@1.0.0", "there twice"),
+            (Does::Add, "a b --allow Net", "about one package"),
+            (Does::Add, "a --allow Nett", "there is no capability `Nett`"),
+            (Does::Add, "a --allow", "takes a capability"),
+            (Does::Add, "a --wait -1", "number of days"),
+            (Does::Add, "a --force", "unknown option `--force`"),
+            (Does::Remove, "a@1.0.0", "a package's name alone"),
+            (Does::Remove, "a --allow Net", "unknown option"),
+            (Does::Fetch, "a", "takes no name"),
+        ] {
+            let said = ask(does, args).unwrap_err();
+            assert!(
+                said.contains(why) && said.contains("Usage: cairn "),
+                "{args}: {said}"
+            );
+        }
+    }
+}

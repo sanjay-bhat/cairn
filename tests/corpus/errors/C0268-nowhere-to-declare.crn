@@ -31,9 +31,9 @@ class Pages {
 
     // `$"{pages}"` calls this, in code that declares nothing: a clause here is refused,
     // and so is a body that needs one.
-    string ToString() uses Db.Read => $"{store.Count("pages")} pages";
+    public string ToString() uses Db.Read => $"{store.Count("pages")} pages";
 
-    int CompareTo(Pages other) => size - other.store.Count("pages");
+    public int CompareTo(Pages other) => size - other.store.Count("pages");
 }
 
 Console.Print($"{Page("home").Views}");

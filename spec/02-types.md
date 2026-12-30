@@ -45,7 +45,7 @@ Any of the three can be `opaque`: outside the file that declares it, nothing suc
 
 `==` compares records, enum cases, tuples, `Option`, `Result`, `List`, `Map` and `Set` **by value**: the same type (or case) with equal fields, compared by these same rules. Classes compare **by identity**. Numbers inside compare as numbers, so `NaN` is never equal to anything (decision 0015). Functions, tasks, streams, deques, secrets and the values of an interface have no `==`, nor has what holds one (C0204). `x == None` asks only whether there is a value, so it works whatever an option holds.
 
-A value prints as the code that would make it, with field names. Strings inside are quoted, and every control character in them is written as its escape (`\n`, `\u{1b}`), the C1 controls and U+2028 and U+2029 included, so a printed value is always one line that a terminal or a log reader takes as text ([decision 0073](../docs/decisions/0073-logging.md)); a string on its own isn't quoted, and is printed as it is. A type can declare `public string ToString()` to choose its own text. One without `public` is a method like any other, which printing doesn't use, and gets a warning (C0322, [decision 0139](../docs/decisions/0139-a-tostring-that-printing-doesnt-use.md)); `private` says it is meant, and gets none.
+A value prints as the code that would make it, with field names. Strings inside are quoted, and every control character in them is written as its escape (`\n`, `\u{1b}`), the C1 controls and U+2028 and U+2029 included, so a printed value is always one line that a terminal or a log reader takes as text ([decision 0073](../docs/decisions/0073-logging.md)); a string on its own isn't quoted, and is printed as it is. A type can declare `public string ToString()` to choose its own text, which `x.ToString()` in generic code gives as well. `private` says that it isn't meant for printing, and one that says neither is an error (C0322, decisions [0139](../docs/decisions/0139-a-tostring-that-printing-doesnt-use.md) and [0141](../docs/decisions/0141-what-0-2-breaks.md)). One that takes something, or gives anything but a `string`, is a method like any other.
 
 ```cairn
 record Point(int X, int Y);
@@ -349,7 +349,7 @@ A method may not ask more of `T` in its `where` than the interface's does: whoev
 
 | Interface | Needs | Called by |
 |---|---|---|
-| `Comparable<T>` | `public int CompareTo(T other)` | `<`, `Sort`, `Max` and the rest of what puts values in order, where `T` is the type itself, and generic code with that bound. A record or an enum without a `CompareTo` goes in order by its parts and doesn't say so |
+| `Comparable<T>` | `public int CompareTo(T other)` | `<`, `Sort`, `Max` and the rest of what puts values in order, where `T` is the type itself, and generic code with that bound. A record or an enum without a `CompareTo` goes in order by its parts and doesn't say so. One that is `private` isn't meant for an order, and then the type has none; one that says neither is C0322 |
 | `From<E>` | `public static T From(E e)` in a type `T` without type parameters | `?`, which turns an `E` into a `T` ([Errors](#errors-result)). A type has one, and it is no bound: nothing in generic code can call it |
 
 Nothing asks a type for an `Equals` or a `GetHashCode` as C# does: values have neither, and `==`, a `Map` and a `Set` go by what a value is made of. So a type that declares `Equals` of its own type, or `GetHashCode()`, is refused (C0325) unless it is `private`; a comparison of one's own has a name that says what it compares.

@@ -1,0 +1,33 @@
+error[C0229]: `Level.CompareTo` is `private`, and `Comparable<Level>` needs it
+  --> errors/C0229-private-order.crn:11:17
+   |
+11 |     private int CompareTo(Level other) => N - other.N;
+   |                 ^^^^^^^^^ needs to be `public`
+
+error[C0229]: `Sort` needs values that can be put in order, and `Rank` can't
+  --> errors/C0229-private-order.crn:15:7
+   |
+15 | ranks.Sort();
+   |       ^^^^ needs numbers, strings, or tuples, records and enums made of them
+   = note: `Rank` can't be put in order: its `CompareTo` is `private`, so no order calls it
+
+error[C0204]: can't order `Rank` and `Rank`
+  --> errors/C0229-private-order.crn:16:15
+   |
+16 | Console.Print(Rank(1) < Rank(2));
+   |               ^^^^^^^^^^^^^^^^^ needs two values of one type that sorts
+   = note: `Rank` can't be put in order: its `CompareTo` is `private`, so no order calls it
+
+error[C0229]: `Max` needs values that can be put in order, and `Seat` can't
+  --> errors/C0229-private-order.crn:17:36
+   |
+17 | Console.Print([Seat("a", Rank(1))].Max());
+   |                                    ^^^ needs numbers, strings, or tuples, records and enums made of them
+   = note: `Seat` can't be put in order: its field `Rank` is a `Rank`
+
+error[C0229]: `Larger` needs `T` to implement `Comparable<Rank>`, but `Rank` doesn't
+  --> errors/C0229-private-order.crn:22:15
+   |
+22 | Console.Print(Larger(Rank(1), Rank(2)));
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^ `T` is `Rank` here
+

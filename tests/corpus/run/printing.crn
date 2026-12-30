@@ -5,7 +5,7 @@ record Shown(int X) {
     public string ToString() => $"<{X}>";
 }
 record Hidden(int X) {
-    string ToString() => "hidden";
+    private string ToString() => "hidden";
 }
 class Box {
     int n = 1;

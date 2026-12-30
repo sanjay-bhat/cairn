@@ -37,7 +37,7 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | 5 | A program's own member wins over the library's, so the library can grow | Yes |
 | 6 | One failure, one name: `BudgetExceeded`, `Mismatch`, a model's `TimedOut`, `StatusCode`, `Ed25519PublicKey` | Yes |
 | 7 | Interfaces are held to: one without its method, one that doesn't exist and one that nothing calls are refused, and so is an `Equals` that `==` never asked | Yes |
-| 8 | `ToString` and `CompareTo` are `public`, or `private` on purpose | |
+| 8 | `ToString` and `CompareTo` are `public`, or `private` on purpose | Yes |
 | 9 | The value of an `if` or a `match` that stands as a statement can't be dropped, nor a task started in one | Yes |
 | 10 | A top-level name is declared once, and read after its `let` | |
 | 11 | A default is the one in the interface | |

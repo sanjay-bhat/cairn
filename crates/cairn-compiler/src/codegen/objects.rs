@@ -1078,6 +1078,17 @@ impl<'a> Gen<'a> {
             .is_some_and(|(item, f)| item.public && f.body.is_some() && !f.is_async)
     }
 
+    /// Whether `x.ToString()` is the type's own in generic code: a `public` one, or one that an
+    /// interface of the type's asks for.
+    pub(super) fn says_its_text(&self, t: &Ty) -> bool {
+        self.own_to_string(t)
+            || self.def_of(t).is_some_and(|d| {
+                d.implements
+                    .iter()
+                    .any(|i| matches!(i, Ty::Named(..)) && self.method_sig(i, "ToString").is_some())
+            })
+    }
+
     /// The written parameters of a record's or class's constructor, for defaults and names.
     fn ctor_params(&self, t: &Ty) -> &'a [Param] {
         let Ty::Named(n, _) = t else { return &[] };

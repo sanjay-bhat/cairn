@@ -3689,41 +3689,52 @@ impl Checker<'_> {
         });
     }
 
-    /// A `ToString` that printing doesn't use, since only a `public` one is a type's text
-    /// (decision 0015): somebody who wrote one to leave a field out would see it printed. A
-    /// warning (decision 0139), and none where `private` is written, which says it is meant.
-    fn unprinted(&mut self, item: &Item, f: &FnDecl, sig: &FnSig, owner: &str) {
-        let is_text = f.name.name == "ToString"
-            && f.params.is_empty()
-            && f.body.is_some()
-            && !f.is_async
-            && sig.generics.is_empty()
-            && sig.ret == Ty::Str;
-        if !is_text || item.public || item.private || item.is_static {
+    /// A `ToString` or a `CompareTo` that doesn't say whether it is for the language. Only a
+    /// `public` one is a type's text (decision 0015), so somebody who wrote one to leave a field
+    /// out would see it printed; and an order called a `CompareTo` whatever it said. So each is
+    /// `public`, or `private` on purpose (decisions 0139 and 0141).
+    fn unsaid(&mut self, item: &Item, f: &FnDecl, sig: &FnSig, owner: &str) {
+        let plain = f.body.is_some() && !f.is_async && !item.is_static && sig.generics.is_empty();
+        if !plain || item.public || item.private {
             return;
         }
-        let shows = match self.def(owner).map(|d| d.kind) {
-            Some(DefKind::Class) => "a value of it shows its type's name and no more",
-            Some(DefKind::Interface) => "a value that has this from here is shown without it",
-            _ => "a value of it shows every field",
-        };
+        let Some(def) = self.def(owner) else { return };
+        let is_text = f.name.name == "ToString" && f.params.is_empty() && sig.ret == Ty::Str;
+        let is_order = f.name.name == "CompareTo"
+            && sig.ret == Ty::Int
+            && def.kind != DefKind::Interface
+            && matches!(&sig.params[..], [p] if p.ty == def.self_ty() || def.implements.iter().any(
+                |i| matches!(i, Ty::Opaque(n, a) if n == "Comparable" && a.first() == Some(&p.ty)),
+            ));
+        if !is_text && !is_order {
+            return;
+        }
         let at = f.ret.span.start;
-        self.err(
-            Diagnostic::warning(
-                "C0322",
-                "`ToString` isn't `public`, so printing doesn't use it",
-                f.name.span,
-            )
-            .with_label("only a call by name gives this text")
-            .with_note(format!("printed, or in `$\"...\"`, {shows}"))
-            .with_fix(
-                "make it public",
-                vec![Edit {
-                    span: Span { start: at, end: at },
-                    replacement: "public ".to_string(),
-                }],
-            ),
+        let public = vec![Edit {
+            span: Span { start: at, end: at },
+            replacement: "public ".to_string(),
+        }];
+        let d = Diagnostic::error(
+            "C0322",
+            format!("`{}` needs `public`, or `private` on purpose", f.name.name),
+            f.name.span,
         );
+        let d = if is_text {
+            let shows = match def.kind {
+                DefKind::Class => "a value of it shows its type's name and no more",
+                DefKind::Interface => "a value that has this from here is shown without it",
+                _ => "a value of it shows every field",
+            };
+            d.with_label("printing uses a `public` one alone")
+                .with_note(format!("without it, printed or in `$\"...\"`, {shows}"))
+                .with_note("`private` says that it isn't meant for printing")
+                .with_fix("make it public", public)
+        } else {
+            d.with_label("`<` and a sort call a `public` one")
+                .with_note("`private` says that it isn't meant for them, and then nothing puts the type in order")
+                .with_certain_fix("make it public", public)
+        };
+        self.err(d);
     }
 
     /// `public bool Equals(P other)` and `public int GetHashCode()`: C# asks a type for them,
@@ -3800,7 +3811,7 @@ impl Checker<'_> {
                         self.tool_declared(item, f, &sig);
                     }
                     if let Some(owner) = owner {
-                        self.unprinted(item, f, &sig, owner);
+                        self.unsaid(item, f, &sig, owner);
                         if let Some((me, kind)) = self.def(owner).map(|d| (d.self_ty(), d.kind)) {
                             self.never_asked(item, f, &sig, &me, Some(kind));
                         }
@@ -4271,6 +4282,17 @@ impl Checker<'_> {
                 m.span,
             )
             .with_label(format!("needs to be {wants}"));
+            self.err(d);
+        } else if def.private_members.contains_key("CompareTo") {
+            let d = Diagnostic::error(
+                "C0229",
+                format!(
+                    "`{short}.CompareTo` is `private`, and `{}` needs it",
+                    self.written(&said[i])
+                ),
+                m.span,
+            )
+            .with_label("needs to be `public`");
             self.err(d);
         }
     }
@@ -9051,6 +9073,11 @@ impl Checker<'_> {
         let def = self.def(n)?;
         let me = def.self_ty();
         let short = crate::project::short(n);
+        if def.private_members.contains_key("CompareTo") {
+            return Some(Err(
+                "its `CompareTo` is `private`, so no order calls it".into()
+            ));
+        }
         let ok = !m.is_static
             && !m.is_async
             && m.ret == Ty::Int

@@ -6774,3 +6774,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Values never had them either.** `a.Equals(b)` passed the checker, and then the build said that a later phase would bring it. It says to write `a == b` now, and `cairn fix` writes it.
 - **Two that something does call stay:** `Comparable`, for sorting and `<`, and `From`, for `?`. A bound of `Comparable<T>` was met by a type compared with an `int`, and the build then stopped inside the generic function. It is refused at the call.
 - **Declined: making `Equals` work.** An equality of one's own would have to reach `==`, `Contains`, every key and `Distinct`, and hold together with a hash of one's own. It can come later without breaking anybody, because nobody has one now.
+
+## 2026-12-30: 0.2's sixteenth break: public, or private on purpose
+
+- **What was wrong.** Printing uses a type's `ToString` when it is `public`, and a sort used its `CompareTo` whatever it said, `private` included. So one word meant two things, and a `ToString` somebody wrote to keep a password out of a log was passed over with a warning.
+- **Decided.** What the language calls by itself is `public`. `private` says that it isn't meant for that, and one that says neither is refused (C0322, a warning until now). `cairn fix` adds the word to a `CompareTo`, which changes nothing. It leaves a `ToString` alone, because there the word changes what is printed.
+- **A `private` `CompareTo` leaves a type with no order.** It could have gone in order by its parts, as a type without one does. That would have sorted some programs another way without a word, so asking for an order is an error that says why.
+- **Two compiler crashes and a wrong answer on the way.** `x.ToString()` in generic code called whatever the type had by that name. A `static` one or one with a parameter stopped the compiler (C0399), and an `async` one gave a task where a text was promised: it printed `[object Object]`. In generic code it is the text that printing gives now, as it always was behind an interface. For a `private` one that is a change: generic code used to give its text, and shows the fields now.

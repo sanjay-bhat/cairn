@@ -1,0 +1,51 @@
+// The language calls a type's `ToString` to print it and its `CompareTo` to put it in order. Each
+// says whether it is meant for that: `public`, or `private` on purpose (decisions 0139 and 0141).
+// Without a word, printing showed what the `ToString` left out, here the password.
+record Login(string User, string Password) {
+    public string ToString() => $"login of {User}";
+}
+
+enum Door {
+    Open, Shut,
+    public string ToString() => "a door";
+}
+
+class Box {
+    int n = 1;
+    public string ToString() => $"a box of {n}";
+}
+
+interface Named {
+    string Name();
+    public string ToString() => Name();
+}
+
+record Meant(int X) {
+    private string ToString() => "for this file";
+}
+
+record Said(int X) {
+    public string ToString() => $"<{X}>";
+}
+
+record Rank(int N) {
+    public int CompareTo(Rank other) => other.N - N;
+}
+
+class Task2 : Comparable<Task2> {
+    int due = 0;
+    public int CompareTo(Task2 other) => due - other.due;
+}
+
+record Metres(int N) : Comparable<int> {
+    public int CompareTo(int other) => N - other;
+}
+
+// Nothing calls these: they are methods like any other.
+record Free(int N) {
+    string ToString(int width) => $"{N}";
+    bool CompareTo(string other) => false;
+}
+
+Console.Print(Login("ana", "hush"));
+Console.Print($"{Door.Open} {Box()} {Meant(1)} {Said(2)}");

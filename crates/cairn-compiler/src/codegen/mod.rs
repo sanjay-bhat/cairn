@@ -5565,7 +5565,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 {
                     return self.option_method(base, &bt, &name.name, args, span);
                 }
-                let own_method = self.m.method_sig(&bt, &name.name).is_some();
+                // `x.ToString()` where `x` is of a generic parameter's type is its text, as printing
+                // gives it. A `ToString` of the type's own that isn't one is another method.
+                let any = name.name == "ToString"
+                    && args.is_empty()
+                    && matches!(self.m.types.at(base.span), Ty::Param(_))
+                    && !self.m.says_its_text(&bt);
+                let own_method = !any && self.m.method_sig(&bt, &name.name).is_some();
                 // Numbers and strings are `Comparable`: negative, zero or positive. So are
                 // tuples, records and enums made of them (decision 0050).
                 let structural = matches!(

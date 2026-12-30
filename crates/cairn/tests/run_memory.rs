@@ -124,6 +124,10 @@ fn the_owners_own_size_stands() {
 #[test]
 fn an_interrupt_after_the_program_is_over_changes_nothing() {
     use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
+    extern "C" {
+        fn signal(signal: i32, handler: usize) -> usize;
+    }
     if !node_ok() {
         return;
     }
@@ -135,12 +139,21 @@ fn an_interrupt_after_the_program_is_over_changes_nothing() {
         let script = format!("#!/bin/sh\ncase \"$1\" in --version|-*) case \"$*\" in *.mjs*) ;; *) exec '{real}' \"$@\";; esac;; esac\nprintf '{said}' > \"$CAIRN_RUN_ALIVE\"\nkill -INT $$\nsleep 5\n");
         std::fs::write(&node, script).unwrap();
         std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
-            .args(["run", "hello.crn"])
+        let mut run = Command::new(env!("CARGO_BIN_EXE_cairn"));
+        run.args(["run", "hello.crn"])
             .current_dir(&dir)
-            .env("CAIRN_NODE", &node)
-            .output()
-            .unwrap();
+            .env("CAIRN_NODE", &node);
+        // A shell starts what it runs in the background with `SIGINT` ignored, which every
+        // process below it inherits. Node puts that right for itself; the script can't, and
+        // slept through its own interrupt.
+        // SAFETY: `signal` may be called between `fork` and `exec`: 2 is `SIGINT`, 0 the default.
+        unsafe {
+            run.pre_exec(|| {
+                signal(2, 0);
+                Ok(())
+            });
+        }
+        let out = run.output().unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(code), "{said}: {err}");
     }

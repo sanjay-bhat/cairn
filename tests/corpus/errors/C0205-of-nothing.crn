@@ -2,4 +2,4 @@
 // passing the checker and stopping the build (seed 1110).
 Console.Print(().ToString());
 Console.Print(().ToString(1));
-Console.Print(().Equals());
+Console.Print(().ToString("x", 2));

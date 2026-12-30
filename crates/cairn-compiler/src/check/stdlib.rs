@@ -327,7 +327,7 @@ pub fn member(t: &Ty, name: &str) -> Option<Ty> {
 }
 
 /// What every value has, and the language calls by itself: no `extend` block replaces one.
-pub const EVERY: &[&str] = &["ToString", "Equals", "GetHashCode", "CompareTo"];
+pub const EVERY: &[&str] = &["ToString", "CompareTo"];
 
 /// Whether a type the language has already has a member `name`: its own, an `Option`'s
 /// or a `Result`'s, or one of those every value has. One of the program's by that name is

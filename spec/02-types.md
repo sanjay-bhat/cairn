@@ -308,7 +308,7 @@ public T Max<T>(List<T> items) where T : Comparable<T> { ... }
 ```
 
 - Generics are compiled once per concrete type (decision 0004).
-- Bounds use `where T : Interface`. Several bounds: `where T : Comparable<T>, Display`. A method of a generic type can say what it needs of the type's own `T`; a property and a constructor can't.
+- Bounds use `where T : Interface`. Several bounds: `where T : Comparable<T>, INamed`. A method of a generic type can say what it needs of the type's own `T`; a property and a constructor can't.
 - **Generic code says what it needs of `T`, and each call is held to it** (error C0229, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). Two bounds are not interfaces but what a type is by what it is made of, so no type claims them:
   - `Equatable`: values of it can be compared with `==`, which `Assert.Equal` and a list's `Contains` and `IndexOf` do too.
   - `Hashable`: it can be a key, an item of a `Set`, or what `Distinct` compares ([maps, sets and deques](#maps-sets-and-deques)). A key can be compared, so `Hashable` is `Equatable` as well.
@@ -333,19 +333,26 @@ Map<K, int> Tally<K>(List<K> items) {   // the `Map<K, int>` says that `K` is a 
 Interfaces have Rust trait semantics with C# syntax.
 
 ```cairn
-public interface Display {
-    string ToDisplay();
+public interface INamed {
+    string Name();
 }
 ```
 
-- A type implements an interface on its declaration (`record Point(...) : Display`) or in an `extend` block in the same package as the type or the interface.
+- A type implements an interface on its declaration (`record City(...) : INamed`) or in an `extend` block in the same package as the type or the interface.
 - Interfaces can have default method bodies.
 - **A method that implements an interface's method names its parameters as the interface does** ([decision 0067](../docs/decisions/0067-ideas-from-php-and-laravel.md)). A call may name its arguments, so a method that swapped them would make one call mean two things: error C0291, whose certain fix renames each parameter and every use of it, named arguments included. An editor's rename renames them together.
-- An interface used as a type (`let d: Display = point;`) is a value that carries its implementation. Generic code with a bound (`where T : Display`) is compiled per type instead and has no indirection. A parameter that the interface gives a default may be left out there, also where the type's own method gives it none.
+- An interface used as a type (`let place: INamed = city;`) is a value that carries its implementation. Generic code with a bound (`where T : INamed`) is compiled per type instead and has no indirection. A parameter that the interface gives a default may be left out there, also where the type's own method gives it none.
 
 A method may not ask more of `T` in its `where` than the interface's does: whoever calls through the interface was asked only for that (C0229).
 
-Standard interfaces: `Comparable<T>`, `Display`, `From<T>`, `Iterable<T>`, `Schema` (chapter 5).
+**A type is held to what it says it implements** ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). What it names is an interface, and it has every method that the interface gives no body (C0229): there is no inheritance, so `class Dog : Animal` says nothing where `Animal` is a class, and one of the language's own types (`extend string : INamed`) can't say anything. Two interfaces are the language's, because something calls them:
+
+| Interface | Needs | Called by |
+|---|---|---|
+| `Comparable<T>` | `public int CompareTo(T other)` | `<`, `Sort`, `Max` and the rest of what puts values in order, where `T` is the type itself, and generic code with that bound. A record or an enum without a `CompareTo` goes in order by its parts and doesn't say so |
+| `From<E>` | `public static T From(E e)` in a type `T` without type parameters | `?`, which turns an `E` into a `T` ([Errors](#errors-result)). A type has one, and it is no bound: nothing in generic code can call it |
+
+Nothing asks a type for an `Equals` or a `GetHashCode` as C# does: values have neither, and `==`, a `Map` and a `Set` go by what a value is made of. So a type that declares `Equals` of its own type, or `GetHashCode()`, is refused (C0325) unless it is `private`; a comparison of one's own has a name that says what it compares.
 
 ## Type inference
 

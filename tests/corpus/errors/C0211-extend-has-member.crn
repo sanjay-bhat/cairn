@@ -1,4 +1,4 @@
-// The four members that the language calls by itself can't be given again to a type that has
+// The two members that the language calls by itself can't be given again to a type that has
 // them, in an `extend` block (decision 0062), nor can any be declared twice across two blocks.
 using Std.Time;
 
@@ -12,11 +12,11 @@ extend string {
 }
 
 extend List<int> {
-    bool Equals(List<int> other) => true;
+    string ToString() => "numbers";
 }
 
 extend int? {
-    int GetHashCode() => 1;
+    int CompareTo(int? other) => 1;
 }
 
 extend int {

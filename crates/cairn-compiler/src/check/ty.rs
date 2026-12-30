@@ -485,12 +485,9 @@ pub const STD_TYPES: &[&str] = &[
     "Bytes",
     "Comparable",
     "Deque",
-    "Display",
     "Equatable",
     "From",
     "Hashable",
-    "Iterable",
-    "Schema",
 ];
 
 /// Standard-library values: namespaces and functions with no signatures yet.

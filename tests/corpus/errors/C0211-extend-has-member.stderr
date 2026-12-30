@@ -12,18 +12,18 @@ error[C0211]: `string` already has a member `CompareTo`
    |         ^^^^^^^^^ the language calls it by itself
    = note: an `extend` block can't replace what every value has: give it another name, and call that
 
-error[C0211]: `List<int>` already has a member `Equals`
-  --> errors/C0211-extend-has-member.crn:15:10
+error[C0211]: `List<int>` already has a member `ToString`
+  --> errors/C0211-extend-has-member.crn:15:12
    |
-15 |     bool Equals(List<int> other) => true;
-   |          ^^^^^^ the language calls it by itself
+15 |     string ToString() => "numbers";
+   |            ^^^^^^^^ the language calls it by itself
    = note: an `extend` block can't replace what every value has: give it another name, and call that
 
-error[C0211]: `int?` already has a member `GetHashCode`
+error[C0211]: `int?` already has a member `CompareTo`
   --> errors/C0211-extend-has-member.crn:19:9
    |
-19 |     int GetHashCode() => 1;
-   |         ^^^^^^^^^^^ the language calls it by itself
+19 |     int CompareTo(int? other) => 1;
+   |         ^^^^^^^^^ the language calls it by itself
    = note: an `extend` block can't replace what every value has: give it another name, and call that
 
 error[C0211]: `int.Twice` is declared twice

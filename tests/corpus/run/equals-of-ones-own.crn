@@ -1,0 +1,40 @@
+// An `Equals` that nothing takes for the language's: `private`, with another type to compare, or
+// a `static` of two. And the two interfaces that something calls, with their methods.
+record Code(string Text) {
+    private bool Equals(Code other) => Text.Trim() == other.Text.Trim();
+    public bool SameAs(Code other) => Equals(other);
+}
+
+record Label(string Text) {
+    public bool Equals(string text) => Text == text;
+    public static bool Equal(Label a, Label b) => a == b;
+}
+
+extend int {
+    private bool Equals(int other) => this % 10 == other % 10;
+    bool SameDigit(int other) => this.Equals(other);
+}
+
+record Weight(int Grams) : Comparable<int> {
+    public int CompareTo(int other) => Grams - other;
+}
+bool Over<T>(T x, int limit) where T : Comparable<int> => x.CompareTo(limit) > 0;
+
+record Page<T>(int Number, T Body) : Comparable<Page<T>> {
+    public int CompareTo(Page<T> other) => Number.CompareTo(other.Number);
+}
+T First<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) <= 0) a else b;
+
+record Failed(string Why);
+extend Failed : From<int> {
+    public static Failed From(int code) => Failed($"code {code}");
+}
+Result<int, int> Ask() => Err(7);
+Result<int, Failed> Asked() => Ok(Ask()?);
+
+Console.Print($"{Code("a") == Code("a ")} {Code("a").SameAs(Code("a "))}");
+Console.Print($"{Label("x").Equals("x")} {Label.Equal(Label("x"), Label("y"))}");
+Console.Print(13.SameDigit(3));
+Console.Print($"{Over(Weight(5), 4)} {Over(3, 4)}");
+Console.Print(First(Page(2, "b"), Page(1, "a")));
+Console.Print(Asked());

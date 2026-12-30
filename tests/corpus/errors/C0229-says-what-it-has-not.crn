@@ -1,0 +1,53 @@
+// A type that says it is something has to have what that takes, and it can only say that of an
+// interface something calls (decision 0141). All of these were passed over.
+record Price(int Cents) : Comparable<Price>;
+
+class Drawer : Comparable<Drawer> {
+    int cents = 0;
+    public int Cents => cents;
+}
+
+record Version(int Major) : Comparable<Version> {
+    public bool CompareTo(Version other) => Major < other.Major;
+}
+
+record Problem(string Text) : From<string>;
+
+record Mistake(string Text) : From<int> {
+    public static Mistake From(string text) => Mistake(text);
+}
+
+record Boxed<T>(T Value) : From<string> {
+    public static Boxed<T> From(string text) => panic(text);
+}
+
+// Nothing is taken over from another type, and a list isn't something to be.
+class Animal {
+    public string Say() => "...";
+}
+class Dog : Animal { }
+record Basket(List<string> Things) : List<string>;
+
+interface INamed {
+    string Name();
+}
+
+// The language's own types say nothing of themselves.
+extend string : INamed {
+    string Name() => this;
+}
+extend int : Comparable<int>, INamed {
+    string Name() => $"{this}";
+}
+
+// `?` calls a `From`, and nothing in generic code can.
+T Made<T>(int n, Func<int, T> make) where T : From<int> => make(n);
+
+// A type that is compared with numbers isn't compared with its own.
+record Weight(int Grams) : Comparable<int> {
+    public int CompareTo(int other) => Grams - other;
+}
+T Heavier<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) > 0) a else b;
+Console.Print(Heavier(Weight(1), Weight(2)));
+
+string Nothing<T>(T x) where T : Comparable<int, int> => "";

@@ -473,6 +473,21 @@ impl Resolver<'_> {
         Some((name, args))
     }
 
+    /// The name of an interface that left with `0.2`, where that is what `t` is, and what to
+    /// write instead.
+    pub fn gone(&self, t: &ast::Type, generics: &[String]) -> Option<(String, &'static str)> {
+        let ast::TypeKind::Named { path, .. } = &t.kind else {
+            return None;
+        };
+        let written = path.to_string();
+        let instead = left(&written)?;
+        let own = self
+            .names
+            .map_or(written.as_str(), |n| n.full(&written, path.span));
+        let known = self.type_names.contains_key(own) || generics.contains(&written);
+        (!known).then_some((written, instead))
+    }
+
     /// The interfaces a type says it implements. One that no type can say is reported where the
     /// type is checked (`Checker::claims`).
     pub fn implements(
@@ -482,7 +497,7 @@ impl Resolver<'_> {
         diags: &mut Vec<Diagnostic>,
     ) -> Vec<Ty> {
         said.iter()
-            .filter(|t| self.by_make(t, generics).is_none())
+            .filter(|t| self.by_make(t, generics).is_none() && self.gone(t, generics).is_none())
             .map(|t| self.resolve(t, generics, diags))
             .collect()
     }
@@ -714,6 +729,22 @@ impl Resolver<'_> {
                         );
                         Ty::Unknown
                     }
+                    "Comparable" | "From"
+                        if args.len() > 1 || (name == "From" && args.is_empty()) =>
+                    {
+                        diags.push(
+                            Diagnostic::error(
+                                "C0205",
+                                format!("`{name}` takes 1 type argument, found {}", args.len()),
+                                t.span,
+                            )
+                            .with_label(match name.as_str() {
+                                "From" => "say what it is made from, as in `From<string>`",
+                                _ => "say what it is compared with, as in `Comparable<Version>`",
+                            }),
+                        );
+                        Ty::Unknown
+                    }
                     _ if STD_TYPES.contains(&name.as_str()) => Ty::Opaque(name, args),
                     _ if self
                         .names
@@ -761,7 +792,9 @@ impl Resolver<'_> {
                             path.span,
                         )
                         .with_label("not declared anywhere");
-                        if let Some(ns) = super::std_ns::declaring(&written) {
+                        if let Some(instead) = left(&written) {
+                            d = d.with_note(instead);
+                        } else if let Some(ns) = super::std_ns::declaring(&written) {
                             // The standard library's, in a file that hasn't opened it: as
                             // `needs_using` says of one used as a value.
                             let file = Span::at(crate::diag::file_base(path.span.file()));
@@ -1805,7 +1838,19 @@ pub fn fn_sig(
                             }
                             return Ty::Opaque(name.into(), Vec::new());
                         }
+                        let told = diags.len();
                         let t = r.resolve(b, &generics, diags);
+                        if diags.len() > told {
+                            return Ty::Unknown;
+                        }
+                        if matches!(&t, Ty::Opaque(n, _) if n == "From") {
+                            diags.push(
+                                Diagnostic::error("C0229", "`From` can't be a bound", b.span)
+                                    .with_label("nothing in generic code can call it")
+                                    .with_note("`?` calls it, where both errors are known: take the conversion as a parameter instead, as in `Func<int, T> make`"),
+                            );
+                            return Ty::Unknown;
+                        }
                         // `where T : (A, B)`, `where T : int`, `where T : Point`: a
                         // bound is an interface, and nothing else has members to promise.
                         let interface = match &t {
@@ -1958,6 +2003,17 @@ fn give_way(
 /// `ToString` and the others every value has: the language calls them itself, wherever a value
 /// is printed or put in order, so one that only some code saw would be two answers to one
 /// question.
+/// The interfaces that left with `0.2` (decision 0141), which nothing ever called: what to
+/// write instead.
+fn left(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Display" => "nothing called it: printing uses a type's `public string ToString()`, and an interface of your own does the rest, `interface Display { string ToDisplay(); }`",
+        "Iterable" => "nothing called it: `foreach` reads a `List`, a `Map`, a `Set`, a `Deque`, a `string`, a range or a `Stream`, so take one of those, and give a type of your own a method that returns one",
+        "Schema" => "nothing called it: a record or an enum is described to a model by its fields, without saying so",
+        _ => return None,
+    })
+}
+
 fn kept_member(owner: &str, name: &ast::Ident) -> Diagnostic {
     Diagnostic::error(
         "C0211",

@@ -75,10 +75,10 @@ pub struct Symbol {
     pub children: Vec<Symbol>,
 }
 
-/// Methods the language itself looks for by name (to print, compare and hash a value, and
+/// Methods the language itself looks for by name (to print a value and put it in order, and
 /// `From`, which `?` calls to turn one error into another): renaming one would change what
 /// the program does, not just what it's called.
-const KNOWN_METHODS: &[&str] = &["ToString", "Equals", "GetHashCode", "CompareTo", "From"];
+const KNOWN_METHODS: &[&str] = &["ToString", "CompareTo", "From"];
 
 /// Names the language and its standard library provide, offered where a name can start.
 const STD_NAMES: &[(&str, &str)] = &[

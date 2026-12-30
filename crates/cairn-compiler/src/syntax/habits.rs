@@ -60,7 +60,7 @@ pub fn type_name(name: &str) -> Option<(&'static str, bool)> {
         // JavaScript has one kind of number, and most of them are whole.
         "number" | "decimal" => ("double", false),
         "Vec" | "Array" | "ArrayList" | "IList" => ("List", true),
-        "IEnumerable" | "IReadOnlyList" | "ICollection" | "Iterable" | "list" => ("List", false),
+        "IEnumerable" | "IReadOnlyList" | "ICollection" | "list" => ("List", false),
         "Dictionary" | "HashMap" | "IDictionary" => ("Map", true),
         // One kept in the order of its keys, as Cairn's isn't.
         "BTreeMap" | "SortedDictionary" => ("Map", false),

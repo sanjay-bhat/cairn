@@ -738,12 +738,6 @@ fn no_cascades() {
 }
 
 #[test]
-fn standard_library_enum_cases_are_lenient() {
-    let src = "string F(Result<int, Schema> r) => match r {\n    Ok(n) => \"ok\",\n    Err(Schema.StepLimit) => \"slow\",\n    Err(Schema.Model(c)) => \"bad\",\n};";
-    assert_eq!(codes(src), Vec::<&str>::new());
-}
-
-#[test]
 fn guards_with_comparisons_parse() {
     // [17] the spec's own example: `h =>` is the arm's arrow, not a lambda.
     let src = format!("{SHAPES}double A(Shape s) => match s {{ Rect(w, h) when w == h => w * w, Rect(w, h) => w * h, _ => 0.0 }};");

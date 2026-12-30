@@ -1,0 +1,48 @@
+error[C0201]: unknown type `Display`
+  --> errors/C0201-interfaces-that-left.crn:3:30
+   |
+ 3 | record Point(int X, int Y) : Display {
+   |                              ^^^^^^^ left with `0.2`
+   = note: nothing called it: printing uses a type's `public string ToString()`, and an interface of your own does the rest, `interface Display { string ToDisplay(); }`
+help: remove `Display`
+ 3 | record Point(int X, int Y) {
+
+error[C0201]: unknown type `Display`
+  --> errors/C0201-interfaces-that-left.crn:6:36
+   |
+ 6 | string Shown<T>(T value) where T : Display => value.ToDisplay();
+   |                                    ^^^^^^^ not declared anywhere
+   = note: nothing called it: printing uses a type's `public string ToString()`, and an interface of your own does the rest, `interface Display { string ToDisplay(); }`
+
+error[C0201]: unknown type `Iterable`
+  --> errors/C0201-interfaces-that-left.crn:12:32
+   |
+12 | record Bag(List<int> Things) : Iterable<int>, INamed {
+   |                                ^^^^^^^^^^^^^ left with `0.2`
+   = note: nothing called it: `foreach` reads a `List`, a `Map`, a `Set`, a `Deque`, a `string`, a range or a `Stream`, so take one of those, and give a type of your own a method that returns one
+help: remove `Iterable`
+12 | record Bag(List<int> Things) : INamed {
+
+error[C0201]: unknown type `Iterable`
+  --> errors/C0201-interfaces-that-left.crn:15:11
+   |
+15 | int Total(Iterable<int> xs) => 0;
+   |           ^^^^^^^^ not declared anywhere
+   = note: nothing called it: `foreach` reads a `List`, a `Map`, a `Set`, a `Deque`, a `string`, a range or a `Stream`, so take one of those, and give a type of your own a method that returns one
+
+error[C0201]: unknown type `Schema`
+  --> errors/C0201-interfaces-that-left.crn:17:37
+   |
+17 | record Invoice(int Cents) : INamed, Schema {
+   |                                     ^^^^^^ left with `0.2`
+   = note: nothing called it: a record or an enum is described to a model by its fields, without saying so
+help: remove `Schema`
+17 | record Invoice(int Cents) : INamed {
+
+error[C0201]: unknown type `Schema`
+  --> errors/C0201-interfaces-that-left.crn:20:36
+   |
+20 | string Asked<T>(T value) where T : Schema => "";
+   |                                    ^^^^^^ not declared anywhere
+   = note: nothing called it: a record or an enum is described to a model by its fields, without saying so
+

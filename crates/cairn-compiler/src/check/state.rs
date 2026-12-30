@@ -199,7 +199,7 @@ fn changes_in(c: &Checker, t: &Ty, inside: bool, seen: &mut HashSet<String>) -> 
         Ty::Func(..) => Change::Unseen,
         Ty::Param(_) if !inside => Change::Unseen,
         // The language's own interfaces (`Comparable<T>`) say no more than a program's.
-        Ty::Opaque(n, _) if !matches!(n.as_str(), "Schema") => Change::Unseen,
+        Ty::Opaque(..) => Change::Unseen,
         // A finished task gives every caller the same value.
         Ty::Option(x) | Ty::Task(x) => changes_in(c, x, inside, seen),
         Ty::Result(a, b) => changes_in(c, a, inside, seen).max(changes_in(c, b, inside, seen)),

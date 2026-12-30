@@ -676,7 +676,7 @@ impl Checker<'_> {
             _ => return None,
         };
         if base.has_unknown()
-            || universal_member(base, &name.name).is_some()
+            || universal_member(&name.name).is_some()
             || self.ext_method(base, &name.name).is_some()
             || name.name == "CompareTo"
         {
@@ -1084,7 +1084,7 @@ pub(super) fn meant(base: &Ty, name: &Ident, d: &Diagnostic) -> Option<(String, 
     let to = edit.replacement.as_str();
     let t = match base {
         Ty::Option(_) | Ty::Result(..) => stdlib::option_method(base, to),
-        _ => stdlib::member(base, to).or_else(|| universal_member(base, to)),
+        _ => stdlib::member(base, to).or_else(|| universal_member(to)),
     }?;
     Some((to.to_string(), t))
 }

@@ -6765,3 +6765,12 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Four names are still refused:** `ToString`, `CompareTo`, `Equals` and `GetHashCode`. The language calls them itself, in `$"{x}"` and in a sort, so one that only some code saw would be two answers to one question.
 - **A code retired, the first:** C0307, which refused `extend Llm`. Its reason has gone.
 - **Vim had never read a `{ }` inside a `{...}`.** GitHub's editors job ran the new test program through Vim, which indented one line of it wrongly, the one after `$"{sent with { Data = "new" }}"`. The rule that lets braces nest there was named after `TOP` in Vim's list of what may be inside, and Vim leaves out what comes after `TOP`. A test of it had passed all along, since what followed looked the same either way.
+
+## 2026-12-30: 0.2's fifteenth break: a type is what it says it is
+
+- **What was wrong.** `class Drawer : Comparable<Drawer>` needed no `CompareTo`, and `record Problem : From<string>` no `From`. `class Dog : Animal` was taken where `Animal` is a class, and nothing came of it. `extend string : INamed` was taken as well, and generic code that asks for an `INamed` then refused a `string`.
+- **Three names nothing had ever called:** `Display`, `Iterable` and `Schema`. A type could say that it was one, and `where T : Display` took any type at all. They have left. Three of our own programs use an interface called `Display`, which each declares itself, and that goes on working.
+- **`Equals` and `GetHashCode` were the worst of it.** C# asks a type for both, so somebody who comes from there writes them, and `==` and every map passed them by without a word. In generic code `a.Equals(b)` could be true where `a == b` was false. A type's own is refused now (C0325), unless it is `private` or compares with something else.
+- **Values never had them either.** `a.Equals(b)` passed the checker, and then the build said that a later phase would bring it. It says to write `a == b` now, and `cairn fix` writes it.
+- **Two that something does call stay:** `Comparable`, for sorting and `<`, and `From`, for `?`. A bound of `Comparable<T>` was met by a type compared with an `int`, and the build then stopped inside the generic function. It is refused at the call.
+- **Declined: making `Equals` work.** An equality of one's own would have to reach `==`, `Contains`, every key and `Distinct`, and hold together with a hash of one's own. It can come later without breaking anybody, because nobody has one now.

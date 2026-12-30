@@ -679,8 +679,8 @@ fn later_phases_are_reported_not_crashed() {
             "function used as a value",
         ),
         (
-            "record Tags(Schema E);\nvoid Show(Tags t) { Console.Print(t); }",
-            "type (here `Schema`)",
+            "record Tags(Comparable<int> E);\nvoid Show(Tags t) { Console.Print(t); }",
+            "type (here `Comparable<int>`)",
         ),
         ("let xs = Schema.Of(4);\nConsole.Print(1);", "`Schema.Of`"),
         (
@@ -908,7 +908,7 @@ fn nested_loops_break_the_right_one() {
 fn a_top_level_let_that_cant_compile_leaves_later_ones_alone() {
     // Found by the M4 corpus: later globals took the failed one's slot and its type.
     let errors = build_errors(
-        "record Box(Schema V);\nlet p = Box(Schema.Of(5));\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
+        "record Box(Comparable<int> V);\nlet p = Box(Schema.Of(5));\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
     );
     // Only `Box`'s field: uses of `p` stay quiet, and nothing after it is affected.
     assert_eq!(errors.len(), 1, "{errors:?}");
@@ -917,9 +917,9 @@ fn a_top_level_let_that_cant_compile_leaves_later_ones_alone() {
 
 #[test]
 fn a_signature_names_the_type_it_cant_compile() {
-    let errors = build_errors("Schema Pair(Schema a) => a;\n");
+    let errors = build_errors("Comparable<int> Pair(Comparable<int> a) => a;\n");
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].1.contains("`Schema`"), "{}", errors[0].1);
+    assert!(errors[0].1.contains("`Comparable<int>`"), "{}", errors[0].1);
 }
 
 /// Found by the M8 review: the loader kept one table of lines, so with two programs

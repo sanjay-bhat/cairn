@@ -1,0 +1,60 @@
+error[C0203]: `Point` has no member `Equals`
+  --> errors/C0203-equals.crn:10:7
+   |
+10 | if (a.Equals(b)) {
+   |       ^^^^^^ values are compared with `==`
+help: compare with `==`
+10 | if (a == b) {
+
+error[C0203]: `string` has no member `Equals`
+  --> errors/C0203-equals.crn:13:21
+   |
+13 | Console.Print(!name.Equals("Al" + "ice") && [1].Equals([1]));
+   |                     ^^^^^^ values are compared with `==`
+help: compare with `==`
+13 | Console.Print(!(name == ("Al" + "ice")) && [1].Equals([1]));
+
+error[C0203]: `List<int>` has no member `Equals`
+  --> errors/C0203-equals.crn:13:49
+   |
+13 | Console.Print(!name.Equals("Al" + "ice") && [1].Equals([1]));
+   |                                                 ^^^^^^ values are compared with `==`
+help: compare with `==`
+13 | Console.Print(!name.Equals("Al" + "ice") && ([1] == [1]));
+
+error[C0203]: `int?` has no member `Equals`
+  --> errors/C0203-equals.crn:14:21
+   |
+14 | Console.Print(maybe.Equals(Some(3)));
+   |                     ^^^^^^ values are compared with `==`
+help: compare with `==`
+14 | Console.Print(maybe == Some(3));
+
+error[C0203]: `T` has no member `Equals`
+  --> errors/C0203-equals.crn:16:49
+   |
+16 | bool Same<T>(T x, T y) where T : Equatable => x.Equals(y);
+   |                                                 ^^^^^^ values are compared with `==`
+help: compare with `==`
+16 | bool Same<T>(T x, T y) where T : Equatable => x == y;
+
+error[C0203]: `Point` has no member `GetHashCode`
+  --> errors/C0203-equals.crn:19:17
+   |
+19 | Console.Print(a.GetHashCode());
+   |                 ^^^^^^^^^^^ nothing asks for a hash
+   = note: a `Map` and a `Set` hash a key by what it is made of, and `==` compares two values
+
+error[C0203]: `(int, int)` has no member `GetHashCode`
+  --> errors/C0203-equals.crn:20:22
+   |
+20 | Console.Print((1, 2).GetHashCode());
+   |                      ^^^^^^^^^^^ nothing asks for a hash
+   = note: a `Map` and a `Set` hash a key by what it is made of, and `==` compares two values
+
+error[C0203]: `Point` has no member `Equals`
+  --> errors/C0203-equals.crn:23:15
+   |
+23 | let asked = a.Equals;
+   |               ^^^^^^ values are compared with `==`
+

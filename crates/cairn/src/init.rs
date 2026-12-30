@@ -368,11 +368,11 @@ fn block(found: &Found) -> Result<String, String> {
     for (capability, who) in &by_capability {
         say(&format!("- `{capability}`: {}", listed(who)));
     }
-    if !found.modules.is_empty() {
-        let modules: Vec<String> = found
-            .modules
+    let handed = crate::project::handed(found);
+    if !handed.is_empty() {
+        let modules: Vec<String> = handed
             .iter()
-            .map(|(name, from)| match from {
+            .map(|(name, from, _)| match from {
                 Source::File(f) => format!("`{name}` (`{f}`)"),
                 Source::Npm(p) => format!("`{name}` (npm `{}` {})", p.npm, p.version),
             })

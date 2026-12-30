@@ -1,0 +1,5 @@
+[package]
+name = "site"
+
+[dependencies]
+chart = { path = "packages/chart", modules = ["d3"] }

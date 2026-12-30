@@ -235,6 +235,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>two of Phase 8's five parts are built</b> (decisions 0145 and 0146). Two strangers' packages live in one program without taking each other's names. And a package does what your line for it says and nothing else: <code>uses = ["Stripe.Read(api.stripe.com)"]</code> lets a client read from that one address, and neither its refunds nor its other ideas come along.</li>
       <li>Draft 6, updated: <b>Phase 8 has a plan</b> (decision 0144): packages, with their rules before their commands. They are source, kept on npm and not fetched from git, because a tag can move and a renamed account's old name is anybody's. A package may do nothing that your own line for it doesn't allow. Of the 35 ideas that had collected in the phase, twelve stay.</li>
       <li>Draft 6, updated: <b>v0.2 is out</b>, with everything that had to break in one release: 28 things that Cairn took and then didn't do, or did another way than it said (decisions 0141 to 0143). A program that has to change is told what to write. From here on nothing in a <code>0.2.x</code> breaks one, and the library can grow without doing so. Packages are next.</li>
       <li>Draft 6, updated: <b>what 0.2 breaks</b> (decision 0141). Cairn took some things and then didn't do them: an interface nothing calls, the value of an <code>if</code> nobody reads. <code>0.2</code> refuses them and writes out the fix. An agent has to be told whether its prompt came from a stranger, and a method of your own wins over a new one of the library's.</li>
@@ -836,8 +837,8 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
       <div class="phase-top"><span class="num">Phase 8</span><span class="track later">After v0.1</span></div>
       <h3>Packages</h3>
       <ul>
-        <li><span class="new">NEW</span> The rules: two packages in one program. A method that a package adds to somebody else's type is seen where a file says <code>using</code>, your own wins, there is one version of a package, and an enum of a package's is complete unless it says that it may grow (decision 0144)</li>
-        <li><span class="new">NEW</span> What a package may do: nothing, unless its line in your <code>cairn.toml</code> says so. The compiler holds it to that, and so does the run</li>
+        <li><span class="new">NEW</span> The rules: two packages in one program. A method that a package adds to somebody else's type is seen where a file says <code>using</code>, your own wins, there is one version of a package, and an enum of a package's is complete unless it says that it may grow (built, decision 0145)</li>
+        <li><span class="new">NEW</span> What a package may do: nothing, unless its line in your <code>cairn.toml</code> says so. The compiler holds it to that, and so does the run (built, decision 0146)</li>
         <li><span class="new">NEW</span> Getting one: <code>cairn add</code>, <code>cairn update</code> and <code>cairn.lock</code>. Packages are source, kept on npm, held to a hash of what is in them. An update that asks for more is refused until you say yes, and a new version waits a week</li>
         <li>Giving one: <code>cairn publish</code> builds it, tests it and refuses a change that breaks somebody without a new major version. The same package works from TypeScript</li>
         <li>The server's memory: 1.25 times the same service in TypeScript, against a bar of no more (decision 0080)</li>

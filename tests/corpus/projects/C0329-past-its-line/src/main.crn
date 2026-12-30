@@ -1,0 +1,17 @@
+using Pay;
+using Quiet;
+uses Pay.Read, Net;
+
+// A package that is allowed nothing can still be used for what needs nothing.
+Console.Print(Loud("quiet"));
+
+// It says that it sends something, and nobody allowed it that: not to be called, nor handed on.
+let sent = await Tell("what this shop sold");
+let tell = Tell;
+
+// One part of what a package offers is allowed, and another isn't.
+let balance = await Balance();
+let refund = await Refund("7");
+
+// `Watch` calls `Ping`, which uses the network without the shop's saying so.
+Console.Print(await Watch(Bell()));

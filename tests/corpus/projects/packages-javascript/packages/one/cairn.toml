@@ -1,0 +1,5 @@
+[package]
+name = "one"
+
+[modules]
+shapes = "./js/shapes.mjs"

@@ -50,7 +50,7 @@ impl Manifest {
 }
 
 /// Where a module of `[modules]` comes from.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     /// A file of the project, written from its folder: `"./js/shapes.mjs"`.
     File(String),
@@ -59,7 +59,7 @@ pub enum Source {
     Npm(Pin),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Pin {
     pub npm: String,
     pub version: String,
@@ -1171,7 +1171,7 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, Br
         ));
     }
     Ok(Layout {
-        modules: Some(m.modules.iter().map(|(n, _)| n.clone()).collect()),
+        modules: Some(m.modules.clone()),
         models: Some(m.models.iter().map(|x| x.name.clone()).collect()),
         // Whoever reads the project's files reads these too (`with_database`).
         database: None,

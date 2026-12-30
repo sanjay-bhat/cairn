@@ -6895,3 +6895,13 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A type can't be made another package's interface by a third** (C0328). Two strangers could each do it, their own way. A record round the value does it, and the message says so.
 - **No editions** (0145). `cairn = "0.2"` in a package says what it was written for. If one file must ever be read in two ways, a compiler looks there.
 - **Nothing changes without packages.** The 230 programs of the corpus and the examples that build at all give the same bytes as with v0.2.0.
+
+## 2026-12-30: what a package may do
+
+- **A package may do what its line in `cairn.toml` says, and nothing without one** (0146). The compiler holds it to the capabilities, and the run to the names in them: `Net(api.stripe.com)` is one address, for that package, whatever the rest of the program may reach.
+- **The plan's own rule was dropped.** It said that a package which uses more than its line doesn't build. Tried with a client that has reads and refunds, that means allowing the refunds in order to get the reads. Now what isn't allowed can't be used, and the rest can.
+- **Nobody keeps note of whose code is running.** That was the first idea for the run, and every task, stream and handed-on function would have been a place to lose the thread. Each package that is held to a name gets its own copy of the library's functions that ask for something by name. The compiler knows already which package wrote each instruction, since a panic's line comes from there.
+- **Limits were shared by packages with the same line, for an hour.** It saved some bytes, and a refusal then named whichever of them came first. Each has its own now.
+- **A refusal said what to add, and could be wrong.** `deep`, used by `pay`, was told that its line would allow it with `Net(localhost:2)`. It wouldn't: `pay`'s line has to as well. The message says what is allowed instead, which is always so.
+- **Two packages may each have a `shapes`.** JavaScript modules went by the name in `[modules]`, which is one package's business. A package's file is `package:charts/shapes` to the host now, in `cairn run`, in npm's command, in the bundler plugin and in what `--emit reach` prints. The last had been forgotten until a run of it showed three modules called `shapes`.
+- **A test found what nobody had thought of.** One compares every built program with what its functions declare, and said that `Balance`, which declares `Pay.Read`, reaches the network without saying so. It does say so: `Pay.Read` stands for `Net` in the package that declares it. The test knows that rule now, and has a program that breaks it.

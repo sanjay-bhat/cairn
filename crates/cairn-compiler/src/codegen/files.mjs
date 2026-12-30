@@ -709,6 +709,10 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
         await fs.unlink(at);
       });
     },
+    // @region limits-where: left out with the limits region.
+    // Where a path starts from, for who holds one to something before it is asked for.
+    where: () => ({ path, base }),
+    // @end limits-where
     end: async () => {
       for (const id of [...readers.keys()]) await does.close(id);
     },
@@ -729,19 +733,21 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
 
 // What decides how a program is run: in the folder its paths start from, whoever starts it, and
 // in a project's, which is any folder with a `cairn.toml`, above that one or above a granted one.
-const FILES_OURS = ["cairn.toml", "package.json", "package-lock.json", "node_modules", ".git"];
+const FILES_OURS = ["cairn.toml", "cairn.lock", ".cairn", "package.json", "package-lock.json", "node_modules", ".git"];
 const FILES_PROJECT = [...FILES_OURS, "src", "tests", "db", "AGENTS.md"];
 
-// The database a manifest names, whose text is a line for each setting, and the JavaScript it
-// hands the project's program. What the compiler takes for a space, U+0085, is one here.
+// The database a manifest names, whose text is a line for each setting, the JavaScript it hands
+// the project's program, and the folders of the packages it uses (decision 0145). What the compiler takes for a space, U+0085, is one here.
 const filesNamed = (manifest) => {
-  const said = { database: undefined, modules: [] };
+  const said = { database: undefined, modules: [], packages: [] };
   let table;
   for (const line of manifest.replaceAll("\u0085", " ").split("\n")) {
     table = /^\s*\[([^\]]*)\]/.exec(line)?.[1].trim() ?? table;
     const [, name, value] = /^\s*("[^"]*"|[^\s="]+)\s*=\s*"([^"]*)"/.exec(line) ?? [];
     if (table === "database" && name === "file") said.database ??= value;
     if (table === "modules" && name !== undefined) said.modules.push(value);
+    const [, folder] = (table === "dependencies" && /\bpath\s*=\s*"([^"]*)"/.exec(line)) || [];
+    if (folder !== undefined) said.packages.push(folder);
   }
   return said;
 };
@@ -803,7 +809,9 @@ const filesReady = async (granted, given, database, mine) => {
   const file = own(database, "file");
   if (typeof file === "string") await keep(own(database, "root") ?? base, file);
   const seen = new Set();
-  for (const start of [...starts, ...wanted.map((g) => path.resolve(base, g.slice(g.indexOf("(") + 1, -1)))]) {
+  starts.push(...wanted.map((g) => path.resolve(base, g.slice(g.indexOf("(") + 1, -1))));
+  // The packages a project uses are found on the way, each with those it uses.
+  for (const start of starts) {
     for (let at = await fs.realpath(start).catch(() => start), up; !seen.has(at); at = up) {
       seen.add(at);
       up = path.dirname(at);
@@ -811,7 +819,8 @@ const filesReady = async (granted, given, database, mine) => {
       // A pipe of that name would be waited for.
       const manifest = (await fs.stat(file).catch(() => null))?.isFile() ? await fs.readFile(file, "utf8").catch(() => null) : null;
       if (manifest === null) continue;
-      const { database: named, modules } = filesNamed(manifest);
+      const { database: named, modules, packages } = filesNamed(manifest);
+      starts.push(...packages.map((p) => path.resolve(at, p)));
       programs.push(...[...FILES_PROJECT, ...modules].map((p) => path.join(at, p)));
       if (named !== undefined) await keep(at, named);
     }
@@ -869,7 +878,7 @@ const OWN_FILES = {
     if (hooks.files.later !== undefined) {
       let made;
       const late = (what) => async (...args) => (await (made ??= hooks.files.later()))[what](...args);
-      files = { __proto__: null };
+      files = { __proto__: null, where: late("where") };
       for (const what of ["text", "bytes", "open", "lines", "close", "list", "info", "write", "append", "folder", "remove"]) files[what] = late(what);
       files.end = async () => (await made)?.end();
     }
@@ -930,6 +939,9 @@ const OWN_FILES = {
     });
     return {
       __proto__: null,
+      // @region limits-place: left out with the limits region.
+      [HELD]: files.where,
+      // @end limits-place
       text: asCall("read", "text"),
       bytes: asCall("read", "bytes"),
       reader,
@@ -945,6 +957,25 @@ const OWN_FILES = {
     };
   },
 };
+// @region limits-files: left out with the limits region.
+// A package reaches the folders that its line allows (decision 0146), of those the run may. It
+// is asked on paper, where a path is, and what the run was granted is asked of the disk after.
+HOLDS["cairn:files"] = (m, limit) => {
+  const own = { ...m };
+  const asks = { text: "Read", bytes: "Read", open: "Read", list: "Read", info: "Read", write: "Write", append: "Write", folder: "Write", remove: "Write" };
+  for (const what of Object.keys(asks)) {
+    own[what] = async (name, inside, ...rest) => {
+      const { path, base } = await m[HELD]();
+      const full = path.resolve(base, ...inside, name);
+      if (!held(limit, `Fs.${asks[what]}`, (folder) => filesUnder(path, path.resolve(base, folder), full))) {
+        throw filesFail("Refused", heldBack(limit, asks[what].toLowerCase(), name, "Fs"));
+      }
+      return m[what](name, inside, ...rest);
+    };
+  }
+  return own;
+};
+// @end limits-files
 // @end files
 
 export { filesSystem, filesGrants, filesImported, makeFiles, filesReady };

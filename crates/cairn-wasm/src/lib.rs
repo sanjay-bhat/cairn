@@ -436,6 +436,23 @@ pub fn request(input: &str) -> Reply {
             Err(why) => return broken(why),
         };
         let paths: Vec<String> = layout.own().map(|m| m.path.clone()).collect();
+        // Each a name, where it is from, whether npm installed it, and the package's folder where
+        // that isn't the project.
+        let modules: Vec<String> = layout
+            .handed()
+            .iter()
+            .map(|(n, f, folder)| {
+                let npm = matches!(f, cairn_compiler::manifest::Source::Npm(_));
+                let folder = folder
+                    .as_ref()
+                    .map_or(String::new(), |f| format!(",{}", json_str(f)));
+                format!(
+                    "[{},{},{npm}{folder}]",
+                    json_str(n),
+                    json_str(f.specifier())
+                )
+            })
+            .collect();
         db.set_project(layout);
         // What npm installed, held to the pins, where the command needs the modules.
         if req.get("pins").as_bool() == Some(true) {
@@ -449,14 +466,6 @@ pub fn request(input: &str) -> Reply {
             }
         }
         let list = |l: &[String]| l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
-        let modules: Vec<String> = manifest
-            .modules
-            .iter()
-            .map(|(n, f)| {
-                let npm = matches!(f, cairn_compiler::manifest::Source::Npm(_));
-                format!("[{},{},{npm}]", json_str(n), json_str(f.specifier()))
-            })
-            .collect();
         run_grant = manifest.run_grant.clone();
         granted = format!(
             ",\"secrets\":[{}],\"models\":[{}],\"test\":[{}],\"modules\":[{}],\"database\":{},\"seconds\":{}",

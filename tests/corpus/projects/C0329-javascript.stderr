@@ -1,0 +1,30 @@
+error[C0329]: `Area` binds the JavaScript in `./js/shapes.mjs`, and nothing allows the package `chart` that
+  --> packages/chart/src/chart.crn:4:2
+   |
+ 4 | [Js("area", module: "shapes")]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ JavaScript that isn't allowed
+   = note: JavaScript can do whatever it likes, so the program allows a package's by its name. If you trust this, add `modules = ["./js/shapes.mjs"]` to its line in cairn.toml
+
+error[C0276]: `Mean` binds the npm package `d3`, which the program's `cairn.toml` doesn't list
+  --> packages/chart/src/chart.crn:8:2
+   |
+ 8 | [Js("mean", module: "d3")]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^ not in the program's `[modules]`
+   = note: npm installs one `d3` for the whole program, so the program says which: `"d3" = { npm = "d3", version = "...", integrity = "sha512-..." }` under `[modules]`, as its `package-lock.json` has them
+
+error[C0276]: `Sum` binds the JavaScript module `sums`, which the `cairn.toml` of the package `chart` doesn't list
+  --> packages/chart/src/chart.crn:12:2
+   |
+12 | [Js("sum", module: "sums")]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^ not in its `[modules]`
+
+error[C0273]: `extern Fetch` binds a global of the host, so it uses `Ffi`
+  --> packages/chart/src/chart.crn:17:13
+   |
+17 | extern void Fetch(string url) uses Clock;
+   |             ^^^^^ no `module:`, and no `Ffi`
+   = note: a global can be anything the host has, so nothing narrower can be believed of it: name the module it comes from with `module:`, or declare `Ffi`
+help: declare `Ffi`
+17 | extern void Fetch(string url) uses Clock, Ffi;
+
+Checked 1 file: 4 errors.

@@ -1,0 +1,17 @@
+the shop: asked, and nobody was there
+a call: asked, and nobody was there
+a call: the package `pay` may not reach `localhost:2`: `cairn.toml` allows it `Net(localhost:1)`
+a lambda: the package `pay` may not reach `localhost:2`: `cairn.toml` allows it `Net(localhost:1)`
+a value: the package `pay` may not reach `localhost:2`: `cairn.toml` allows it `Net(localhost:1)`
+a task: the package `pay` may not reach `localhost:2`: `cairn.toml` allows it `Net(localhost:1)`
+a method of an interface: the package `pay` may not reach `localhost:2`: `cairn.toml` allows it `Net(localhost:1)`
+handed on: the package `pay` may not reach `localhost:2`: `cairn.toml` allows it `Net(localhost:1)`
+by another package: asked, and nobody was there
+by another package: the package `deep` may not reach `localhost:2`: `cairn.toml` allows it `Net(localhost:1)`
+a setting: Err(Missing(Name: "PAY_REGION")), Err(Refused(Name: "SHOP_NAME", Why: "the package `pay` may not ask for `SHOP_NAME`: `cairn.toml` allows it `Env(PAY_REGION)`"))
+the shop's: Err(Missing(Name: "SHOP_NAME"))
+a file: Ok("one\ntwo\n")
+a file: Err(Refused(Why: "the package `pay` may not read `books/accounts.txt`: `cairn.toml` allows it `Fs.Read(./data)`"))
+a file: Err(Refused(Why: "the package `pay` may not read `data/../books/accounts.txt`: `cairn.toml` allows it `Fs.Read(./data)`"))
+line by line: Ok(2), Err(Refused(Why: "the package `pay` may not read `books/accounts.txt`: `cairn.toml` allows it `Fs.Read(./data)`"))
+the shop's: Ok("what this shop earned\n")

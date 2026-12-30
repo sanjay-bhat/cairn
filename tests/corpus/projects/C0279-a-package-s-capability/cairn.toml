@@ -1,0 +1,5 @@
+[package]
+name = "shop"
+
+[dependencies]
+pay = { path = "packages/pay", uses = ["Net"] }

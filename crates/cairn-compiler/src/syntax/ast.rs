@@ -65,6 +65,8 @@ pub enum TopDecl {
 pub struct CapabilityDecl {
     pub name: Ident,
     pub parent: Ident,
+    /// Offered to other packages (decision 0146).
+    pub public: bool,
     pub span: Span,
 }
 

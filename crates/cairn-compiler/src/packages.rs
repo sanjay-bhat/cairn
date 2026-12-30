@@ -4,30 +4,34 @@
 //! them, and both make the same project.
 
 use crate::broken::Broken;
-use crate::manifest::{is_name, Found, Manifest};
-use crate::project::{pascal, Layout, Member, Package, Role};
+use crate::manifest::{self, is_name, Found, Manifest};
+use crate::project::{pascal, Layout, Member, Need, Package, Role};
 use std::collections::{HashMap, HashSet};
 
-/// A line of `[dependencies]`: `slugs = { path = "../slugs" }`.
-#[derive(Clone, Debug, PartialEq)]
+/// A line of `[dependencies]`: `slugs = { path = "../slugs", uses = ["Clock"] }`.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dependency {
     /// The package's name, as its own `cairn.toml` has it.
     pub name: String,
     /// Its folder, from the folder of the `cairn.toml` that has the line.
     pub path: String,
+    /// What it may use (decision 0146): nothing that isn't here. Written as a grant is, and
+    /// also without the brackets: `Fs.Read` is every folder that whoever has the line may read.
+    pub uses: Vec<String>,
+    /// The JavaScript it may bind: each a file of its own, as its own `[modules]` names it
+    /// (`./js/shapes.mjs`), or an npm package by its name.
+    pub modules: Vec<String>,
 }
 
-/// The package that `d`, a line of the `cairn.toml` that `shown` names, leads to: its name and
-/// its folder. `at` is that folder, if it has a `cairn.toml`, and `own` that of the file with
+/// The package that `d`, a line of the `cairn.toml` that `shown` names, leads to: the line, and
+/// the package's folder. `at` is that folder, if it has a `cairn.toml`, and `own` that of the file with
 /// the line, both written as `Read::folder` is.
-pub fn leads(
-    d: &Dependency,
-    at: Option<String>,
-    own: &str,
-    shown: &str,
-) -> Result<(String, String), Broken> {
+pub fn leads(d: &Dependency, at: Option<String>, own: &str, shown: &str) -> Result<Used, Broken> {
     let why = match at {
-        Some(at) if at != own => return Ok((d.name.clone(), at)),
+        Some(folder) if folder != own => {
+            let line = d.clone();
+            return Ok(Used { line, folder });
+        }
         Some(_) => "leads to this project itself".to_string(),
         None => format!(
             "is `{}`, and there is no `cairn.toml` there: the path is written from this file's folder",
@@ -43,46 +47,144 @@ pub fn line(line: &str) -> Result<Dependency, String> {
     let shape = |name: &str| {
         format!("a line of `[dependencies]` names a package and its folder: `{name} = {{ path = \"../{}\" }}`", bare(name))
     };
-    let unquote = |s: &str| {
-        let s = s.trim();
-        let inner = s.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
-        inner.map(str::to_string)
-    };
     let Some((key, value)) = line.split_once('=') else {
         return Err(shape("slugs"));
     };
-    let name = unquote(key).unwrap_or_else(|| key.trim().to_string());
+    let key = key.trim();
+    let quoted = key.strip_prefix('"').and_then(|k| k.strip_suffix('"'));
+    let name = quoted.unwrap_or(key).to_string();
     if !is_package(&name) {
         return Err(format!(
             "`{name}` in `[dependencies]` isn't a package's name: lower-case letters, digits, `-`, `_` and `.`, maybe after a scope, like `slugs` or `\"@acme/slugs\"`"
         ));
     }
-    let shown = match key.trim().starts_with('"') {
-        true => format!("\"{name}\""),
-        false => name.clone(),
+    let table = table(value).ok_or_else(|| shape(key))?;
+    let mut d = Dependency {
+        name: name.clone(),
+        ..Dependency::default()
     };
-    let table = (value.trim().strip_prefix('{')).and_then(|v| v.strip_suffix('}'));
-    let table = table.ok_or_else(|| shape(&shown))?;
-    let mut path = None;
-    for part in table.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-        let (key, value) = part.split_once('=').ok_or_else(|| shape(&shown))?;
-        let value = unquote(value).ok_or_else(|| shape(&shown))?;
-        match key.trim() {
-            "path" if path.is_some() => {
-                return Err(format!("`path` is there twice in `{name}`'s line of `[dependencies]`"))
+    let mut seen: Vec<String> = Vec::new();
+    for (key, value) in table {
+        if seen.contains(&key) {
+            return Err(format!(
+                "`{key}` is there twice in `{name}`'s line of `[dependencies]`"
+            ));
+        }
+        let wants =
+            |what: &str| format!("`{key}` in `{name}`'s line of `[dependencies]` is {what}");
+        match (key.as_str(), value) {
+            ("path", Value::Text(path)) => d.path = path,
+            ("path", _) => return Err(wants("a folder, in double quotes")),
+            ("uses", Value::List(all)) => {
+                for one in &all {
+                    may_use(one).map_err(|why| format!("in `{name}`'s line of `[dependencies]`, {why}"))?;
+                }
+                d.uses = all;
             }
-            "path" => path = Some(value),
-            other => {
+            ("uses", _) => return Err(wants("a list, as in `uses = [\"Net(api.example.com)\"]`")),
+            ("modules", Value::List(all)) => {
+                if let Some(wrong) = all.iter().find(|m| !m.starts_with("./") && !is_package(m)) {
+                    return Err(format!(
+                        "`{wrong}` in the `modules` of `{name}`'s line of `[dependencies]` is neither a file of the package's, as in `./js/shapes.mjs`, nor an npm package's name"
+                    ));
+                }
+                d.modules = all;
+            }
+            ("modules", _) => return Err(wants("a list, as in `modules = [\"./js/shapes.mjs\"]`")),
+            (other, _) => {
                 return Err(format!(
-                    "`{other}` in `{name}`'s line of `[dependencies]` isn't one Cairn reads: it reads `path`"
+                    "`{other}` in `{name}`'s line of `[dependencies]` isn't one Cairn reads: it reads `path`, `uses` and `modules`"
                 ))
             }
         }
+        seen.push(key);
     }
-    let path = path
-        .filter(|p| !p.is_empty())
-        .ok_or_else(|| shape(&shown))?;
-    Ok(Dependency { name, path })
+    match d.path.is_empty() {
+        true => Err(shape(key)),
+        false => Ok(d),
+    }
+}
+
+/// What a line may say of a capability: what a grant may, and also a name alone where a grant
+/// has to say which (`Fs.Read`, `Env`), and a package's own capability with what it is held to
+/// (`Stripe.Read(api.stripe.com)`).
+fn may_use(one: &str) -> Result<(), String> {
+    if matches!(one, "Env" | "Fs" | "Fs.Read" | "Fs.Write") {
+        return Ok(());
+    }
+    if let Some((what, inside)) = one.strip_suffix(')').and_then(|n| n.split_once('(')) {
+        let theirs = what.contains('.') && !what.starts_with("Fs.");
+        if theirs && manifest::capabilities(what).is_ok() {
+            return manifest::host_named(inside).map_err(|why| format!("`{one}`: {why}"));
+        }
+    }
+    match manifest::capabilities(one)?.len() {
+        1 => Ok(()),
+        _ => Err(format!("`{one}` is one capability to each pair of quotes")),
+    }
+}
+
+/// What an inline table's key holds: a text, or a list of them.
+enum Value {
+    Text(String),
+    List(Vec<String>),
+}
+
+/// An inline table on one line: `{ path = "../a", uses = ["Net", "Clock"] }`. `None` where it
+/// isn't one, or holds anything but texts and lists of them.
+fn table(text: &str) -> Option<Vec<(String, Value)>> {
+    let mut at = Reader(text.trim());
+    at.eat('{')?;
+    let mut out = Vec::new();
+    while at.eat('}').is_none() {
+        let key = at.word()?;
+        at.eat('=')?;
+        let value = match at.eat('[') {
+            None => Value::Text(at.text()?),
+            Some(()) => {
+                let mut all = Vec::new();
+                while at.eat(']').is_none() {
+                    all.push(at.text()?);
+                    if at.eat(',').is_none() && !at.0.starts_with(']') {
+                        return None;
+                    }
+                }
+                Value::List(all)
+            }
+        };
+        out.push((key, value));
+        if at.eat(',').is_none() && !at.0.starts_with('}') {
+            return None;
+        }
+    }
+    at.0.is_empty().then_some(out)
+}
+
+/// What is left of a line to read.
+struct Reader<'a>(&'a str);
+
+impl Reader<'_> {
+    fn eat(&mut self, c: char) -> Option<()> {
+        self.0 = self.0.trim_start().strip_prefix(c)?.trim_start();
+        Some(())
+    }
+
+    fn word(&mut self) -> Option<String> {
+        let end = self
+            .0
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')?;
+        let (word, rest) = self.0.split_at(end);
+        self.0 = rest;
+        (!word.is_empty()).then(|| word.to_string())
+    }
+
+    /// A text in double quotes, with nothing escaped: neither a path nor a name needs it.
+    fn text(&mut self) -> Option<String> {
+        let rest = self.0.strip_prefix('"')?;
+        let (text, rest) = rest.split_once('"')?;
+        self.0 = rest.trim_start();
+        (!text.contains(|c: char| c == '\\' || c.is_control())).then(|| text.to_string())
+    }
 }
 
 /// A name that a package others use can have: as npm's registry takes one.
@@ -117,6 +219,14 @@ pub fn namespace_of(name: &str) -> String {
     name.split('/').map(pascal).collect::<Vec<_>>().join(".")
 }
 
+/// A line of `[dependencies]`, and the folder that it leads to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Used {
+    pub line: Dependency,
+    /// Written as `Read::folder` is.
+    pub folder: String,
+}
+
 /// A package as it was read: its folder, which is what makes it the one it is, its manifest,
 /// the files under its `src/`, and what it uses itself.
 pub struct Read {
@@ -126,16 +236,16 @@ pub struct Read {
     pub shown: String,
     pub manifest: Manifest,
     pub files: Vec<Found>,
-    /// Each package of its `[dependencies]`: the name there, and its folder.
-    pub uses: Vec<(String, String)>,
+    /// Each package of its `[dependencies]`.
+    pub uses: Vec<Used>,
 }
 
 /// `layout`, the program's own, with its packages. `uses` is what its `cairn.toml`, which
-/// `shown` names, has under `[dependencies]`: each name, and the folder it leads to.
+/// `shown` names, has under `[dependencies]`, each with the folder it leads to.
 /// `packages` has every folder that `uses` or a package leads to, once.
 pub fn join(
     mut layout: Layout,
-    uses: &[(String, String)],
+    uses: &[Used],
     shown: &str,
     packages: Vec<Read>,
 ) -> Result<Layout, Broken> {
@@ -172,14 +282,17 @@ pub fn join(
         all.push(Package {
             name: name.clone(),
             root,
+            folder: p.folder.clone(),
             needed_by: Vec::new(),
+            modules: p.manifest.modules.clone(),
         });
     }
     let own = (0, shown, uses);
     let theirs = packages.iter().enumerate();
     let theirs = theirs.map(|(i, p)| (i + 1, p.shown.as_str(), p.uses.as_slice()));
     for (from, shown, uses) in std::iter::once(own).chain(theirs) {
-        for (name, folder) in uses {
+        for Used { line, folder } in uses {
+            let name = &line.name;
             let Some(&to) = number.get(folder.as_str()) else {
                 return Err(Broken::new(
                     shown,
@@ -193,9 +306,12 @@ pub fn join(
                     theirs.name
                 )));
             }
-            if !theirs.needed_by.contains(&from) {
-                theirs.needed_by.push(from);
-            }
+            theirs.needed_by.push(Need {
+                by: from,
+                shown: shown.to_string(),
+                uses: line.uses.clone(),
+                modules: line.modules.clone(),
+            });
         }
     }
     if let Some(circle) = circle(&all) {
@@ -273,7 +389,7 @@ fn circle(all: &[Package]) -> Option<Vec<usize>> {
     // Each package's own: who it uses.
     let uses: Vec<Vec<usize>> = (0..all.len())
         .map(|from| {
-            let needs = |p: &Package| p.needed_by.contains(&(from + 1));
+            let needs = |p: &Package| p.needed_by.iter().any(|n| n.by == from + 1);
             (0..all.len()).filter(|&to| needs(&all[to])).collect()
         })
         .collect();
@@ -309,6 +425,7 @@ mod tests {
             Ok(Dependency {
                 name: name.into(),
                 path: path.into(),
+                ..Dependency::default()
             })
         };
         assert_eq!(
@@ -344,6 +461,44 @@ mod tests {
     }
 
     #[test]
+    fn a_line_says_what_the_package_may_do() {
+        let d = line("charts = { path = \"../charts\", uses = [\"Net(a.example, b.example)\"], modules = [ \"./js/a.mjs\" , \"d3\", ] }");
+        assert!(d.is_err(), "two hosts in one: {d:?}");
+        let said = "charts = { path = \"../charts\", uses = [\"Net(a.example)\", \"Fs.Read\", \"Env\", \"Charts.Draw(b.example)\", \"Db\"], modules = [ \"./js/a.mjs\" , \"d3\", ] }";
+        let d = line(said).unwrap();
+        assert_eq!(
+            d.uses,
+            [
+                "Net(a.example)",
+                "Fs.Read",
+                "Env",
+                "Charts.Draw(b.example)",
+                "Db"
+            ]
+        );
+        assert_eq!(d.modules, ["./js/a.mjs", "d3"]);
+        for (wrong, why) in [
+            (
+                "uses = \"Net\"",
+                "`uses` in `a`'s line of `[dependencies]` is a list",
+            ),
+            ("uses = [\"Nett\"]", "there is no capability `Nett`"),
+            ("uses = [\"Net,Db\"]", "one capability to each"),
+            ("uses = [\"Env(a b)\"]", "doesn't name a setting"),
+            ("uses = [\"Charts.Draw(https://b)\"]", "without a scheme"),
+            ("uses = [\"Net\" \"Db\"]", "names a package and its folder"),
+            (
+                "modules = [\"../a.mjs\"]",
+                "neither a file of the package's",
+            ),
+            ("modules = \"d3\"", "is a list"),
+        ] {
+            let said = line(&format!("a = {{ path = \"a\", {wrong} }}")).expect_err(wrong);
+            assert!(said.contains(why), "{wrong}: {said}");
+        }
+    }
+
+    #[test]
     fn a_name_gives_a_namespace_and_a_file_name() {
         for (name, namespace, file) in [
             ("slugs", "Slugs", "slugs"),
@@ -353,6 +508,12 @@ mod tests {
             assert_eq!(namespace_of(name), namespace);
             assert_eq!(bare(name), file);
         }
+    }
+
+    fn used(name: &str, folder: &str) -> Used {
+        let line = line(&format!("{name} = {{ path = \"x\" }}")).unwrap();
+        let folder = folder.to_string();
+        Used { line, folder }
     }
 
     /// A package `name` in the folder `/name` that uses `uses`, with one file.
@@ -374,10 +535,7 @@ mod tests {
                     test: f.starts_with("tests"),
                 })
                 .collect(),
-            uses: uses
-                .iter()
-                .map(|u| (u.to_string(), format!("/{u}")))
-                .collect(),
+            uses: uses.iter().map(|u| used(u, &format!("/{u}"))).collect(),
             shown,
         }
     }
@@ -398,7 +556,8 @@ mod tests {
             .collect();
         assert_eq!(theirs, ["a/src/a.crn", "b/src/a.crn"]);
         assert_eq!(layout.own().count(), 3);
-        assert_eq!(layout.packages[1].needed_by, [0, 1]);
+        let by: Vec<usize> = layout.packages[1].needed_by.iter().map(|n| n.by).collect();
+        assert_eq!(by, [0, 1]);
         assert!(layout.is_a_packages("b/src/a.crn") && !layout.is_a_packages("own/src/a.crn"));
     }
 
@@ -410,7 +569,7 @@ mod tests {
         let mut twin = read("a", &[]);
         twin.folder = "/elsewhere".into();
         let mut second = read("b", &[]);
-        second.uses = vec![("a".into(), "/elsewhere".into())];
+        second.uses = vec![used("a", "/elsewhere")];
         let said = joined(&["a", "b"], vec![read("a", &[]), second, twin]).unwrap_err();
         assert!(said.contains("two packages are called `a`"), "{said}");
         let said = joined(&["a", "b"], vec![read("a", &[])]).unwrap_err();

@@ -1,0 +1,4 @@
+[Js("area", module: "shapes")]
+extern string Find(int n) uses Clock;
+
+public string Area(int n) uses Clock => Find(n);

@@ -1262,6 +1262,17 @@ OWN_MODULES["cairn:llm"] = {
     return asked;
   },
 };
+// @region limits-llm: left out with the limits region.
+// A package asks the models that its line allows (decision 0146), of those the run may.
+HOLDS["cairn:llm"] = (m, limit) => {
+  const asks = (f) => async (request, signal) => {
+    const name = llmGet(llmParse(request), "model");
+    if (!held(limit, "Llm", (n) => n === name)) throw llmTurnedDown(heldBack(limit, "ask", name, "Llm"));
+    return f(request, signal);
+  };
+  return { ...m, ask: asks(m.ask), step: m.step && asks(m.step) };
+};
+// @end limits-llm
 // @region llm-kit: what `recordings.mjs` is written over, left out with `llm-test`.
 const llmKit = (hooks, over) => ({
   __proto__: null,

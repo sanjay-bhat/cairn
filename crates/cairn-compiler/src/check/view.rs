@@ -174,6 +174,7 @@ impl Local<'_> {
             .collect();
         let local = Symbols {
             capabilities: syms.capabilities.clone(),
+            allowances: syms.allowances.clone(),
             types: syms
                 .types
                 .values()

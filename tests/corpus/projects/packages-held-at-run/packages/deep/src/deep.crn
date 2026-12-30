@@ -1,0 +1,6 @@
+using Std.Http;
+
+public async Result<string, HttpError> Dig(string url) uses Net {
+    let r = await Http.Get(url)?;
+    return Ok(r.Text());
+}

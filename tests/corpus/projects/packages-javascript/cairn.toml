@@ -1,0 +1,12 @@
+[package]
+name = "site"
+
+[dependencies]
+one = { path = "packages/one", uses = ["Clock", "Ffi"], modules = ["./js/shapes.mjs"] }
+two = { path = "packages/two", uses = ["Clock"], modules = ["./js/shapes.mjs"] }
+
+[modules]
+shapes = "./js/shapes.mjs"
+
+[run]
+grant = ["Clock", "Ffi"]

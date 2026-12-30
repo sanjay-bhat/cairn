@@ -1,0 +1,9 @@
+// Under another package's name, or under nobody's.
+public capability Stripe.Read : Net;
+
+capability Pay.Inside : Net;
+
+public int Total(int x) => x + x;
+
+// Whoever calls it has to declare what it uses, and can't.
+public int Hidden() uses Pay.Inside => 1;

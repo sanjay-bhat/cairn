@@ -4,6 +4,7 @@
 //! library, which has no signatures yet: anything from it has type `Unknown`, which is
 //! compatible with everything. See `ty.rs`.
 
+pub mod allowed;
 pub(crate) mod attrs;
 pub mod consts;
 pub mod db;
@@ -5087,6 +5088,13 @@ impl Checker<'_> {
                 .with_note("an implementation may use fewer capabilities than its interface declares, never more: add it to the interface's method, or do without it here"),
             );
         }
+        // Whoever has a value of the interface calls this without knowing whose it is.
+        let package = self.names.map_or(0, |n| n.package(x.span));
+        let beyond = self.beyond(package, &x.uses);
+        if matches && !beyond.is_empty() {
+            let what = format!("`{ty_name}.{}`, which `{iface}` calls, uses", x.name);
+            self.not_allowed(package, &beyond, x.span, &what);
+        }
         matches
     }
 
@@ -6956,7 +6964,7 @@ impl Checker<'_> {
                     };
                     self.locals.names.push((name.span, named));
                     return match self.syms.funcs.get(&full).cloned() {
-                        Some(f) => self.as_value(&f),
+                        Some(f) => self.as_value(&f, name.span),
                         None => {
                             self.note_type(&full);
                             Ty::TypeName(full)
@@ -7013,7 +7021,7 @@ impl Checker<'_> {
                 }
                 if let Some(sig) = self.ext_static(base, &name.name) {
                     self.reach_added_static(base, name);
-                    return self.as_value(&sig);
+                    return self.as_value(&sig, name.span);
                 }
                 if self.built_type_member(base, name) {
                     return Ty::Unknown;
@@ -8076,7 +8084,7 @@ impl Checker<'_> {
             return t;
         }
         if let Some(f) = self.func(&id.name).cloned() {
-            return self.as_value(&f);
+            return self.as_value(&f, id.span);
         }
         if self.def(&id.name).is_some() {
             return Ty::TypeName(self.full(&id.name));
@@ -8583,7 +8591,7 @@ impl Checker<'_> {
             return t;
         }
         if let Some(sig) = self.ext_method_at(base, name) {
-            return self.as_value(&sig);
+            return self.as_value(&sig, name.span);
         }
         match base {
             // `panic("x").Weight`: never reached.
@@ -8631,7 +8639,7 @@ impl Checker<'_> {
                             .with_label("needs an instance"),
                         );
                     }
-                    return self.as_value(m);
+                    return self.as_value(m, name.span);
                 }
                 let mut candidates: Vec<&str> = def.cases.iter().map(|c| c.name.as_str()).collect();
                 candidates.extend(
@@ -8695,7 +8703,7 @@ impl Checker<'_> {
                     return t.subst(&subst);
                 }
                 if let Some(m) = self.method_of(tn, &name.name) {
-                    return self.as_value(&m).subst(&subst);
+                    return self.as_value(&m, name.span).subst(&subst);
                 }
                 // Members every value has, and members that may come from standard interfaces.
                 if let Some(t) = universal_member(&name.name) {
@@ -8903,7 +8911,7 @@ impl Checker<'_> {
                         self.locals
                             .names
                             .push((name.span, Named::Member(iface.clone(), name.name.clone())));
-                        return self.as_value(&m).subst(&subst);
+                        return self.as_value(&m, name.span).subst(&subst);
                     }
                     if let Some(def) = self.def(iface) {
                         if let Some((_, t)) = def.property(&name.name) {
@@ -9906,6 +9914,7 @@ impl Checker<'_> {
         };
         if let Some(from) = self.converts(failed, &wanted, span) {
             self.need(&from.uses, span, Why::Calls(&format!("{wanted}.From")));
+            self.may_use(&from, span, true);
             self.note_decl(&from);
         }
     }
@@ -12168,6 +12177,7 @@ impl Checker<'_> {
         span: Span,
     ) -> Ty {
         self.note_decl(sig);
+        self.may_use(sig, span, true);
         self.note_written(sig, args);
         self.call_followed(sig, outer, explicit, args, label, span)
     }

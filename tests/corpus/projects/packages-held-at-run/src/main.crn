@@ -1,0 +1,36 @@
+using Pay;
+using Std.Env;
+using Std.Fs;
+using Std.Http;
+uses Env, Fs.Read, Net;
+
+// Nobody listens on either port, so what may be asked for fails in another way.
+let theirs = "http://localhost:1/";
+let other = "http://localhost:2/";
+
+string Said(Result<string, HttpError> r) => match r {
+    Err(Refused(why)) => why,
+    Err(_) => "asked, and nobody was there",
+    Ok(text) => text,
+};
+
+Console.Print("the shop: " + Said((await Http.Get(other)).Map(r => r.Text())));
+Console.Print("a call: " + Said(await Ask(theirs)));
+Console.Print("a call: " + Said(await Ask(other)));
+Console.Print("a lambda: " + Said(await ByLambda(other)));
+Console.Print("a value: " + Said(await ByValue(other)));
+Console.Print("a task: " + Said(await ByTask(other)));
+Console.Print("a method of an interface: " + Said(await Asker(other).Go()));
+let held = Ask;
+Console.Print("handed on: " + Said(await held(other)));
+Console.Print("by another package: " + Said(await Further(theirs)));
+Console.Print("by another package: " + Said(await Further(other)));
+
+Console.Print($"a setting: {Setting("PAY_REGION")}, {Setting("SHOP_NAME")}");
+Console.Print($"the shop's: {Env.Get("SHOP_NAME")}");
+
+Console.Print($"a file: {await Read("data/rates.txt")}");
+Console.Print($"a file: {await Read("books/accounts.txt")}");
+Console.Print($"a file: {await Read("data/../books/accounts.txt")}");
+Console.Print($"line by line: {await Count("data/rates.txt")}, {await Count("books/accounts.txt")}");
+Console.Print($"the shop's: {await Fs.ReadText("books/accounts.txt")}");

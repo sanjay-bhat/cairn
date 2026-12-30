@@ -1,0 +1,6 @@
+[package]
+name = "shop"
+
+[dependencies]
+quiet = { path = "packages/quiet" }
+pay = { path = "packages/pay", uses = ["Pay.Read(api.pay.example)", "Pay.Reed"] }

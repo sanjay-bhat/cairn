@@ -1806,8 +1806,8 @@ fn run_command(args: &[String]) -> Outcome {
             granted.extend(found.run_grant.iter().filter(is_one).cloned());
             secrets.extend(found.run_secrets.iter().cloned());
             models.extend(found.models.iter().cloned());
+            modules_from = Some((found.root.clone(), project::handed(&found)));
             database = found.database.map(|d| (d, found.root.clone()));
-            modules_from = Some((found.root.clone(), found.modules.clone()));
             Some(found.run_grant)
         }
         _ => None,
@@ -1815,10 +1815,7 @@ fn run_command(args: &[String]) -> Outcome {
     let named = codegen::extern_modules(&wasm);
     use cairn_compiler::manifest::Source;
     let listed: Vec<(String, Source, PathBuf)> = match &modules_from {
-        Some((root, list)) => list
-            .iter()
-            .map(|(n, from)| (n.clone(), from.clone(), root.clone()))
-            .collect(),
+        Some((_, list)) => list.clone(),
         None => {
             let here = std::env::current_dir().unwrap_or_default();
             o.modules
@@ -1868,12 +1865,17 @@ fn run_command(args: &[String]) -> Outcome {
                 ))
             }
         };
-        // A project's module is a file of the project, and can't lead out of it.
-        if let Some((root, _)) = &modules_from {
-            let root = std::fs::canonicalize(root).unwrap_or(root.clone());
+        // A project's module is a file of the project, and can't lead out of it, and nor can a
+        // package's out of the package.
+        if modules_from.is_some() {
+            let root = std::fs::canonicalize(base).unwrap_or(base.clone());
             if !real.starts_with(&root) {
                 return Outcome::fail(format!(
-                    "{notes}error: the module `{name}` is outside the project, at {}\n",
+                    "{notes}error: the module `{name}` is outside the {}, at {}\n",
+                    match name.starts_with("package:") {
+                        true => "package",
+                        false => "project",
+                    },
                     real.display()
                 ));
             }

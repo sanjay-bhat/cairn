@@ -3,7 +3,7 @@
 
 use super::defaults::WhenLeftOut;
 use super::ty::{
-    instead_of, Caps, Declared, Ty, CAPABILITIES, GONE, NEWER, PRIMITIVE_NAMES, STD_TYPES,
+    instead_of, Caps, Declared, Ty, Whose, CAPABILITIES, GONE, NEWER, PRIMITIVE_NAMES, STD_TYPES,
 };
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{self, ItemKind, TopDecl, TypeKind as AstTypeKind};
@@ -426,6 +426,8 @@ pub struct Symbols {
     /// The capabilities the project declares, `capability Tracker.Search : Tool;`
     /// (decision 0093).
     pub capabilities: Declared,
+    /// What each package the program uses may use (decision 0146).
+    pub allowances: std::sync::Arc<super::allowed::Allowances>,
 }
 
 impl Symbols {
@@ -469,7 +471,7 @@ pub struct Resolver<'a> {
 
 /// What a resolver is given where no capability a project declares can matter (the code
 /// generator, which sees one type whatever its capabilities).
-pub static NO_DECLARED: Declared = Declared(Vec::new());
+pub static NO_DECLARED: Declared = Declared(Vec::new(), Vec::new());
 
 impl Resolver<'_> {
     /// `Equatable` or `Hashable`, where that is what `t` names: what a type is by what it is
@@ -993,6 +995,17 @@ fn loose_snake(name: &str) -> String {
 /// Is this a capability that exists, the language's or one the project declares? If not, the
 /// error that says so (C0262), with the nearest one that does.
 pub fn capability(u: &ast::Ident, declared: &Declared) -> Result<(), Box<Diagnostic>> {
+    if declared.kept_from(&u.name, u.span.file()) {
+        return Err(Box::new(
+            Diagnostic::error(
+                "C0246",
+                format!("the capability `{}` is its package's own", u.name),
+                u.span,
+            )
+            .with_label("not `public`")
+            .with_note("a package offers others a capability by declaring it `public`"),
+        ));
+    }
     if declared.knows(&u.name) {
         return Ok(());
     }
@@ -1063,8 +1076,16 @@ pub fn capability(u: &ast::Ident, declared: &Declared) -> Result<(), Box<Diagnos
 /// two parts or more whose first isn't the language's, a parent that is one of the
 /// language's, no name twice, and one parent for each group (so that what covers `Tracker`
 /// is known). What is wrong is C0279, and the declaration is left out.
-pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
+///
+/// A package's are under its own namespace, `Stripe.Refund` in the package `stripe`, so that
+/// two packages never have one of the same name.
+pub fn capabilities(
+    file: &ast::File,
+    names: Option<&crate::project::Names>,
+    diags: &mut Vec<Diagnostic>,
+) -> Declared {
     let mut out: Vec<(String, String)> = Vec::new();
+    let mut whose: Vec<Whose> = Vec::new();
     let mut at: HashMap<String, Span> = HashMap::new();
     let wrong = |message: String, span: Span, label: &str, note: &str| {
         Diagnostic::error("C0279", message, span)
@@ -1099,6 +1120,19 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
                 "a project's capabilities start with a name of its own, as in `capability Tracker.Search : Tool;`",
             ));
             continue;
+        }
+        let package = names.map_or(0, |n| n.package(c.name.span));
+        if let Some(names) = names.filter(|_| package != 0) {
+            let root = names.root_of(package);
+            if !name.strip_prefix(root).is_some_and(|r| r.starts_with('.')) {
+                diags.push(wrong(
+                    format!("`{name}` isn't under the name of its package, `{root}`"),
+                    c.name.span,
+                    "somebody else's name",
+                    &format!("a capability that a package declares starts with the package's namespace, as in `capability {root}.Read : Net;`, so that no two packages have the same"),
+                ));
+                continue;
+            }
         }
         // One that is gone is told what is written instead, and is declared as that.
         let mut parent = c.parent.name.clone();
@@ -1145,8 +1179,10 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
             continue;
         }
         // A group (`Tracker`) has one parent, or nobody could say what covers it.
-        if let Some((other, theirs)) = out
-            .iter()
+        let files = names.map_or(0..usize::MAX, |n| n.files_of(package));
+        let ours = out.iter().zip(&whose).filter(|(_, w)| w.files == files);
+        if let Some((other, theirs)) = ours
+            .map(|(one, _)| one)
             .find(|(n, p)| n.split('.').next() == Some(first) && *p != parent)
         {
             diags.push(wrong(
@@ -1162,8 +1198,12 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
         }
         at.insert(name.clone(), c.name.span);
         out.push((name.clone(), parent));
+        whose.push(Whose {
+            files: files.clone(),
+            public: c.public,
+        });
     }
-    Declared(out)
+    Declared(out, whose)
 }
 
 /// The error for the capability at `i` of a `uses` clause where the clause has named it before
@@ -1575,13 +1615,18 @@ fn collect_all(
         type_names.insert(name.name.clone(), (kind, n));
     }
     // The capabilities the project declares, before any signature's `uses` is read.
-    let caps = capabilities(file, diags);
+    let caps = capabilities(file, names, diags);
     let resolver = Resolver {
         type_names: &type_names,
         names,
         declared: &caps,
     };
     let mut symbols = Symbols::default();
+    // A package's own modules have names of their own in the build.
+    let module = |m: String, at: Span| match names {
+        Some(names) => names.module(m, at),
+        None => m,
+    };
 
     // Pass 2: signatures.
     for item in &items {
@@ -1589,7 +1634,8 @@ fn collect_all(
             ItemKind::Function(f) | ItemKind::Extern(f) => {
                 if let ItemKind::Extern(_) = &item.kind {
                     // What is wrong with its attribute is said when its file is checked.
-                    if let Some(x) = super::externs::read(&item.attrs, f, &mut Vec::new()) {
+                    if let Some(mut x) = super::externs::read(&item.attrs, f, &mut Vec::new()) {
+                        x.module = x.module.map(|m| module(m, f.name.span));
                         symbols.externs.insert(f.name.name.clone(), x);
                     }
                 }
@@ -1684,7 +1730,8 @@ fn collect_all(
                 );
                 // A host object is made in JavaScript: it has no constructor here.
                 if c.is_extern {
-                    let host = super::externs::read_host(&item.attrs, &mut Vec::new());
+                    let mut host = super::externs::read_host(&item.attrs, &mut Vec::new());
+                    host.module = host.module.map(|m| module(m, c.name.span));
                     symbols.hosts.insert(def.name.clone(), host);
                     for m in &c.members {
                         if let ItemKind::Extern(f) = &m.kind {
@@ -2106,6 +2153,10 @@ fn collect_all(
             .hosts
             .insert(JS_VALUE.to_string(), Default::default());
     }
+    symbols.allowances = std::sync::Arc::new(match names {
+        Some(n) => super::allowed::Allowances::new(n.packages(), &caps),
+        None => Default::default(),
+    });
     symbols.capabilities = caps;
     symbols
 }

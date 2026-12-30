@@ -673,7 +673,7 @@ impl Database {
             crate::check::habits::settle(&mut diags, &analysis.doubts);
             diags.extend(analysis.diags.iter().cloned());
             diags.extend(kept);
-            diags.extend(self.unlisted_modules(&parsed.file));
+            diags.extend(self.unlisted_modules(path, &parsed.file));
             diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
             drop(st);
             // Outside the compiler a place is a place in the file's own text.
@@ -919,9 +919,20 @@ impl Database {
     /// C0276 for each `extern` in `file` that names a JavaScript module the project's
     /// `cairn.toml` doesn't list (decision 0063): a new JavaScript dependency is a line in a
     /// reviewed file before it is a call.
-    fn unlisted_modules(&self, file: &crate::syntax::ast::File) -> Vec<Diagnostic> {
+    ///
+    /// In a package's file, what its own `cairn.toml` lists, and the program's line for the
+    /// package has to allow the module too (decision 0146).
+    fn unlisted_modules(&self, path: &str, file: &crate::syntax::ast::File) -> Vec<Diagnostic> {
         use crate::syntax::ast::{ItemKind, TopDecl};
-        let Some(listed) = self.layout.as_ref().and_then(|l| l.modules.as_ref()) else {
+        let Some(layout) = self.layout.as_ref() else {
+            return Vec::new();
+        };
+        let member = layout.members.iter().find(|m| m.path == path);
+        let package = member.map_or(0, |m| m.package);
+        if let Some(of) = package.checked_sub(1).and_then(|k| layout.packages.get(k)) {
+            return packages_modules(layout, package, of, file);
+        }
+        let Some(listed) = layout.modules.as_ref() else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -946,7 +957,7 @@ impl Database {
             let Some(m) = m else { continue };
             // A server's tools, which a code-mode runner hands over (decision 0093): no file
             // or package is behind them, so there is nothing to list.
-            if listed.contains(&m) || crate::tools::is_tools_module(&m) {
+            if listed.iter().any(|(n, _)| *n == m) || crate::tools::is_tools_module(&m) {
                 continue;
             }
             let at = item
@@ -1514,6 +1525,67 @@ impl Database {
         }
         Ok(by_file)
     }
+}
+
+/// The bindings in `file`, one of the package `of`'s, that name JavaScript which the program
+/// doesn't allow it (decision 0146). One of the host's globals declares `Ffi` (C0273), which
+/// whoever calls it is told of.
+fn packages_modules(
+    layout: &crate::project::Layout,
+    package: usize,
+    of: &crate::project::Package,
+    file: &crate::syntax::ast::File,
+) -> Vec<Diagnostic> {
+    use crate::check::externs;
+    use crate::syntax::ast::{ItemKind, TopDecl};
+    let line = of.line_of(0);
+    let mut out = Vec::new();
+    for d in &file.decls {
+        let TopDecl::Item(item) = d else { continue };
+        let (name, module) = match &item.kind {
+            ItemKind::Extern(f) => match externs::read(&item.attrs, f, &mut Vec::new()) {
+                Some(x) => (&f.name, x.module),
+                None => continue,
+            },
+            ItemKind::Class(c) if c.is_extern => {
+                let x = externs::read_host(&item.attrs, &mut Vec::new());
+                (&c.name, x.module)
+            }
+            _ => continue,
+        };
+        let Some(m) = module else { continue };
+        let short = crate::project::short(&name.name);
+        let at = item.attrs.iter().find(|a| a.path.to_string() == "Js");
+        let at = at.map_or(name.span, |a| a.span);
+        let Some((_, from)) = of.modules.iter().find(|(n, _)| *n == m) else {
+            out.push(
+                Diagnostic::error("C0276", format!("`{short}` binds the JavaScript module `{m}`, which the `cairn.toml` of the package `{}` doesn't list", of.name), at)
+                    .with_label("not in its `[modules]`"),
+            );
+            continue;
+        };
+        let from = from.specifier();
+        if line.is_some_and(|l| l.modules.iter().any(|m| m == from)) {
+            if layout.module_in(package, &m).is_none() {
+                out.push(
+                    Diagnostic::error("C0276", format!("`{short}` binds the npm package `{from}`, which the program's `cairn.toml` doesn't list"), at)
+                        .with_label("not in the program's `[modules]`")
+                        .with_note(format!("npm installs one `{from}` for the whole program, so the program says which: `\"{from}\" = {{ npm = \"{from}\", version = \"...\", integrity = \"sha512-...\" }}` under `[modules]`, as its `package-lock.json` has them")),
+                );
+            }
+            continue;
+        }
+        let place = match line {
+            Some(l) => format!("to its line in {}", l.shown),
+            None => "to a line for it in the program's own `cairn.toml`".to_string(),
+        };
+        out.push(
+            Diagnostic::error("C0329", format!("`{short}` binds the JavaScript in `{from}`, and nothing allows the package `{}` that", of.name), at)
+                .with_label("JavaScript that isn't allowed")
+                .with_note(format!("JavaScript can do whatever it likes, so the program allows a package's by its name. If you trust this, add `modules = [\"{from}\"]` {place}")),
+        );
+    }
+    out
 }
 
 #[cfg(test)]

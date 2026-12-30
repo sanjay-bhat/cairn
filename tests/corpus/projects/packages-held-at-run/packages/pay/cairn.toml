@@ -1,0 +1,5 @@
+[package]
+name = "pay"
+
+[dependencies]
+deep = { path = "../deep", uses = ["Net(localhost:*)"] }

@@ -1,0 +1,6 @@
+[package]
+name = "chart"
+
+[modules]
+shapes = "./js/shapes.mjs"
+d3 = { npm = "d3", version = "7.9.0", integrity = "sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==" }

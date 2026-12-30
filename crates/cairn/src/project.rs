@@ -5,6 +5,7 @@ use crate::inside;
 use cairn_compiler::broken::Broken;
 pub use cairn_compiler::manifest::capabilities;
 use cairn_compiler::manifest::{read as read_manifest, Manifest};
+use cairn_compiler::packages::Used;
 use cairn_compiler::project::{Layout, Role};
 use std::path::{Component, Path, PathBuf};
 
@@ -74,6 +75,14 @@ pub fn pins(found: &Found) -> Result<(), Broken> {
         lock_above(&found.root).as_deref(),
     )
     .map_err(broken)
+}
+
+/// Every module that a run of the project may hand over, each with the folder it is from: its
+/// own, and the files of its packages (decision 0146).
+pub fn handed(found: &Found) -> Vec<(String, cairn_compiler::manifest::Source, PathBuf)> {
+    let all = found.layout.handed().into_iter();
+    all.map(|(name, from, folder)| (name, from, folder.map_or(found.root.clone(), PathBuf::from)))
+        .collect()
 }
 
 /// The folder paths are shown from, or `otherwise`.
@@ -316,7 +325,7 @@ fn read_folder(
 
 /// Where the packages that `m` names under `[dependencies]` are, for the folder `root` whose
 /// `cairn.toml` it is.
-fn folders_of(m: &Manifest, root: &Path, shown: &str) -> Result<Vec<(String, String)>, Broken> {
+fn folders_of(m: &Manifest, root: &Path, shown: &str) -> Result<Vec<Used>, Broken> {
     let folder = |d: &cairn_compiler::packages::Dependency| {
         let at = std::fs::canonicalize(root.join(&d.path)).ok();
         let at = at.filter(|at| at.join("cairn.toml").is_file());
@@ -327,12 +336,9 @@ fn folders_of(m: &Manifest, root: &Path, shown: &str) -> Result<Vec<(String, Str
 }
 
 /// The packages that a project uses, and that they use: each folder read once.
-fn packages_of(
-    uses: &[(String, String)],
-    cwd: &Path,
-) -> Result<Vec<cairn_compiler::packages::Read>, Broken> {
+fn packages_of(uses: &[Used], cwd: &Path) -> Result<Vec<cairn_compiler::packages::Read>, Broken> {
     let mut out: Vec<cairn_compiler::packages::Read> = Vec::new();
-    let mut next: Vec<String> = uses.iter().rev().map(|(_, at)| at.clone()).collect();
+    let mut next: Vec<String> = uses.iter().rev().map(|u| u.folder.clone()).collect();
     while let Some(folder) = next.pop() {
         if out.iter().any(|p| p.folder == folder) {
             continue;
@@ -340,7 +346,7 @@ fn packages_of(
         let at = Path::new(&folder);
         let (manifest, shown, files) = read_folder(at, cwd)?;
         let uses = folders_of(&manifest, at, &shown)?;
-        next.extend(uses.iter().rev().map(|(_, at)| at.clone()));
+        next.extend(uses.iter().rev().map(|u| u.folder.clone()));
         out.push(cairn_compiler::packages::Read {
             folder,
             shown,

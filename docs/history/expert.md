@@ -1525,6 +1525,26 @@ Record: [0143](../decisions/0143-what-else-0-2-refuses.md).
 
 **Cost.** An author needs an npm account. Twelve of the 35 ideas stay, and the plan says where each of the others went. A package that may do nothing can still loop, stop the program, or lie.
 
+### 0145: two packages in one program
+
+**Problem.** Each package adds what it likes to `string`, and may make another's type its interface. With two strangers' in one program, whose is meant?
+
+**Options.** The first one read; an error wherever two meet; or what a file says it uses, as C# and Rust have it. For later changes: editions, or none.
+
+**Chosen.** A package's additions are seen where a file says `using`. A file's own package wins, then the type, then what it opened, and two of those are an error at the call and not before. Through an interface, the block that made it one is meant. Only whoever has the type or the interface may join them. `[MayGrow]` lets an enum get another case. No editions: `cairn = "0.2"` in a package already says what it was written for.
+
+**Cost.** A package's `public` method can make a name unclear for somebody who opens two. They're told where. A value of a stranger's type goes into a record of your own before it can be another stranger's interface.
+
+### 0146: what a package may do
+
+**Problem.** `uses Net` holds a program, and everything in it has `Net`. A host's name in a grant is checked when a request is made, and by then nobody knows whose request it is.
+
+**Options.** Refuse to build a package that uses more than its line allows, or refuse only to use that part. At run: keep note of whose code is running; a module for each package; or copies of the library's functions for each package that is held to a name.
+
+**Chosen.** The part that isn't allowed can't be used, and the rest can: you can take a client's reads and leave its refunds. A package may name permissions of its own for that. The run uses copies. Who is asking is settled by where the call is written, so a task, a stream or a function that was handed on can't lose it. JavaScript is allowed by its name, by the program and nobody else.
+
+**Cost.** 7 KB for a package that makes requests, reads settings and reads files, and 2 KB of loader, for whoever holds one to a name. What you hand a package, it has: your own function still runs as yours.
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

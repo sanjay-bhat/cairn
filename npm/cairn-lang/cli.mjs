@@ -589,20 +589,23 @@ const commands = {
     let npm = false;
     if (root) {
       if (reply.run.length > 0) flags.push("--grant", reply.run.join(","));
-      for (const [name, from, isNpm] of reply.modules) {
+      for (const [name, from, isNpm, folder = root] of reply.modules) {
+        // A package's are files of its own folder (decision 0146); one the program doesn't bind
+        // needn't be there.
+        if (folder !== root && !reply.binds.includes(name)) continue;
         if (isNpm) {
           npm = true;
           flags.push("--module", `${name}=${from}`);
           continue;
         }
-        const path = resolve(root, from);
-        if (!within(resolve(root), path) || !existsSync(path)) {
+        const path = resolve(folder, from);
+        if (!within(resolve(folder), path) || !existsSync(path)) {
           err(`error: can't read the module \`${name}\` at ${shown(path)}\n`);
           return 1;
         }
         // A link out of the project is outside it, as the native command holds.
-        if (!reallyWithin(root, path)) {
-          err(`error: the module \`${name}\` is outside the project: ${shown(path)} is a link to a file that isn't in it\n`);
+        if (!reallyWithin(folder, path)) {
+          err(`error: the module \`${name}\` is outside the ${folder === root ? "project" : "package"}: ${shown(path)} is a link to a file that isn't in it\n`);
           return 1;
         }
         flags.push("--module", `${name}=${pathToFileURL(path).href}`);

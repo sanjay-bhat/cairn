@@ -20,8 +20,8 @@ It ends with a security audit and a readiness score by independent agents, as ev
 
 | Milestone | Status |
 |---|---|
-| M1. The rules | Being built since 30 December 2026 |
-| M2. What a package may do | Not begun |
+| M1. The rules | Built, 30 December 2026 ([decision 0145](decisions/0145-two-packages-in-one-program.md)) |
+| M2. What a package may do | Built, 30 December 2026 ([decision 0146](decisions/0146-what-a-package-may-do.md)). An agent that tries to get round it comes next |
 | M3. Getting one | Not begun |
 | M4. Giving one | Not begun |
 | M5. The server's memory | Not begun |

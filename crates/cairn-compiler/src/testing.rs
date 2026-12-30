@@ -225,7 +225,7 @@ pub fn unplaced(
         let Ok(text) = read(path) else { continue };
         if text.contains("capability") {
             let file = crate::syntax::parse_file(&text).0;
-            for one in crate::check::symbols::capabilities(&file, &mut Vec::new()).0 {
+            for one in crate::check::symbols::capabilities(&file, None, &mut Vec::new()).0 {
                 if !declared.0.contains(&one) {
                     declared.0.push(one);
                 }

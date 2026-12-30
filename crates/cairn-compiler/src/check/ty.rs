@@ -59,8 +59,19 @@ pub const NEWER: &[(&str, Option<&str>)] = &[
 /// each name, and the capability of the language it is a narrower one of. A name before a
 /// dot of one, `Tracker`, is a group: it needs no declaration, and its parent is its members',
 /// which `collect` holds to be one.
+///
+/// Second, whose each is, in the same order: none where nobody asks (`Declared::default`).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Declared(pub Vec<(String, String)>);
+pub struct Declared(pub Vec<(String, String)>, pub Vec<Whose>);
+
+/// The package that declares a capability (decision 0146).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Whose {
+    /// The numbers of its files.
+    pub files: std::ops::Range<usize>,
+    /// Written `public`: another package may name it.
+    pub public: bool,
+}
 
 impl Declared {
     /// Is `name` a capability: the language's, declared, or a group of declared ones?
@@ -84,6 +95,39 @@ impl Declared {
     /// covering what `need` is a narrower one of: `Tool` covers `Tracker.Search`.
     pub fn covers(&self, have: &str, need: &str) -> bool {
         covers(have, need) || self.parent(need).is_some_and(|p| covers(have, p))
+    }
+
+    /// Whether `have`, declared in the package that the file number `file` is of, stands there
+    /// for `need` (decision 0146): `Stripe.Refund : Net` for `Net`, in the package `stripe`.
+    /// Only for the language's own, so one narrower capability never stands for another.
+    pub fn stands(&self, have: &str, need: &str, file: usize) -> bool {
+        let at = self.0.iter().position(|(n, _)| n == have);
+        at.is_some_and(|i| {
+            let parent = &self.0[i].1;
+            (self.1.get(i)).is_some_and(|w| w.files.contains(&file))
+                && super::allowed::stands_for(parent)
+                && covers(parent, need)
+        })
+    }
+
+    /// Whether whoever declares `have` may come to what needs `need`, by way of the package
+    /// that has `have` and for which it stands: what a whole program is held to.
+    pub fn comes_to(&self, have: &str, need: &str) -> bool {
+        self.covers(have, need)
+            || (self
+                .0
+                .iter()
+                .zip(&self.1)
+                .filter(|((n, _), _)| covers(have, n)))
+            .any(|((n, _), w)| self.stands(n, need, w.files.start))
+    }
+
+    /// Whether `name` is declared by a package that keeps it to itself, and the file number
+    /// `file` is another's.
+    pub fn kept_from(&self, name: &str, file: usize) -> bool {
+        let at = self.0.iter().position(|(n, _)| n == name);
+        at.and_then(|i| self.1.get(i))
+            .is_some_and(|w| !w.public && !w.files.contains(&file))
     }
 
     /// The declared capabilities in `names`, with their parents, one line each as a built

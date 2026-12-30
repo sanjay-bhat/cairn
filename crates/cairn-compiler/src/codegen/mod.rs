@@ -16,6 +16,7 @@ mod closures;
 mod db;
 mod deques;
 mod externs;
+mod limits;
 pub mod lines;
 mod list_fns;
 mod lists;
@@ -253,6 +254,7 @@ fn finish_program(mut m: Gen) -> Result<TestBuild, Vec<Diagnostic>> {
         m.program();
         if m.diags.is_empty() {
             m.made_too_wide();
+            m.hold_packages();
         }
         if !m.diags.is_empty() {
             let mut diags = m.diags;
@@ -421,6 +423,7 @@ pub fn declared_parents(wasm: &[u8]) -> crate::check::ty::Declared {
             .filter_map(|l| l.split_once(' '))
             .map(|(n, p)| (n.to_string(), p.to_string()))
             .collect(),
+        Vec::new(),
     )
 }
 
@@ -568,6 +571,7 @@ impl FuncKey {
 }
 
 /// An `extern`'s import: what the loader binds it to and holds it to (decision 0069).
+#[derive(Clone)]
 struct ExternImport {
     /// The function's full name: the import's own name, and what a panic says.
     name: String,
@@ -585,6 +589,8 @@ struct ExternImport {
     /// calls the JavaScript function and keeps what it gives, `"next"` waits for an item,
     /// `"take"` hands it over with a result's checks, `"close"` tells the iterator it's done.
     stream: Option<&'static str>,
+    /// The limit it is held to, for code of a package (`limits.rs`).
+    limit: Option<usize>,
 }
 
 /// One of a host stream's imports: its name, parameters' and result's descriptors, its
@@ -643,6 +649,9 @@ enum FuncKey {
     /// A method, property, constructor, or generated equality or printing function, by its
     /// position in `Gen::members`.
     Member(u32),
+    /// The copy of one of the library's functions, by its number, that code under a limit
+    /// calls, by the limit's (`limits.rs`).
+    Copy(u32, u32),
 }
 
 /// A global before it has its final index.
@@ -736,6 +745,7 @@ pub fn later_phase_gap(d: &Diagnostic) -> bool {
         })
 }
 
+#[derive(Clone)]
 struct Body {
     sig: Sig,
     locals: Vec<ValType>,
@@ -818,6 +828,8 @@ struct Gen<'a> {
     fn_names: HashMap<String, usize>,
     /// The `extern`s called, each one import (decision 0069).
     externs: Vec<ExternImport>,
+    /// The lines of the `cairn.limits` section.
+    limited: Vec<String>,
     /// The records and enums the externs' descriptors name, each as JSON.
     js_types: std::collections::BTreeMap<String, String>,
     /// Each `Log` call (`logs.rs`, decision 0073), and the records and enums their values name.
@@ -1063,6 +1075,7 @@ impl<'a> Gen<'a> {
             fns: Vec::new(),
             fn_names: HashMap::new(),
             externs: Vec::new(),
+            limited: Vec::new(),
             js_types: std::collections::BTreeMap::new(),
             logs: Vec::new(),
             log_types: std::collections::BTreeMap::new(),
@@ -2302,8 +2315,9 @@ impl<'a> Gen<'a> {
                         let signal = if s == "open" && x.binds.signal { ",\"signal\":true" } else { "" };
                         format!(",\"stream\":{}{signal}", externs::json_str(s))
                     });
+                    let limit = x.limit.map_or(String::new(), |l| format!(",\"limit\":{l}"));
                     format!(
-                        "{{\"name\":{},\"module\":{},\"js\":{},\"params\":[{}],\"ret\":{}{waits}{member}{stream}}}",
+                        "{{\"name\":{},\"module\":{},\"js\":{},\"params\":[{}],\"ret\":{}{waits}{member}{stream}{limit}}}",
                         externs::json_str(&x.name),
                         externs::json_str(x.binds.module.as_deref().unwrap_or("")),
                         externs::json_str(&x.binds.js),
@@ -2319,6 +2333,9 @@ impl<'a> Gen<'a> {
                 .collect();
             lines.push(format!("{{\"types\":{{{}}}}}", types.join(",")));
             bytes.extend(lines_of(EXTERNS, &lines));
+        }
+        if !self.limited.is_empty() {
+            bytes.extend(lines_of(limits::LIMITS, &self.limited));
         }
         // What each offered function takes and gives, for the loader to check and copy, and
         // the table of the types they name.
@@ -2924,6 +2941,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     sig: (import_params, import_results),
                     is_async: decl.is_async,
                     stream: None,
+                    limit: None,
                 });
                 self.m.externs.len() - 1
             }
@@ -3050,6 +3068,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     sig,
                     is_async,
                     stream: Some(kind),
+                    limit: None,
                 });
             }
         }
@@ -3136,6 +3155,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     sig: (vec![ValType::EXTERNREF], vec![ValType::EXTERNREF]),
                     is_async: false,
                     stream: None,
+                    limit: None,
                 });
                 self.m.externs.len() - 1
             }

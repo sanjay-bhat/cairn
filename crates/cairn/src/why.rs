@@ -341,12 +341,13 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
             crate::project::interface_text(found, &[], false, true, &|p| found.read(p).ok()).ok()
         })
         .unwrap_or_default();
-    // The JavaScript modules the project lists: each can do whatever the host can (decision
-    // 0068), so the pull-request summary shows a new one, and a new version of one.
+    // The JavaScript modules the project lists, and its packages' own files: each can do
+    // whatever the host can (decision 0068), so the pull-request summary shows a new one, and
+    // a new version of one.
     let modules: Vec<Value> = found
         .iter()
-        .flat_map(|f| f.modules.iter())
-        .map(|(name, from)| match from {
+        .flat_map(crate::project::handed)
+        .map(|(name, from, _)| match from {
             cairn_compiler::manifest::Source::Npm(p) => obj([
                 ("name", name.as_str().into()),
                 ("npm", p.npm.as_str().into()),

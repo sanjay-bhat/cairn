@@ -164,8 +164,20 @@ slugs         = { path = "../slugs" }          # a folder, from this file's own
 - Two packages with one name, packages that use each other in a circle, and a namespace that two have are refused when the project is read (C0315).
 - An error in a package's file stops the build. Its warnings aren't shown. `cairn fmt`, `cairn fix` and a rename never change its files.
 
+**Its line says what it may do, and without that it may do nothing** ([chapter 3](03-permissions.md#packages), [decision 0146](../docs/decisions/0146-what-a-package-may-do.md)):
+
+```toml
+stripe = { path = "../stripe", uses = ["Stripe.Read(api.stripe.com)", "Env(STRIPE_REGION)"] }
+charts = { path = "../charts", uses = ["Dom"], modules = ["./js/draw.mjs", "d3"] }
+```
+
+- `uses` lists capabilities, each in quotes, as a grant writes them. What the package uses beyond them can't be used (C0329), and the run holds it to the hosts, settings, models and folders that are named.
+- `modules` lists the JavaScript it may bind: a file as the package's `[modules]` has it, or an npm package. An npm package is listed in the program's own `[modules]` too (C0276), which pins it for everything in the program.
+- A line is one line. A key that Cairn doesn't read is an error.
+
 **What a package adds to a type that isn't its own is seen where a file opens its namespace:**
 
+<!-- unchecked: a fragment: `slugs` is a package that the project has -->
 ```cairn
 using Slugs;                          // `slugs` has: extend string { public string Slug() => ...; }
 
@@ -187,7 +199,7 @@ public enum Refusal { NoMoney, Stolen(string Since) }
 A `match` on this one in another package has a `_` too (C0209). In its own it needs none.
 
 - `cairn add` fetches one from npm's registry and writes its line in the manifest, `cairn.lock` holds every package, direct or not, to a hash of its contents, and `cairn update` moves to newer versions. Nothing in a package runs when it is fetched. *(Not built.)*
-- A dependency's line in `cairn.toml` says what it may use, and without that it may use nothing. A package that needs more doesn't compile, and an update that needs more is refused. *(Not built.)*
+- An update that needs more than the package's line allows is refused. *(Not built.)*
 - There is one version of a package in a program. *(Not built.)*
 
 ## Publishing

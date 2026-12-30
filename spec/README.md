@@ -13,7 +13,7 @@ When the spec and an example disagree, the spec wins and the example is a bug. W
 | 3 | [Permissions](03-permissions.md) | The `uses` clause, capabilities, checking rules, load-time grants |
 | 4 | [Async and streams](04-async.md) | `async`/`await`, cancellation, `Stream<T>`, workers |
 | 5 | [AI building blocks](05-ai.md) | Schemas from types, `Llm.Ask<T>`, tools, agents, replay, evals |
-| 6 | [Modules and packages](06-modules-and-packages.md) | Namespaces, `cairn.toml`, dependencies from git, publishing |
+| 6 | [Modules and packages](06-modules-and-packages.md) | Namespaces, `cairn.toml`, dependencies, publishing |
 | 7 | [Runtime and hosts](07-runtime.md) | Wasm mapping, hosts, feature detection, JS interop, size |
 | 8 | [Databases](08-databases.md) | `Std.Db` for SQLite, SQL checked against the migrations, transactions, the `Db` capability; Postgres later |
 

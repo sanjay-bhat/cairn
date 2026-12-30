@@ -5601,6 +5601,60 @@
      "sources": [
       "decision:0144"
      ]
+    },
+    {
+     "id": "d0145-two-knots",
+     "title": "Two knots",
+     "scene": "fork",
+     "caption": "Two packages each teach text a method called `Slug`. Which one does your file get?",
+     "options": [
+      {
+       "label": "The first one read"
+      },
+      {
+       "label": "Neither: the build stops"
+      },
+      {
+       "label": "The one your file says it uses",
+       "chosen": true
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "`using` is already how a file says whose names it means."
+      }
+     ],
+     "sources": [
+      "decision:0145"
+     ]
+    },
+    {
+     "id": "d0146-its-own-oven",
+     "title": "An oven of its own",
+     "scene": "fork",
+     "caption": "A package may reach one address. While the program runs, how does Cairn know who is asking?",
+     "options": [
+      {
+       "label": "Keep note of whose code is running"
+      },
+      {
+       "label": "Trust it"
+      },
+      {
+       "label": "Give the package its own way out",
+       "chosen": true
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Compiled in, not kept while running, because then there is no moment at which the answer could be wrong."
+      }
+     ],
+     "sources": [
+      "decision:0146"
+     ]
     }
    ]
   },

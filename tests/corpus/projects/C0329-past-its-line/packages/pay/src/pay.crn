@@ -1,0 +1,14 @@
+using Std.Http;
+
+public capability Pay.Read : Net;
+public capability Pay.Refund : Net;
+
+public async Result<string, HttpError> Balance() uses Pay.Read {
+    let r = await Http.Get("https://api.pay.example/balance")?;
+    return Ok(r.Text());
+}
+
+public async Result<string, HttpError> Refund(string id) uses Pay.Refund {
+    let r = await Http.Get($"https://api.pay.example/refund/{id}")?;
+    return Ok(r.Text());
+}

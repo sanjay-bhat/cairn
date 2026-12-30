@@ -78,6 +78,11 @@ pub(super) struct Under {
     pub(super) in_eval: bool,
     /// In a lambda, whether the function it is written in may reach every owner's rows.
     every: bool,
+    /// This is of a package's function that nobody may call, using more than the package may
+    /// (`allowed.rs`), or of a test of a package's, which nobody else runs.
+    unreached: bool,
+    /// Where the code is: the number of its file.
+    file: usize,
 }
 
 impl Under {
@@ -94,6 +99,8 @@ impl Under {
             kind: Kind::Lambda,
             in_eval: self.in_eval,
             every: self.every_owner(declared),
+            unreached: self.unreached,
+            file: self.file,
             ..Under::default()
         }
     }
@@ -107,13 +114,18 @@ impl Under {
         !theirs && (self.every || self.allows(EVERY_OWNER, declared))
     }
 
+    pub(super) fn unreached(&self) -> bool {
+        self.unreached
+    }
+
     /// A lambda's own needs, once its body is checked.
     pub(super) fn collected(&self) -> Vec<String> {
         self.needed.clone()
     }
 
     fn allows(&self, cap: &str, declared: &Declared) -> bool {
-        self.declared.iter().any(|d| declared.covers(d, cap))
+        (self.declared.iter())
+            .any(|d| declared.covers(d, cap) || declared.stands(d, cap, self.file))
     }
 }
 
@@ -280,6 +292,8 @@ impl Checker<'_> {
         Under {
             kind: Kind::Function,
             what: format!("`{}`", f.name.name),
+            unreached: !self.beyond(self.package(), declared).is_empty(),
+            file: f.name.span.file(),
             declared: declared.to_vec(),
             add_at: Some(add_at),
             ..Under::default()
@@ -302,6 +316,7 @@ impl Checker<'_> {
         Under {
             kind: Kind::Statements,
             what: "this file's statements".to_string(),
+            file: Span::at(self.base).file(),
             declared,
             add_at: Some(add_at),
             ..Under::default()
@@ -319,6 +334,8 @@ impl Checker<'_> {
         Under {
             kind: Kind::Test,
             what: what.to_string(),
+            unreached: self.package() != 0,
+            file: Span::at(self.base).file(),
             declared,
             add_at: Some((Span::at(start.start), false)),
             in_eval: what == "an eval",
@@ -331,6 +348,17 @@ impl Checker<'_> {
     pub(super) fn need(&mut self, caps: &[String], span: Span, why: Why) {
         if caps.is_empty() {
             return;
+        }
+        // A lambda that a package writes is held to the package's line here, since whoever
+        // calls it has only its type.
+        let package = self.package();
+        if package != 0 && self.ctx.uses.kind == Kind::Lambda && !self.ctx.uses.unreached {
+            let mut beyond = self.beyond(package, caps);
+            beyond.retain(|c| !self.ctx.uses.reported.contains(c));
+            if !beyond.is_empty() {
+                self.ctx.uses.reported.extend(beyond.iter().cloned());
+                self.not_allowed(package, &beyond, span, "this function uses");
+            }
         }
         let under = &mut self.ctx.uses;
         let mut missing: Vec<String> = Vec::new();
@@ -487,7 +515,9 @@ impl Checker<'_> {
             return;
         }
         let declared = &self.syms.capabilities;
-        let spare = |name: &str| !under.needed.iter().any(|n| declared.covers(name, n));
+        let holds =
+            |name: &str, n: &str| declared.covers(name, n) || declared.stands(name, n, under.file);
+        let spare = |name: &str| !under.needed.iter().any(|n| holds(name, n));
         let (kept, dropped): (Vec<&Ident>, Vec<&Ident>) =
             f.uses.iter().partition(|u| !spare(&u.name));
         let (Some(first), Some(last)) = (f.uses.first(), f.uses.last()) else {

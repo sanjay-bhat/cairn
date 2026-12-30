@@ -59,8 +59,32 @@ pub struct Package {
     pub name: String,
     /// Its root namespace, which is its name's.
     pub root: String,
-    /// The packages whose `[dependencies]` name it, by number: 0 is the program's own.
-    pub needed_by: Vec<usize>,
+    /// The folder it is in, as whoever read it writes one.
+    pub folder: String,
+    /// Who uses it, and what each lets it do.
+    pub needed_by: Vec<Need>,
+    /// The JavaScript its own `[modules]` lists, by the name its bindings use.
+    pub modules: Vec<(String, crate::manifest::Source)>,
+}
+
+/// A line of somebody's `[dependencies]` that names a package (decision 0146).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Need {
+    /// Whose line it is, by number: 0 is the program's own.
+    pub by: usize,
+    /// The `cairn.toml` it is in, as a message shows it.
+    pub shown: String,
+    /// What it lets the package use, as it is written.
+    pub uses: Vec<String>,
+    /// The JavaScript it lets the package bind.
+    pub modules: Vec<String>,
+}
+
+impl Package {
+    /// The line that package number `by` has for it.
+    pub fn line_of(&self, by: usize) -> Option<&Need> {
+        self.needed_by.iter().find(|n| n.by == by)
+    }
 }
 
 /// A project's files, in the order that gives each its number (and so its range of
@@ -73,7 +97,7 @@ pub struct Layout {
     /// The JavaScript modules `cairn.toml`'s `[modules]` lists, by the name bindings use
     /// (decision 0063). An `extern` that names another is C0276. `None` where nothing
     /// was read from a manifest, as in a test of the compiler alone.
-    pub modules: Option<Vec<String>>,
+    pub modules: Option<Vec<(String, crate::manifest::Source)>>,
     /// The models its `[llm.<name>]` tables name (decision 0114). A call that names another
     /// is C0308. `None` where nothing was read from a manifest.
     pub models: Option<Vec<String>>,
@@ -87,6 +111,47 @@ pub struct Layout {
     pub log: LogSettings,
     /// The packages the program uses, those that they use among them. The first is number 1.
     pub packages: Vec<Package>,
+}
+
+/// A JavaScript module that a run hands a program: its name in the build, where it comes from,
+/// and the folder that is from, where that isn't the program's own.
+pub type Handed = (String, crate::manifest::Source, Option<String>);
+
+impl Layout {
+    /// What a module that package number `package` calls `module` is called in the build. Two
+    /// packages may each have a `shapes`, so a file of one's is `package:stripe/shapes`. An npm
+    /// package is the program's to pin, for everything in it: whatever a package calls it, it
+    /// is the one the program lists (decision 0146). `None` where nobody lists it.
+    pub fn module_in(&self, package: usize, module: &str) -> Option<String> {
+        use crate::manifest::Source;
+        let own = self.modules.as_deref().unwrap_or(&[]);
+        let Some(of) = package.checked_sub(1).and_then(|k| self.packages.get(k)) else {
+            return Some(module.to_string());
+        };
+        match of.modules.iter().find(|(n, _)| n == module)? {
+            (_, Source::File(_)) => Some(format!("package:{}/{module}", of.name)),
+            (_, Source::Npm(pin)) => {
+                let same = |s: &Source| matches!(s, Source::Npm(p) if p.npm == pin.npm);
+                own.iter().find(|(_, s)| same(s)).map(|(n, _)| n.clone())
+            }
+        }
+    }
+
+    /// Every module that a run of the program can hand over: its own, and its packages' files.
+    pub fn handed(&self) -> Vec<Handed> {
+        use crate::manifest::Source;
+        let own = self.modules.iter().flatten();
+        let mut out: Vec<Handed> = own.map(|(n, s)| (n.clone(), s.clone(), None)).collect();
+        for of in &self.packages {
+            for (name, from) in &of.modules {
+                if matches!(from, Source::File(_)) {
+                    let name = format!("package:{}/{name}", of.name);
+                    out.push((name, from.clone(), Some(of.folder.clone())));
+                }
+            }
+        }
+        out
+    }
 }
 
 /// `cairn.toml`'s `[log]`: the level a release build keeps from (`release = "info"`), and
@@ -511,6 +576,8 @@ pub struct Names {
     package_of: Vec<usize>,
     namespaces: Vec<String>,
     packages: Vec<Package>,
+    /// What each package's modules are called in the build, by what it calls them.
+    modules: Vec<HashMap<String, String>>,
     /// What the packages declare, by the full name someone would write.
     outside: HashMap<String, Outside>,
 }
@@ -603,7 +670,7 @@ impl Names {
         let reaches = |from: usize, to: usize| {
             from == to
                 || (to.checked_sub(1).and_then(|k| layout.packages.get(k)))
-                    .is_some_and(|p| p.needed_by.contains(&from))
+                    .is_some_and(|p| p.line_of(from).is_some())
         };
         let root_of = |package: usize| match package.checked_sub(1) {
             Some(k) => layout.packages.get(k).map_or("", |p| p.root.as_str()),
@@ -662,7 +729,7 @@ impl Names {
                 let first_root = first(root);
                 // The packages this file's names in its `cairn.toml`.
                 let needed =
-                    (layout.packages.iter()).filter(|p| p.needed_by.contains(&member.package));
+                    (layout.packages.iter()).filter(|p| p.line_of(member.package).is_some());
                 let needed: Vec<(String, &str)> =
                     needed.map(|p| (first(&p.root), p.name.as_str())).collect();
                 let own = spaces.get(member.namespace.as_str());
@@ -845,7 +912,12 @@ impl Names {
         for all in offers.values_mut() {
             all.sort();
         }
+        let modules = (1..).zip(&layout.packages).map(|(k, p)| {
+            let named = |n: &String| Some((n.clone(), layout.module_in(k, n)?));
+            p.modules.iter().filter_map(|(n, _)| named(n)).collect()
+        });
         Names {
+            modules: modules.collect(),
             files,
             paths: layout.members.iter().map(|m| m.path.clone()).collect(),
             unseen,
@@ -856,6 +928,14 @@ impl Names {
             packages: layout.packages.clone(),
             outside,
         }
+    }
+
+    /// What the module that the file `at` is in calls `module` is called in the build
+    /// (`Layout::module_in`).
+    pub fn module(&self, module: String, at: Span) -> String {
+        let of = self.package(at).checked_sub(1);
+        let named = of.and_then(|k| self.modules.get(k)?.get(&module));
+        named.cloned().unwrap_or(module)
     }
 
     /// Whether the program uses any package. Where it uses none, nothing here says anything
@@ -894,6 +974,23 @@ impl Names {
         self.namespaces.get(at.file()).map_or("", String::as_str)
     }
 
+    /// The packages the program uses.
+    pub fn packages(&self) -> &[Package] {
+        &self.packages
+    }
+
+    /// Package number `package`, if it isn't the program's own.
+    pub fn used(&self, package: usize) -> Option<&Package> {
+        self.packages.get(package.checked_sub(1)?)
+    }
+
+    /// The numbers of the files of package number `package`, which follow one another.
+    pub fn files_of(&self, package: usize) -> std::ops::Range<usize> {
+        let first = self.package_of.iter().position(|p| *p == package);
+        let last = self.package_of.iter().rposition(|p| *p == package);
+        first.map_or(0..0, |f| f..last.map_or(f, |l| l + 1))
+    }
+
     /// The name of package number `package`: for a message.
     pub fn package_name(&self, package: usize) -> &str {
         match package.checked_sub(1) {
@@ -907,7 +1004,7 @@ impl Names {
     pub fn reaches(&self, from: usize, to: usize) -> bool {
         from == to
             || (to.checked_sub(1).and_then(|k| self.packages.get(k)))
-                .is_some_and(|p| p.needed_by.contains(&from))
+                .is_some_and(|p| p.line_of(from).is_some())
     }
 
     /// Whose additions the file `at` is in sees.

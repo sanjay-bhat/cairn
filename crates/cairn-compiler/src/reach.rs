@@ -185,6 +185,16 @@ impl Need {
     }
 }
 
+/// What a module that the file at `path` binds is called to whoever hands it over: a package's
+/// own `shapes` is `package:charts/shapes` (decision 0146).
+fn handed_as(db: &Database, path: &str, module: String) -> String {
+    let Some(layout) = db.layout() else {
+        return module;
+    };
+    let package = (layout.index(path)).map_or(0, |i| layout.members[i].package);
+    layout.module_in(package, &module).unwrap_or(module)
+}
+
 fn needs_of(path: &str, file: &File, r: &mut Reader) -> Vec<Need> {
     let mut out = Vec::new();
     let item =
@@ -387,7 +397,8 @@ pub fn capabilities(
             continue;
         }
         let file = crate::syntax::parse_file(&text).0;
-        for need in needs_of(path, &file, &mut r) {
+        for mut need in needs_of(path, &file, &mut r) {
+            need.module = need.module.map(|m| handed_as(db, path, m));
             if only.is_some_and(|c| c != need.capability) {
                 continue;
             }
@@ -657,7 +668,10 @@ pub fn wire(db: &Database, files: &[String], tests: &[String]) -> Value {
                 .collect();
             externs.push(obj([
                 ("name", name.as_str().into()),
-                ("module", module.map_or(Value::Null, Value::from)),
+                (
+                    "module",
+                    module.map_or(Value::Null, |m| handed_as(db, path, m).into()),
+                ),
                 ("js", js.as_str().into()),
                 ("async", f.is_async.into()),
                 ("params", params.into()),

@@ -289,12 +289,13 @@ export default function cairn(options = {}) {
       // A project's `cairn.toml` says where each of its modules is: a file of the project is
       // imported from there, anything else by its name, which the bundler resolves.
       const where = (m) => {
-        const from = inside ? reply.modules?.find(([n]) => n === m)?.[1] : undefined;
+        // A package's own are files of its folder (decision 0146).
+        const [, from, , folder = root] = (inside && reply.modules?.find(([n]) => n === m)) || [];
         if (from === undefined || !from.startsWith("./")) return from ?? m;
-        const path = resolve(root, from);
-        if (!within(resolve(root), path) || !existsSync(path)) this.error(`can't read the module \`${m}\` at ${shown(path)}, where ${shown(join(root, "cairn.toml"))} says it is`);
+        const path = resolve(folder, from);
+        if (!within(resolve(folder), path) || !existsSync(path)) this.error(`can't read the module \`${m}\` at ${shown(path)}, where ${shown(join(folder, "cairn.toml"))} says it is`);
         // A link out of the project is outside it, as the native command holds.
-        if (!reallyWithin(root, path)) this.error(`the module \`${m}\` is outside the project: ${shown(path)} is a link to a file that isn't in it`);
+        if (!reallyWithin(folder, path)) this.error(`the module \`${m}\` is outside the ${folder === root ? "project" : "package"}: ${shown(path)} is a link to a file that isn't in it`);
         return path;
       };
       const bound = reply.binds.map((m, i) => `import * as cairnModule${i} from ${JSON.stringify(where(m))};`);

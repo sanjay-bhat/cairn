@@ -1127,6 +1127,7 @@ pub fn test_request(input: &str) -> Reply {
                 root,
                 models: &m.models,
                 secrets: &m.run_secrets,
+                run_grant: &m.run_grant,
             }),
             Err(why) => Err(why.clone()),
         })

@@ -155,5 +155,6 @@ Each record states one design decision, the options that were considered and why
 | [0149](0149-the-servers-memory.md) | The server's memory, measured to the bottom: most of what Cairn holds over TypeScript is what the engine's own compilers needed once. The bar stays and is missed, and nobody works on it further before 1.0 | Accepted |
 | [0150](0150-keys-the-program-cannot-read.md) | Keys that sign and seal, and that the program can't read: `HmacKey`, `AeadKey` and `SigningKey`, made from a `Secret<string>`. The host says what a key it holds is for, `crypto:hmac`, `crypto:seal` or `crypto:sign`. And `Std.Encoding`: hex and base64 | Accepted |
 | [0151](0151-does-your-code-call-it.md) | `cairn audit` says beside each known flaw whether your code calls the package that has it, and from where. It leaves nothing out, never says that you are safe, and ends as it did | Accepted |
+| [0152](0152-recorded-web-calls.md) | A test's web requests are answered from its recording, as its questions to a model are. `cairn test --record` sends them once, only where a run may go, and writes no key; failures are lines written by hand | Accepted |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

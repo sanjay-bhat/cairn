@@ -5787,6 +5787,33 @@
      "sources": [
       "decision:0151"
      ]
+    },
+    {
+     "id": "d0152-the-tape",
+     "title": "The website on tape",
+     "scene": "fork",
+     "caption": "A test that talks to a website, on a day when the website is down.",
+     "options": [
+      {
+       "label": "A stand-in that the test writes"
+      },
+      {
+       "label": "A server for each test"
+      },
+      {
+       "label": "Record it once, and doctor the tape",
+       "chosen": true
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "What the service really said is a better test than what somebody remembers it says."
+      }
+     ],
+     "sources": [
+      "decision:0152"
+     ]
     }
    ]
   },

@@ -1011,6 +1011,8 @@ Decision 150 is about a rubber stamp. The office owns one, and everything that c
 
 Decision 151 is about a smoke alarm that knows which room you're in. The old one went off for every fire in the city. All of them were real, and by Wednesday you had taken its battery out. The new one still tells you about each fire, and then it adds: that's your kitchen. Or: that's a house you own and never go to. It doesn't say "so you're fine". Houses you never go to burn down too, and it would like you to keep the battery in.
 
+Decision 152 is a flight simulator. Until now a test that talked to a website had two choices: phone the real one and pray it was having a good day, or skip that part and hope. Now it phones once, with the tape running, and from then on it talks to the tape. The good part is that you can doctor the tape. Write one line and the website is dead. Write another and it hangs up halfway through a word. Pilots practise engine failure in a box on the ground, for the excellent reason that the other way of practising it only works once.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

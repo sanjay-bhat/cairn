@@ -146,7 +146,7 @@ fn replays(item: &Item, out: &mut Vec<Diagnostic>) {
                 out.push(
                     Diagnostic::error("C0320", what.to_string(), at)
                         .with_label(label)
-                        .with_note("it names the file a test's model answers from: `[Replay(\"recordings/route.jsonl\")]`"),
+                        .with_note("it names the file that a test's models and web requests are answered from: `[Replay(\"recordings/route.jsonl\")]`"),
                 );
             };
             if !tested {

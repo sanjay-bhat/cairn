@@ -2129,7 +2129,11 @@ const netPolicy = (hooks) => {
   // What an answer is cleared of is more than what the program may send: a model's key is
   // the host's alone, and a service that was sent one could still repeat it (decision 0114).
   const hiding = { secrets: hooks.hides ?? hooks.secrets, settings: hooks.settings, forms: new Map() };
-  return { open: hooks.grants.includes("Net"), rules, secrets: hooks.secrets, settings: hooks.settings, agents, hiding, call: hooks.call, began: hooks.began };
+  const policy = { open: hooks.grants.includes("Net"), rules, secrets: hooks.secrets, settings: hooks.settings, agents, hiding, call: hooks.call, began: hooks.began };
+  // @region http-tape-own: left out with the http-tape region.
+  policy.tape = tapeOf(hooks);
+  // @end http-tape-own
+  return policy;
 };
 // @end http-policy
 // Whether a request may go to `at`, or why not: `"named"` when a grant names that very host,
@@ -2140,6 +2144,11 @@ const netAllows = (policy, at) => {
     throw httpFail("Refused", heldBack(policy.held, "reach", at.port === "" ? at.hostname : at.host, "Net"));
   }
   // @end limits-net
+  // @region http-tape-allows: left out with the http-tape region.
+  // A recorded answer comes from a file, so nothing is reached. What is sent to record one is
+  // held to the run's hosts where it leaves (`httpTaped`).
+  if (policy.tape !== undefined) return "named";
+  // @end http-tape-allows
   if (policy.rules.some((r) => !r.under && netFits(r, at))) return "named";
   const place = at.port === "" ? at.hostname : at.host;
   if (!policy.open && !policy.rules.some((r) => netFits(r, at))) {
@@ -2774,6 +2783,80 @@ const hideReader = (reader, hide, { whole = false, events = false, heard = () =>
   };
 };
 
+// @region http-tape: in no program's loader, only where `cairn test` runs.
+// A test with a recording has its requests answered from it (decision 0152), each as it would
+// leave: a redirect is one line and the request after it another. `recordings.mjs` finds the
+// line; what is here is what it is told, and the answer it makes.
+const tapeOf = (hooks) =>
+  hooks.tape && {
+    answer: hooks.tape.answer,
+    // Ends the test where it stands, whatever it would do with an error.
+    stop: (message) => {
+      queueMicrotask(() => {
+        try {
+          hooks.panic(message);
+        } catch (e) {
+          hooks.broke(e);
+        }
+      });
+      return new Promise(() => {});
+    },
+  };
+// A header that says who is asking is in no recording, by whatever name it goes.
+const TAPE_KEYS = /auth|cookie|key|token|secret|password|passwd|signature|session|credential/i;
+// The most of one answer that is recorded: a recording is a file to read and to commit.
+const TAPE_MOST = 2_000_000;
+// How long a real answer is waited for, in milliseconds, whatever the program would wait.
+const TAPE_WAITS = 60_000;
+const httpTaped = async (policy, at, init, credential, hide, refresh, late) => {
+  const sent = {};
+  init.headers.forEach((value, name) => {
+    if (name === "traceparent" || name === "accept-encoding") return;
+    sent[name] = name === credential?.header || TAPE_KEYS.test(name) ? HIDDEN : value;
+  });
+  // The request sent for real, to a host this run was granted, and its answer without the
+  // run's keys.
+  const go = async () => {
+    const kind = netAllows({ ...policy, tape: undefined }, at);
+    const r = await httpConnect(at, { ...init, signal: AbortSignal.any([init.signal, AbortSignal.timeout(TAPE_WAITS)]) }, kind, policy.agents);
+    refresh();
+    const reader = hideReader(r.body?.getReader(), hide, { whole: true, heard: refresh });
+    const parts = [];
+    let size = 0;
+    for (; reader; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > TAPE_MOST) throw httpFail("Refused", `the answer is more than ${TAPE_MOST / 1_000_000} MB, which is more than a recording keeps`);
+      parts.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let n = 0;
+    for (const p of parts) {
+      bytes.set(p, n);
+      n += p.length;
+    }
+    const head = httpHeaders({ response: r, hide });
+    return { status: r.status, headers: head.names.map((name, i) => [name, head.values[i]]), bytes };
+  };
+  const got = await policy.tape.answer({ method: init.method.toUpperCase(), url: `${at.origin}${at.pathname}${at.search}`, sent, body: init.body }, go, (text) => hideText(text, hide) !== text, policy.tape.stop);
+  if (got.error === "TimedOut") late();
+  if (got.error !== undefined) throw new Error(got.why);
+  let given = got.bytes.length === 0;
+  const bare = init.method.toUpperCase() === "HEAD" || got.status === 204 || got.status === 304;
+  const body = bare && !got.cut ? null : new ReadableStream({
+    pull: (c) => {
+      if (!given) {
+        given = true;
+        c.enqueue(got.bytes);
+      } else if (got.cut) c.error(new Error("cut off"));
+      else c.close();
+    },
+  }, { highWaterMark: 0 });
+  return { status: got.status, type: "basic", headers: new Headers(got.headers), body };
+};
+// @end http-tape
+
 const OURS = (name) => `the header \`${name}\` is written by the host, from the address and the body`;
 const PARTS = (at) => `a secret goes to \`${at.host}\`, and part of an answer from there could hold part of it: ask for the whole`;
 async function httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx = null, said) {
@@ -2867,7 +2950,15 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
       }
       let response;
       try {
-        response = await httpConnect(at, { method, headers, body, redirect: "manual", signal: controller.signal }, kind, policy.agents);
+        const init = { method, headers, body, redirect: "manual", signal: controller.signal };
+        // @region http-tape-send: left out with the http-tape region.
+        if (policy.tape !== undefined) {
+          // A real clock would end a test's request on a slow day: only its recording does.
+          clearTimeout(timer);
+          response = await httpTaped(policy, at, init, credential, hide, refresh, () => (timedOut = true));
+        } else
+        // @end http-tape-send
+        response = await httpConnect(at, init, kind, policy.agents);
         if (response.type === "opaqueredirect") {
           // A page can't see where a redirect goes, so it can't be held to a list.
           if (!policy.open || credential !== null) throw fail("Refused", "a redirect, which a page can't see the end of, and this run may reach only the hosts it names");
@@ -6536,6 +6627,9 @@ export async function instantiate(given = {}) {
     // @end llm-asks-hook
     limits: [options.spent],
     // @end llm-hooks
+    // @region http-tape-hook: left out with the http-tape region.
+    tape: options.asks?.tape,
+    // @end http-tape-hook
     // @region llm-hides: left out with the secrets region (`loader_js_for`).
     // `cairn test` hands no program a key, and says here what the project's are called.
     hides: hiddenKeys(options.hides ?? options.llm, secrets),

@@ -1595,6 +1595,16 @@ Record: [0143](../decisions/0143-what-else-0-2-refuses.md).
 
 **Cost.** It speaks of packages and not of functions, because npm's advisories do.
 
+### 0152: a test's web calls
+
+**Problem.** A test's questions to a model came from a file, and its web requests from the web, or from nowhere. What a program does when a service fails was hardly tested.
+
+**Options.** A stand-in that the test writes, a server for each test, or a line for a request in the recording that is there.
+
+**Chosen.** The line. The answer takes the place of the connection only, so the loader's own checks run as they do in earnest. A recording goes where a run may go and writes no key. Failures are written by hand.
+
+**Cost.** The file is version 3 where it has a request, which older versions refuse. Streams come whole. A test in which each request fails in turn is left open.
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

@@ -1160,7 +1160,7 @@ const LIMITS_REGIONS: [&str; 8] = [
     "limits-where",
 ];
 
-const TEST_REGIONS: [&str; 15] = [
+const TEST_REGIONS: [&str; 20] = [
     "db-seen",
     "evals",
     "evals-options",
@@ -1170,6 +1170,11 @@ const TEST_REGIONS: [&str; 15] = [
     "llm-asks",
     "llm-asks-hook",
     "llm-asks-clock",
+    "http-tape",
+    "http-tape-own",
+    "http-tape-allows",
+    "http-tape-send",
+    "http-tape-hook",
     "db-test",
     "db-memory",
     "db-tables",
@@ -1642,8 +1647,12 @@ mod loader_tests {
             assert!(has(&full, part) && !has(&every, part), "{part}");
         }
         assert!(!has(&full, "dbCopy") && !has(&full, "const migrate ="));
+        // Nor what answers a request from a recording: a program's requests are sent.
+        for part in ["httpTaped", "tapeOf", "policy.tape", "options.asks?.tape"] {
+            assert!(has(&full, part) && !has(&every, part), "{part}");
+        }
         assert!(
-            full.len() - every.len() < 10_000,
+            full.len() - every.len() < 13_000,
             "{}",
             full.len() - every.len()
         );

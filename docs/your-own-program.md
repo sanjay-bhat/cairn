@@ -134,7 +134,7 @@ A `test` block sits beside what it tests, or in a file under `tests/`:
 npx --no-install cairn test
 ```
 
-A test is never given a key, and reaches the network only if it says `[Allow(Net)]` and you run `cairn test --grant Net`. Give a function that takes a `Secret<string>` one made with `Secret.Of("anything")`. In a file on its own, with no `cairn.toml`, the program's own statements run before each test, so a program that needs a key fails its tests there: keep the two apart, as here.
+A test is never given a key, and reaches the network only if it says `[Allow(Net)]` and you run `cairn test --grant Net`. With `[Replay("recordings/orders.jsonl")]` its requests are answered from that file and nothing is sent: `cairn test --record` fills the file once, or you write what the service says, its failures too ([how](../spec/05-ai.md#tests-with-recorded-web-calls)). Give a function that takes a `Secret<string>` one made with `Secret.Of("anything")`. In a file on its own, with no `cairn.toml`, the program's own statements run before each test, so a program that needs a key fails its tests there: keep the two apart, as here.
 
 Two questions a test can't answer have their own tools, once your program asks a model. Did changing the prompt make it better? [An `eval`](../spec/05-ai.md#evals) scores it over a file of examples, and in CI it costs nothing. What could it be made to do, if somebody talked the model round? [`[Hostile]`](../spec/05-ai.md#a-model-that-was-taken-over) on a test finds out.
 

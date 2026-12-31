@@ -678,11 +678,11 @@ fn a_file_that_cant_be_read_says_where_and_is_left_alone() {
     }
     p.write(
         "recordings/a.jsonl",
-        "{\"cairn\":\"recording\",\"version\":3}\n",
+        "{\"cairn\":\"recording\",\"version\":99}\n",
     );
     p.fails(
         &["--record"],
-        &["recordings/a.jsonl:1: a later Cairn wrote this (version 3"],
+        &["recordings/a.jsonl:1: a later Cairn wrote this (version 99"],
     );
     assert!(p.asked().is_empty());
 }

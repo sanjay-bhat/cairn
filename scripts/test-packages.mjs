@@ -10,11 +10,12 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
-import { unpacked } from "../npm/cairn-lang/registry.mjs";
+import { imports, unpacked } from "../npm/cairn-lang/registry.mjs";
 import { hash, pack, registry, tar } from "./stand-in-registry.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -47,6 +48,8 @@ const packages = () => [
   one("weak", "1.0.0", SLUG, { integrity: "sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=" }),
   one("elsewhere", "1.0.0", SLUG, { tarball: "http://127.0.0.2:9/a.tgz" }),
   one("later", "1.0.0", SLUG, { engines: { cairn: ">=99.0" } }),
+  one("wrap", "1.0.0", "using Getter;\n\npublic async string Page() uses Net => await Get(\"http://b.example/\");\n", { more: '[dependencies]\ngetter = { version = "1.1.0", uses = ["Net(b.example)"] }\n' }),
+  one("wants", "1.0.0", SLUG, { more: uses("slugs", "1.0.0") + 'nothere = { version = "1.0.0" }\n' }),
   one("up", "1.0.0", SLUG, { archive: gzipSync(tar([["package/cairn.toml", toml("up", "1.0.0")], ["package/../../../../up.txt", "out"]])) }),
 ];
 
@@ -212,6 +215,38 @@ test("JavaScript is said, and runs only where the line allows it", async () => {
   s.close();
 });
 
+// The JavaScript runs by being handed over, called or not, so `run` and the rest have to refuse it
+// as `check` does: this one leaves a mark as it is read.
+test("JavaScript that nothing allows is never run", async () => {
+  const mark = join(scratch, "ran.txt");
+  const s = await shop("Console.Print(1);\n");
+  const js = `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(mark)}, "x");\nexport const now = () => 7;\n`;
+  const binds = '[Js("now", module: "m")]\npublic extern int Now() uses Clock;\n';
+  s.put("quiet/cairn.toml", '[package]\nname = "quiet"\n\n[modules]\nm = "./js/m.mjs"\n');
+  s.put("quiet/src/a.crn", `public int Two() => 2;\n${binds}`);
+  s.put("quiet/js/m.mjs", js);
+  s.put("src/main.crn", "using Quiet;\n\nConsole.Print(Two());\n");
+  s.put("tests/a.crn", 'using Quiet;\n\ntest "two" { Assert.Equal(Two(), 2); }\n');
+  const line = (more = "") => s.put("cairn.toml", `[package]\nname = "shop"\n\n[modules]\nadmin = "./admin.mjs"\n\n[dependencies]\nquiet = { path = "quiet"${more} }\n`);
+  s.put("admin.mjs", "export const now = () => 7;\n");
+  line();
+  for (const command of ["check", "run", "test", "build"]) {
+    // What `test` leaves out is said beside its report, before it or after.
+    for (const way of Object.keys(WAYS)) has(await s.alone(way, command), "1 ", "error[C0329]", "`Now` binds the JavaScript in `./js/m.mjs`");
+    assert.ok(!existsSync(mark), command);
+  }
+  // The program's own module is the program's: a package that names it has named nothing.
+  s.put("quiet/src/a.crn", `public int Two() => 2;\n${binds.replace('"m"', '"admin"')}`);
+  has(await s.run("run"), "1 ", "error[C0276]", "which the `cairn.toml` of the package `quiet` doesn't list");
+  assert.ok(!existsSync(mark));
+  s.put("quiet/src/a.crn", `public int Two() => 2;\n${binds}`);
+  line(', modules = ["./js/m.mjs"]');
+  assert.equal(await s.run("run"), "0 2\n");
+  assert.ok(existsSync(mark));
+  rmSync(mark);
+  s.close();
+});
+
 test("what isn't to be trusted isn't taken, and nothing is written", async () => {
   const s = await shop("Console.Print(1);\n");
   for (const [name, why] of [
@@ -224,6 +259,7 @@ test("what isn't to be trusted isn't taken, and nothing is written", async () =>
     ["elsewhere", "is at http://127.0.0.2:9, which isn't the registry"],
     ["later", "needs Cairn 99.0"],
     ["up", "isn't a name that a package's file can have"],
+    ["wants", "npm's registry has no package `nothere`"],
     ["slugs@3.0.0", "has no `slugs` 3.0.0: the newest it has are 2.0.0, 1.2.0, 1.1.0, 1.0.0"],
   ]) {
     // A build from source has no version, and can't be too old.
@@ -236,12 +272,79 @@ test("what isn't to be trusted isn't taken, and nothing is written", async () =>
     has(said, "1 error: ", why);
     assert.equal(s.read("cairn.toml"), '[package]\nname = "shop"\n', name);
     assert.ok(!s.read("cairn.lock")?.includes(" = {"), name);
+    assert.equal(s.list(".cairn/packages") ?? "", "", name);
   }
   assert.ok(!existsSync(join(scratch, "up.txt")));
   has(await s.run("add slugs", { CAIRN_NPM_REGISTRY: "http://127.0.0.1:9" }), "1 error: couldn't get http://127.0.0.1:9/slugs");
   for (const line of ["add", "add Slugs", "add slugs@latest", "add slugs --allow Nett", "remove slugs@1.0.0", "fetch slugs", "update --wait -1"]) has(await s.run(line), "2 error: ", "Usage: cairn ");
   has(await s.run("update"), "1 ", "no package here comes from the registry");
   has(await s.run("remove slugs"), "1 ", "has no package `slugs`");
+  // What was there stays, and only what came in vain goes.
+  await s.run("add slugs@1.0.0");
+  has(await s.run("add wants"), "1 error: npm's registry has no package `nothere`");
+  assert.equal(s.list(".cairn/packages"), "slugs@1.0.0");
+  // A folder that a stopped command left half full, and one that another is filling now.
+  for (const dir of s.dirs()) {
+    for (const name of [".new-old", ".new-now"]) mkdirSync(join(dir, ".cairn/packages", name));
+    utimesSync(join(dir, ".cairn/packages/.new-old"), 0, 0);
+  }
+  await s.run("fetch");
+  assert.equal(s.list(".cairn/packages"), ".new-now slugs@1.0.0");
+  s.close();
+});
+
+test("a lock that says something else than a package's code is refused", async () => {
+  const s = await shop('using Getter;\n\nConsole.Print(Get(""));\n');
+  await s.run("add getter@1.0.0");
+  const lock = s.read("cairn.lock");
+  s.put("cairn.lock", lock.replace("uses = []", 'uses = ["Net"]'));
+  for (const command of ["check", "run", "build", "fetch"]) has(await s.run(command), "1 ", "`getter` 1.0.0 asks for [\"Net\"], and its code asks for nothing", "changed by hand");
+  // `update` believes the code, and puts it right.
+  has(await s.run("update"), "0 ", "`getter` 1.1.0 asks for what 1.0.0 didn't: Net (in Get)");
+  assert.equal(s.read("cairn.lock"), lock);
+  assert.equal(await s.run("run"), "0 none\n");
+  s.close();
+});
+
+test("a registry that sends elsewhere isn't followed there", async () => {
+  const s = await shop("Console.Print(1);\n");
+  const there = await registry(packages());
+  const servers = [];
+  const listen = async (answer) => {
+    const server = createServer(answer);
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    servers.push(server);
+    return `http://127.0.0.1:${server.address().port}`;
+  };
+  const away = await listen((q, a) => a.writeHead(302, { location: there.origin + q.url }).end());
+  has((await s.run("add slugs@1.0.0", { CAIRN_NPM_REGISTRY: away })).replaceAll(there.origin, "THERE"), "1 error: ", "THERE");
+  assert.deepEqual(there.asked, []);
+  // In one place it may have another address for it.
+  const within = await listen((q, a) => (q.url === "/old/slugs" ? a.writeHead(302, { location: "/slugs" }).end() : a.writeHead(404).end()));
+  has(await s.run("add slugs", { CAIRN_NPM_REGISTRY: `${within}/old` }), "1 error: npm's registry has no package `slugs`");
+  for (const server of servers) server.close();
+  there.close();
+  s.close();
+});
+
+// The native command has Node ask the registry, and what it starts ends with it.
+test("a command that is stopped leaves no Node behind", async () => {
+  if (process.platform === "win32") return;
+  const s = await shop("Console.Print(1);\n");
+  let came;
+  let went;
+  const asked = new Promise((done) => (came = done));
+  const gone = new Promise((done) => (went = done));
+  const server = createServer((q) => (came(), q.socket.on("close", went)));
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const env = { ...process.env, CAIRN_NPM_REGISTRY: `http://127.0.0.1:${server.address().port}` };
+  const child = spawn(native, ["add", "slugs"], { cwd: s.dirs()[0], env, stdio: "ignore" });
+  await asked;
+  child.kill("SIGKILL");
+  const late = setTimeout(() => went("late"), 10_000);
+  assert.notEqual(await gone, "late");
+  clearTimeout(late);
+  server.close();
   s.close();
 });
 
@@ -259,6 +362,22 @@ test("a folder that leads elsewhere isn't written to", async () => {
     assert.equal(s.read("mine.toml"), '[package]\nname = "shop"\n');
     s.close();
   }
+  // Nor is what is there taken away.
+  const s = await shop("Console.Print(1);\n");
+  const away = mkdtempSync(join(scratch, "away-"));
+  await s.run("add slugs@1.0.0");
+  mkdirSync(join(away, "packages/theirs@1.0.0"), { recursive: true });
+  s.remove(".cairn");
+  s.link(".cairn", away);
+  await s.run("remove slugs");
+  assert.deepEqual(readdirSync(join(away, "packages")), ["theirs@1.0.0"]);
+  s.remove(".cairn");
+  s.put("cairn.toml", '[package]\nname = "shop"\n');
+  s.put(".cairn/x", "");
+  s.link(".cairn/.gitignore", join(away, "ignored"));
+  has(await s.run("add slugs@1.0.0"), "0 Added");
+  assert.ok(!existsSync(join(away, "ignored")));
+  s.close();
 });
 
 test("the packages in use are listed, natively, and audited, from npm", async () => {
@@ -274,6 +393,19 @@ test("the packages in use are listed, natively, and audited, from npm", async ()
   ]);
   native("init", "--agent");
   has(readFileSync(join(mine, "AGENTS.md"), "utf8"), "- Packages, each held to its line in `cairn.toml`: `getter` 1.1.0, which may use `Net(a.example)`; `slugs` 1.0.0, which may do nothing.");
+  // What `wrap` allows it is `wrap`'s to say, and no line of the program's: the program's own is
+  // what holds it, and where there is none, that is said and not what somebody else wrote.
+  await s.run("add wrap");
+  const getter = () => JSON.parse(native("check", "--emit", "reach", ".")).packages.find((p) => p.name === "getter");
+  assert.deepEqual([getter().direct, getter().uses], [true, ["Net(a.example)"]]);
+  await s.run("remove getter");
+  assert.deepEqual([getter().direct, getter().uses], [false, ["Net(b.example)"]]);
+  native("init", "--agent");
+  const notes = readFileSync(join(mine, "AGENTS.md"), "utf8");
+  has(notes, "`getter` 1.1.0, which another of them brings and allows; `slugs` 1.0.0, which may do nothing; `wrap` 1.0.0, which may do nothing.");
+  assert.ok(!notes.includes("b.example"), notes);
+  await s.run("remove wrap");
+  await s.run("add getter@1.1.0");
   if (WAYS.npm) {
     s.asked();
     const audited = await s.alone("npm", "audit");
@@ -314,6 +446,8 @@ test("a package is checked, tested, packed and published, and then somebody uses
   s.put("README.md", "# slugs\n");
   s.put("LICENSE", "MIT\n");
   for (const own of [".env", "notes.txt", "tests/a.crn", "data/customers.csv", "package.json"]) s.put(own, own === "package.json" ? '{"name":"mine","scripts":{"prepublishOnly":"exit 1"}}' : "");
+  // Its own program stays at home, with what is written in it: what is built is built without it.
+  s.put("src/main.crn", 'using Std.Http;\n\nuses Net;\n\nlet key = "sk_demo_HUSH";\nlet r = await Http.Get("https://internal.example/HUSH?k=" + key);\nConsole.Print($"{r is Ok(_)}");\n');
   const files = "LICENSE README.md cairn.toml dist/slugs.d.mts dist/slugs.mjs dist/slugs.wasm package.json src/a.crn".split(" ");
   const dry = await s.run("publish --dry-run");
   has(dry, "0 slugs 2.1.0, after 2.0.0.", "What it offers is as it was", "It asks for nothing", "Its tests pass: 1", `KB packed:\n${files.map((f) => `    ${f}\n`).join("")}Nothing was published`);
@@ -322,7 +456,9 @@ test("a package is checked, tested, packed and published, and then somebody uses
   has(await s.run("publish --yes -- --tag=next"), "0 ", "slugs 2.1.0 is on REGISTRY", "`cairn add slugs@2.1.0` takes it now");
   assert.ok(s.asked().endsWith("PUT /slugs"));
   for (const { archive, meta, access } of s.sent()) {
-    assert.deepEqual([...unpacked(archive).keys()].sort(), files);
+    const sent = unpacked(archive);
+    assert.deepEqual([...sent.keys()].sort(), files);
+    for (const [path, bytes] of sent) assert.ok(!Buffer.from(bytes).includes("HUSH"), path);
     assert.equal(access, "public");
     assert.deepEqual(meta.exports, { ".": { types: "./dist/slugs.d.mts", default: "./dist/slugs.mjs" } });
     assert.deepEqual([meta.name, meta.version, meta.description, meta.license, meta.engines, meta.scripts], ["slugs", "2.1.0", "Titles as web addresses", "MIT", { cairn: ">=0.2" }, undefined]);
@@ -383,6 +519,8 @@ test("a new version's number says what it does to whoever uses it", async () => 
   has(await at("3.0.0", other.replace('Slug("A B")', 'Slug("A B", "")')), "0 slugs 3.0.0, after 2.0.0", "Changed: ");
   // A fix of an old one is held to the one before it, not to the last.
   has(await at("1.2.1", SHOWN), "0 slugs 1.2.1, after 1.2.0");
+  // One that is before every other is no first one, and npm isn't to call it the latest.
+  has(await at("0.9.0", SHOWN), "0 slugs 0.9.0, which is before every version that is out", "2.0.0 is out, which is later: `cairn add slugs` goes on taking that one");
   // Asking for more is a break: whoever has it has to allow that before it goes on.
   has(await at("2.1.0", `${GET}\n${SHOWN}`), "1 error: `slugs` 2.1.0 has to be 3.0.0 or later", "it asks for Net (in Get), and didn't");
   has(await at("3.0.0", `${GET}\n${SHOWN}`), "0 slugs 3.0.0", "Changed: it asks for Net (in Get), and didn't");
@@ -419,7 +557,41 @@ test("a package brings its JavaScript and what that imports, and no other", asyn
   out.put("a.mjs", 'import "./.secrets/key.mjs";\n');
   out.put(".secrets/key.mjs", "");
   has(await out.run("publish --yes"), "1 error: `a.mjs` imports `.secrets/key.mjs`, which is in a hidden folder");
+  // What is only talked about is no import, and what can't be followed is said.
+  out.put("a.mjs", '// import { x } from "./old.mjs"\nexport const load = (f) => import(f);\nexport const at = new URL("./a.json", import.meta.url);\n');
+  out.put("a.json", "{}\n");
+  has(await out.run("publish --dry-run"), "0 ", "`a.mjs` imports or opens something by a name that it works out while it runs", "    a.json\n    a.mjs\n");
   out.close();
+});
+
+test("what an import is, and what only looks like one", () => {
+  for (const [text, paths, lost = false] of [
+    ['import { x } from "./a.mjs"; import "./b.mjs"; export * from \'../c.js\';', ["./a.mjs", "./b.mjs", "../c.js"]],
+    ['const a = await import("./a.mjs"); const b = require( "./b.cjs" ); import d from "./d.json" with { type: "json" };', ["./a.mjs", "./b.cjs", "./d.json"]],
+    ['// import { x } from "./old.mjs"\n/* from "./old.mjs" */ /** @type {import("./types.d.ts").T} */ let a;', []],
+    ['const s = "import(\\"./no.mjs\\")", t = `from "./no.mjs" ${`${import("./in.mjs")}`} from "./no.mjs"`;', ["./in.mjs"]],
+    ['const r = /from ".\\/no.mjs"[/"]/g, q = a / b / import("./yes.mjs");', ["./yes.mjs"]],
+    ['if (x) { y = `a${{ a: 1 }.a}b`; } import("./z.mjs")', ["./z.mjs"]],
+    ["import(f)", [], true],
+    ["require(`./${f}.js`)", [], true],
+    ['import("./a" + b)', [], true],
+    ['new URL("./data.json", import.meta.url); new URL("https://a.b/c", d); new URL(x, import.meta.url);', ["./data.json"], true],
+    ['Array.from("./no"); a.import("./no"); import x from "lodash"; import.meta.url; import y, { z } from "node:fs";', []],
+  ]) assert.deepEqual(imports(text), { paths, lost }, text);
+});
+
+test("what whoever uses it has to know is said before it is out", async () => {
+  const ask = 'using Std.Ai;\n\n/// Asks.\npublic async Result<string, ModelError> Say(string q) uses Llm => await Llm.Text(q, model: "fast");\n';
+  const model = '\n[llm.fast]\nmodel = "anthropic/claude-haiku-5-5"\nkey = "ANTHROPIC_API_KEY"\n';
+  const s = await maker(MINE.replace("2.1.0", "3.0.0") + model, `${ask}\npublic int Later() => todo();\n`);
+  has(await s.run("publish --yes"), "0 ", "It asks the model `fast`, which whoever uses it has to have in their own cairn.toml, as `[llm.fast]`", "Its cairn.toml goes out whole, with `[llm]` in it", "It isn't finished: there is a `todo()` in `src/a.crn:6`");
+  s.remove("src/a.crn");
+  s.put("cairn.toml", '[package]\nname = "shop"\n');
+  has(await s.run("add slugs@3.0.0 --allow Llm"), "0 Added slugs 3.0.0", "It asks the model `fast`, which your cairn.toml doesn't name yet: `[llm.fast]`");
+  s.put("cairn.toml", `${s.read("cairn.toml")}${model}`);
+  const again = await s.run("add slugs --allow Llm");
+  assert.ok(!again.includes("doesn't name yet"), again);
+  s.close();
 });
 
 // The page that says how, followed as it is written: its files saved, its commands run, and what
@@ -490,6 +662,10 @@ test("an archive can only hold a package's plain files", () => {
     [/isn't a name/, ["package/a:b", ""]],
     [/isn't a name/, ["a", ""]],
     [/isn't a name/, pax("path=package/../a"), ["package/a", ""]],
+    [/a folder that isn't `src`/, ["package/SRC/a.crn", ""]],
+    [/isn't an archive that npm makes/, { path: "PaxHeader", kind: "x", body: "1e-300 path=package/a\n" }],
+    [/isn't an archive that npm makes/, { path: "PaxHeader", kind: "x", body: "0 path=package/a\n" }],
+    [/more than 5000 files/, ...Array.from({ length: 20001 }, () => ({ path: "package/a", kind: "5" }))],
     [/no plain file/, { path: "package/a", kind: "2", link: "/etc/passwd" }],
     [/no plain file/, { path: "package/a", kind: "1", link: "package/b" }],
     [/no plain file/, { path: "package/a", kind: "3" }],

@@ -137,14 +137,27 @@ impl Layout {
         }
     }
 
-    /// Every module that a run of the program can hand over: its own, and its packages' files.
+    /// The same where nobody lists it: a name that no run hands anything over by. It is never
+    /// the program's own module of that name, which was allowed to the program alone.
+    pub fn module_of(&self, package: usize, module: &str) -> String {
+        self.module_in(package, module).unwrap_or_else(|| {
+            let of = package.checked_sub(1).and_then(|k| self.packages.get(k));
+            format!("package:{}/{module}", of.map_or("", |p| &p.name))
+        })
+    }
+
+    /// Every module that a run of the program can hand over: its own, and the files of its
+    /// packages that its own lines for them allow. A module is run by being handed over, called
+    /// or not, so this holds whatever the build has said.
     pub fn handed(&self) -> Vec<Handed> {
         use crate::manifest::Source;
         let own = self.modules.iter().flatten();
         let mut out: Vec<Handed> = own.map(|(n, s)| (n.clone(), s.clone(), None)).collect();
         for of in &self.packages {
+            let allowed = of.line_of(0).map_or(&[][..], |line| &line.modules);
             for (name, from) in &of.modules {
-                if matches!(from, Source::File(_)) {
+                let yes = allowed.iter().any(|m| m == from.specifier());
+                if yes && matches!(from, Source::File(_)) {
                     let name = format!("package:{}/{name}", of.name);
                     out.push((name, from.clone(), Some(of.folder.clone())));
                 }
@@ -173,6 +186,13 @@ impl Layout {
     /// The program's own files, without its packages'.
     pub fn own(&self) -> impl Iterator<Item = &Member> {
         self.members.iter().filter(|m| m.package == 0)
+    }
+
+    /// The project without its program, `src/main.crn`: what others get of it (decision 0148).
+    /// Nothing else can see what that file declares, so nothing else needs it.
+    pub fn without_program(mut self) -> Layout {
+        self.members.retain(|m| m.role != Role::Entry);
+        self
     }
 
     /// Whether the file at `path` is a package's, and not the program's own.
@@ -576,8 +596,8 @@ pub struct Names {
     package_of: Vec<usize>,
     namespaces: Vec<String>,
     packages: Vec<Package>,
-    /// What each package's modules are called in the build, by what it calls them.
-    modules: Vec<HashMap<String, String>>,
+    /// Whose JavaScript each module is: the program's, and each package's.
+    listed: Layout,
     /// What the packages declare, by the full name someone would write.
     outside: HashMap<String, Outside>,
 }
@@ -912,12 +932,12 @@ impl Names {
         for all in offers.values_mut() {
             all.sort();
         }
-        let modules = (1..).zip(&layout.packages).map(|(k, p)| {
-            let named = |n: &String| Some((n.clone(), layout.module_in(k, n)?));
-            p.modules.iter().filter_map(|(n, _)| named(n)).collect()
-        });
         Names {
-            modules: modules.collect(),
+            listed: Layout {
+                modules: layout.modules.clone(),
+                packages: layout.packages.clone(),
+                ..Layout::default()
+            },
             files,
             paths: layout.members.iter().map(|m| m.path.clone()).collect(),
             unseen,
@@ -933,9 +953,7 @@ impl Names {
     /// What the module that the file `at` is in calls `module` is called in the build
     /// (`Layout::module_in`).
     pub fn module(&self, module: String, at: Span) -> String {
-        let of = self.package(at).checked_sub(1);
-        let named = of.and_then(|k| self.modules.get(k)?.get(&module));
-        named.cloned().unwrap_or(module)
+        self.listed.module_of(self.package(at), &module)
     }
 
     /// Whether the program uses any package. Where it uses none, nothing here says anything

@@ -4,8 +4,10 @@
 
 use crate::{inside, node_problem, plain_path, project, Outcome};
 use cairn_compiler::broken::shown;
-use cairn_compiler::fetching::{asked, step, to_ask, told, Asked, Does, Done, Folder, Step, World};
-use cairn_compiler::json::parse;
+use cairn_compiler::fetching::{
+    asked, got_in_vain, step, to_ask, told, Asked, Does, Done, Folder, Step, World,
+};
+use cairn_compiler::json::{parse, Value};
 use cairn_compiler::lock::{self, Lock, Version};
 use cairn_compiler::manifest;
 use std::path::{Path, PathBuf};
@@ -38,16 +40,35 @@ fn run(asked: &Asked, root: &Path) -> Result<String, String> {
     for (name, version, _) in lock.iter().flat_map(cairn_compiler::fetching::here) {
         read(&mut w, root, &name, version)?;
     }
+    let mut got = Vec::new();
+    let done = steps(asked, root, &mut w, &mut got);
+    if done.is_err() && !got.is_empty() {
+        // What it says is why it ended, and not that this didn't work as well.
+        let folders = got_in_vain(&w, &got);
+        let folders = folders.iter().map(|f| f.as_str().into()).collect();
+        let _ = node(root, "untake", &Value::Arr(folders).to_json());
+    }
+    done
+}
+
+/// Asks and gets until it is done. `got` has each package that it asked for the files of.
+fn steps(
+    asked: &Asked,
+    root: &Path,
+    w: &mut World,
+    got: &mut Vec<(String, Version)>,
+) -> Result<String, String> {
     loop {
-        match step(asked, &w)? {
-            Step::Done(done) => return write(asked, root, &w, done),
+        match step(asked, w)? {
+            Step::Done(done) => return write(asked, root, w, done),
             Step::Ask { packages, get } => {
+                got.extend(get.iter().map(|g| (g.name.clone(), g.version)));
                 let said = node(root, "answer", &to_ask(&packages, &get).to_json())?;
                 let said = parse(&said)
                     .map_err(|_| "Node said something else than what the registry has")?;
-                told(&mut w, &said);
+                told(w, &said);
                 for g in get {
-                    read(&mut w, root, &g.name, g.version)?;
+                    read(w, root, &g.name, g.version)?;
                     w.got.insert((g.name, g.version));
                 }
             }
@@ -121,14 +142,22 @@ fn write(asked: &Asked, root: &Path, w: &World, done: Done) -> Result<String, St
     }
     if w.lock.is_some() || !w.got.is_empty() {
         let keep: Vec<_> = done.keep.iter().map(|k| k.as_str().into()).collect();
-        node(
-            root,
-            "tidy",
-            &cairn_compiler::json::Value::Arr(keep).to_json(),
-        )?;
+        node(root, "tidy", &Value::Arr(keep).to_json())?;
     }
     Ok(done.said)
 }
+
+/// Ends the Node that waits for a registry when whoever started it has gone: nobody would read
+/// its answer. Windows keeps the number of a parent that is gone.
+const WATCH: &str = r#"const parent = process.ppid;
+setInterval(() => {
+  if (process.ppid !== parent) process.exit(1);
+  try {
+    process.kill(parent, 0);
+  } catch (e) {
+    if (e.code === "ESRCH") process.exit(1);
+  }
+}, 200).unref();"#;
 
 /// Has Node call `function` of `registry.mjs` with the program's folder and `given`, and
 /// gives back what it answered.
@@ -141,7 +170,7 @@ pub fn node(root: &Path, function: &str, given: &str) -> Result<String, String> 
     let root = plain_path(root.to_path_buf());
     let root = cairn_compiler::diag::json_str(&root.to_string_lossy());
     let script = format!(
-        "{REGISTRY}\ntry {{\n  process.stdout.write(JSON.stringify((await {function}({root}, {given})) ?? null));\n}} catch (e) {{\n  process.stderr.write(String(e.message));\n  process.exitCode = 1;\n}}\n"
+        "{REGISTRY}\n{WATCH}\ntry {{\n  process.stdout.write(JSON.stringify((await {function}({root}, {given})) ?? null));\n}} catch (e) {{\n  process.stderr.write(String(e.message));\n  process.exitCode = 1;\n}}\n"
     );
     let done = Command::new(&node)
         .args(["--input-type=module", "-"])

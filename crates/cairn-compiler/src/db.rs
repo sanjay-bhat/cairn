@@ -535,6 +535,12 @@ impl Database {
             diags.extend(analysis.diags.iter().cloned());
             diags.extend(kept);
             diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
+            // A module runs by being handed over, so a build that a check would refuse for a
+            // package's JavaScript is the package's JavaScript run (decision 0146).
+            if layout.members[i].package != 0 {
+                let path = &layout.members[i].path;
+                diags.extend(self.unlisted_modules(path, &seen.parsed.file));
+            }
             let stops = |d: &Diagnostic| d.is_error() && !but.contains(&d.code);
             if diags.iter().any(stops) {
                 let local = diags.into_iter().map(Self::local).collect();

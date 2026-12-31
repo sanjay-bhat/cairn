@@ -13,7 +13,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
 import { databaseAlone, databaseOf, installed, lockOf, manifests, packageFolders, projectAbove, projectWhole, readManifest, realPath, reallyWithin, walk, within } from "./project.mjs";
-import { address, answer, contents, folderOf, older, packed, published, tidy } from "./registry.mjs";
+import { address, answer, contents, folderOf, older, packed, published, tidy, untake } from "./registry.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -219,7 +219,7 @@ async function runTests(reply, limit) {
 
 // `pins`: the command needs the project's npm modules, so what npm installed is held to
 // `cairn.toml`'s pins first, as the native `check` and `run` do.
-async function ask(command, target, pins = false, extra = {}) {
+async function ask(command, target, pins = false, extra = {}, offered = false) {
   const { request, root, only } = await program(target);
   if (root) {
     const paths = request.project.files.map((f) => f.path);
@@ -228,6 +228,8 @@ async function ask(command, target, pins = false, extra = {}) {
     if (paths.length === 0) throw new Error("this project has no `.crn` files under `src/` or `tests/`");
   }
   const c = await compile();
+  // What a package offers is the project without its own program (decision 0148).
+  if (offered) request.project.offered = true;
   if (pins && root) Object.assign(request.project, await installed(root, request.project.manifest, c, shown));
   return { reply: await c.request({ command, pins, ...extra, ...request, ...(only && command === "check" ? { only: [only] } : {}) }), root };
 }
@@ -364,15 +366,26 @@ async function packages(does, args) {
     const of = line.match(/^"?((?:@[a-z0-9._-]+\/)?[a-z0-9._-]+)"? = \{ version = "(\d+\.\d+\.\d+)"/);
     if (of) read({ name: of[1], version: of[2] }, false);
   }
+  // What was got and is in no lock when it ends without a change goes again.
+  const had = new Set(project.packages.map((p) => `${p.name}@${p.version}`));
+  const got = [];
+  const inVain = () => untake(root, got.filter((one) => !had.has(one)).map((one) => `.cairn/packages/${one}`));
   for (;;) {
     const reply = await c.request({ command: "packages", does, args, project });
     if (!reply.ok) {
+      inVain();
       err(reply.stderr);
       return 1;
     }
     const { ask, done } = reply.said;
     if (ask) {
-      Object.assign(project.registry, await answer(root, ask));
+      got.push(...ask.get.map((one) => `${one.name}@${one.version}`));
+      try {
+        Object.assign(project.registry, await answer(root, ask));
+      } catch (e) {
+        inVain();
+        throw e;
+      }
       for (const one of ask.get) read(one, true);
       continue;
     }
@@ -423,15 +436,15 @@ async function publish(args) {
     await step("tested", { passes: ran.success === true, tests, root, stderr: ran.success ? "" : (ran.stderr ?? "") });
     const there = await published(root, name);
     const one = await step("before", { there });
-    const said = await step("compared", one ? { version: one.version, older: await older(root, one) } : {});
-    const { reply } = await ask("build", root);
+    const said = await step("compared", { there, ...(one && { version: one.version, older: await older(root, one) }) });
+    const { reply } = await ask("build", root, false, {}, true);
     if (!reply.ok) throw new Told(reply.stderr);
     const base = join(made, reply.name);
     writeFileSync(`${base}.wasm`, reply.wasm);
     writeFileSync(`${base}.mjs`, reply.loader);
     writeFileSync(`${base}.d.mts`, reply.types);
     const archive = packed(root, await step("pack", { built: reply.offers ? base : null }));
-    const words = await step("words", { packed: archive, tests, left: reply.left, registry: address() });
+    const words = await step("words", { packed: archive, there, tests, left: reply.left, registry: address() });
     if (asked.dry) {
       out(typed(said + words.packed + words.dry));
       return 0;
@@ -439,8 +452,9 @@ async function publish(args) {
     err(said + words.packed + words.question);
     if (!asked.yes && !(await agreed(asked.nobody))) throw new Error(asked.not);
     // On Windows npm is a script, which only a shell starts, and a shell takes one line. No
-    // word has anything in it that a shell reads: `asked` and `address` refuse it.
-    const how = { cwd: root, stdio: "inherit" };
+    // word has anything in it that a shell reads: `asked` and `address` refuse it. That shell
+    // looks for a command in the folder it is in first, which is the project's, unless told not to.
+    const how = { cwd: root, stdio: "inherit", env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" } };
     const npm = process.platform === "win32" ? spawnSync(["npm", ...words.npm].join(" "), { ...how, shell: true }) : spawnSync("npm", words.npm, how);
     if (npm.error) throw new Told(words.noNpm.replace("WHY", npm.error.message));
     if (npm.status !== 0) throw new Error(words.refused);
@@ -1076,8 +1090,8 @@ const commands = {
   // package they need, asked of npm's registry (decision 0068): the advisories against each
   // version, and how long ago each pinned version was published. A pin younger than the
   // wait (7 days unless said) fails, since most poisoned versions are found and pulled
-  // within days; so does a high or critical advisory. The one command that goes online,
-  // and only when it is run: `CAIRN_NPM_REGISTRY` names another registry.
+  // within days; so does a high or critical advisory. `CAIRN_NPM_REGISTRY` names another
+  // registry, as it does for `cairn add`, `update`, `fetch` and `publish`.
   async audit(args) {
     let wait = 7;
     let target = ".";
@@ -1343,7 +1357,7 @@ if (command === undefined || command === "help" || command === "--help" || comma
   out(`cairn ${(await compile()).version} (npm, WebAssembly)\n`);
   code = 0;
 } else if (Object.hasOwn(commands, command) && rest.slice(0, rest.includes("--") ? rest.indexOf("--") : undefined).some((a) => a === "--help" || a === "-h")) {
-  out(USAGE.split("\n").filter((l) => l.startsWith(`cairn ${command} `)).join("\n") + `\n${Object.hasOwn(HELP, command) ? `\n${HELP[command]}` : ""}`);
+  out(USAGE.split("\n").filter((l) => `${l} `.startsWith(`cairn ${command} `)).join("\n") + `\n${Object.hasOwn(HELP, command) ? `\n${HELP[command]}` : ""}`);
   code = 0;
 } else if (Object.hasOwn(commands, command)) {
   try {

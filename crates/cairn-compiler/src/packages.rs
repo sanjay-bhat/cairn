@@ -299,6 +299,14 @@ pub fn join(
                 p.shown
             )));
         }
+        // What an author names is shown to whoever uses it, and to their agents.
+        if let Some(wrong) = odd(&p.manifest) {
+            return Err(Broken::new(&p.shown, format!(
+                "{}: `{}` isn't a name that a package can give a module, a file or what it allows: letters, digits and `_ - . / @ : ~ + ( ) [ ]`, with no space, and 200 of them at most",
+                p.shown,
+                wrong.chars().filter(|c| c.is_ascii_graphic() && *c != '`').take(40).collect::<String>()
+            )));
+        }
         if let Some(other) = all.iter().position(|o| o.name == *name) {
             return Err(Broken::new(
                 &p.shown,
@@ -382,6 +390,20 @@ pub fn join(
     }
     layout.packages = all;
     Ok(layout)
+}
+
+/// A text in a package's `cairn.toml` that says more than a name does: one that could be read as
+/// a sentence, where only names are looked for.
+fn odd(m: &Manifest) -> Option<&str> {
+    let modules = m.modules.iter();
+    let modules = modules.flat_map(|(name, from)| [name.as_str(), from.specifier()]);
+    let lines = m.dependencies.iter();
+    let lines = lines.flat_map(|d| d.uses.iter().chain(&d.modules));
+    let mut all = modules.chain(lines.map(String::as_str));
+    all.find(|t| {
+        let fits = |c: char| c.is_ascii_alphanumeric() || "_-./@:~+()[]*".contains(c);
+        t.len() > 200 || !t.chars().all(fits)
+    })
 }
 
 /// Refuses a namespace that two packages have, or the program and a package: `Acme.Slugs`

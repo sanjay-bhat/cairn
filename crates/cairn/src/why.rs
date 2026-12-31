@@ -11,7 +11,7 @@ use crate::json::{obj, Value};
 use crate::{CheckOptions, Outcome};
 use cairn_compiler::db::Database;
 use cairn_compiler::reach::{
-    capabilities, chain_json, chain_text, item_sites, roots, sites_in, Reader,
+    capabilities, chain_json, chain_text, item_sites, roots, sites_in, Declared, Reader,
 };
 use cairn_compiler::syntax::ast::TopDecl;
 use cairn_compiler::syntax::walk;
@@ -142,6 +142,7 @@ pub fn why_command(args: &[String]) -> Outcome {
                     ("kind", n.holder.kind.into()),
                     ("file", n.holder.path.as_str().into()),
                     ("line", n.holder.line.into()),
+                    ("uses", n.capability.as_str().into()),
                     (
                         "module",
                         n.module.as_deref().map_or(Value::Null, Value::from),
@@ -301,6 +302,12 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
             _ => caps.push((need.capability.clone(), Value::Arr(vec![entry]))),
         }
     }
+    // What each of the project's own capabilities, and its packages', is narrower than.
+    let declared = Declared::of(&loaded.db, &loaded.files);
+    let narrower: Vec<(String, Value)> = caps
+        .iter()
+        .filter_map(|(c, _)| Some((c.clone(), declared.parent(c)?.into())))
+        .collect();
     let mut r = Reader::new(&loaded.db);
     let mut sites = Vec::new();
     let mut holes = Vec::new();
@@ -389,6 +396,7 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
     let wire = cairn_compiler::reach::wire(&loaded.db, &loaded.files, &loaded.tests);
     let v = obj([
         ("capabilities", Value::Obj(caps)),
+        ("narrower", Value::Obj(narrower)),
         ("sites", sites.into()),
         ("holes", holes.into()),
         ("interface", interface.into()),

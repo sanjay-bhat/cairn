@@ -1400,12 +1400,25 @@ fn layout_of(
         });
         manifest = &user;
     }
+    let mut code = Vec::new();
     for one in p.get("packages").as_array() {
         let shown = text(one, "shown");
         // One from the registry is what the lock says, to the byte (decision 0147).
         let fetched = one.get("fetched");
         if let Some(locked) = lock.as_ref().and_then(|l| l.get(&text(fetched, "name"))) {
             lock::holds(locked, &pairs(fetched.get("files")))?;
+            let folder = shown.trim_end_matches("cairn.toml");
+            let sources = one.get("files").as_array().iter().map(|f| {
+                let path = text(f, "path");
+                let path = path.strip_prefix(folder).unwrap_or(&path).to_string();
+                (path, text(f, "text"))
+            });
+            let there = cairn_compiler::fetching::Folder {
+                manifest: text(one, "manifest"),
+                files: Vec::new(),
+                sources: sources.filter(|(p, _)| p.starts_with("src/")).collect(),
+            };
+            code.push((locked.name.clone(), there));
         }
         let manifest = cairn_compiler::manifest::read(&text(one, "manifest"), &shown)?;
         packages.push(Read {
@@ -1416,7 +1429,15 @@ fn layout_of(
             manifest,
         });
     }
+    if let Some(lock) = &lock {
+        let held = cairn_compiler::fetching::as_its_code_says(lock, &code);
+        held.map_err(|why| Broken::new(lock::FILE, why))?;
+    }
     let layout = cairn_compiler::manifest::layout(manifest, own, shown)?;
+    let layout = match p.get("offered").as_bool() == Some(true) {
+        true => layout.without_program(),
+        false => layout,
+    };
     let layout = cairn_compiler::manifest::with_database(layout, manifest, || {
         migrations(p.get("migrations"))
     })?;

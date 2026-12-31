@@ -23,11 +23,27 @@ const inAddress = (name) => encodeURIComponent(name).replace(/^%40/, "@");
 
 const why = (e) => (e.name === "TimeoutError" ? "it didn't answer in a minute" : e.cause ? `${e.message}: ${e.cause.message || e.cause.code || e.cause}` : e.message);
 
+// The answer at `url`, from there or from where it sends whoever asks, as long as that is the
+// same registry: one that sends them on could have this ask any address that this machine reaches.
+async function asked(url, headers) {
+  const signal = AbortSignal.timeout(LIMITS.wait);
+  for (let at = new URL(url), left = 5; ; left--) {
+    const answer = await fetch(at, { headers, signal, redirect: "manual" });
+    const to = answer.status >= 300 && answer.status < 400 ? answer.headers.get("location") : null;
+    if (to === null) return answer;
+    await answer.body?.cancel();
+    const next = new URL(to, at);
+    if (next.origin !== at.origin) throw new Error(`it sends whoever asks on to ${next.origin}, which isn't the registry`);
+    if (left === 0) throw new Error("it sends whoever asks from one address to another, and never answers");
+    at = next;
+  }
+}
+
 // The bytes at `url`, no more than `most` of them. `null` where there is nothing.
 async function bytes(url, most, headers = {}) {
   let answer;
   try {
-    answer = await fetch(url, { headers, signal: AbortSignal.timeout(LIMITS.wait) });
+    answer = await asked(url, headers);
     if (answer.status === 404) return null;
     if (!answer.ok) throw new Error(`it answered ${answer.status}`);
     const parts = [];
@@ -97,12 +113,18 @@ export function unpacked(archive) {
   const seen = new Set();
   let next = {};
   let at = 0;
+  // Looks no further than the field it is asked for: an archive with no zero in it anywhere would
+  // be read to its end for each.
   const text = (from, to) => {
-    const end = tar.indexOf(0, from);
-    return tar.toString("utf8", from, end >= from && end < to ? end : to);
+    const field = tar.subarray(from, to);
+    const end = field.indexOf(0);
+    return field.toString("utf8", 0, end < 0 ? field.length : end);
   };
+  let heads = 0;
   while (at + 512 <= tar.length) {
     const head = at;
+    // A file has a head, and up to two more for what its own can't hold; and a folder has one.
+    if (++heads > LIMITS.files * 4) throw new Error(`it has more than ${LIMITS.files} files`);
     if (tar.subarray(head, head + 512).every((b) => b === 0)) break;
     const said = text(head + 124, head + 136).trim();
     if (!/^[0-7]*$/.test(said)) throw new Error("it isn't an archive that npm makes");
@@ -117,8 +139,9 @@ export function unpacked(archive) {
       let p = from;
       while (p < from + size) {
         const space = tar.indexOf(32, p);
-        const long = space < 0 ? NaN : Number(tar.toString("latin1", p, space));
-        if (!(long > 0) || p + long > from + size) throw new Error("it isn't an archive that npm makes");
+        const digits = space > p && space <= p + 9 ? tar.toString("latin1", p, space) : "";
+        const long = /^[1-9]\d*$/.test(digits) ? Number(digits) : 0;
+        if (long <= digits.length || p + long > from + size) throw new Error("it isn't an archive that npm makes");
         const [key, ...value] = tar.toString("utf8", space + 1, p + long - 1).split("=");
         if (key === "path") next.path = value.join("=");
         if (key === "size") next.size = /^\d{1,12}$/.test(value[0]) ? Number(value[0]) : NaN;
@@ -145,6 +168,9 @@ export function unpacked(archive) {
     if (!sound(path)) throw new Error(`\`${plain(whole)}\` in it isn't a name that a package's file can have`);
     // Two that a disk which ignores case would take for one, or a file where a folder is.
     const folded = path.toLowerCase();
+    // Such a disk has `SRC` where a program looks for `src`, and what is shown of a package and
+    // held to its line is read from `src`.
+    if (folded.startsWith("src/") && !path.startsWith("src/")) throw new Error(`\`${plain(whole)}\` in it is in a folder that isn't \`src\` and that some systems take for it`);
     if (seen.has(folded)) throw new Error(`\`${plain(path)}\` is in it twice`);
     seen.add(folded);
     files.set(path, tar.subarray(from, from + size));
@@ -215,7 +241,8 @@ function place(root, inside) {
   }
   // Fetched again wherever it is missing, so it is nobody's to commit.
   const ignored = join(root, ".cairn", ".gitignore");
-  if (!existsSync(ignored)) writeFileSync(ignored, "*\n");
+  // A link is there whether or not it leads anywhere, and is never written through.
+  if (!lstatSync(ignored, { throwIfNoEntry: false })) writeFileSync(ignored, "*\n", { flag: "wx" });
 }
 
 // What `step` in `fetching.rs` asks for: `{packages: ["slugs"], get: [{name, version, ...}]}`.
@@ -231,16 +258,42 @@ export async function answer(root, { packages, get: archives }) {
   return out;
 }
 
+// The folder the packages are in, if it is the program's own: one that a link leads to is
+// somebody else's.
+function ownFolder(root) {
+  const at = join(root, FOLDER);
+  return [dirname(at), at].every((folder) => lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) ? at : null;
+}
+
+// Takes away packages that a command got before it ended without a change: `folders`, as they
+// are from the program's.
+export function untake(root, folders) {
+  if (ownFolder(root) === null) return;
+  for (const folder of folders) {
+    const parts = folder.split("/").slice(2);
+    const above = join(root, FOLDER, ...parts.slice(0, -1));
+    if (!lstatSync(above, { throwIfNoEntry: false })?.isDirectory()) continue;
+    rmSync(join(above, parts.at(-1)), { recursive: true, force: true });
+    if (parts.length > 1 && readdirSync(above).length === 0) rmSync(above, { recursive: true });
+  }
+}
+
+// How long a folder that is being filled is left alone. What is older was left behind by a
+// command that was stopped.
+const FILLING = 60 * 60 * 1000;
+
 // Takes away the packages that a program has no more: what isn't in `keep`, and nothing that
 // this didn't make.
 export function tidy(root, keep) {
-  const at = join(root, FOLDER);
-  if (!lstatSync(at, { throwIfNoEntry: false })?.isDirectory()) return;
+  const at = ownFolder(root);
+  if (at === null) return;
   const kept = new Set(keep.map((k) => k.slice(".cairn/packages/".length)));
   const each = (under, names) => {
     for (const name of names) {
       const path = join(at, under, name);
-      if (!lstatSync(path).isDirectory()) continue;
+      const there = lstatSync(path);
+      if (!there.isDirectory()) continue;
+      if (!under && name.startsWith(".new-") && Date.now() - there.mtimeMs > FILLING) rmSync(path, { recursive: true, force: true });
       if (!under && name.startsWith("@") && !name.slice(1).includes("@")) {
         each(name, readdirSync(path));
         if (readdirSync(path).length === 0) rmSync(path, { recursive: true });
@@ -306,9 +359,94 @@ export async function older(_root, one) {
   return { manifest: text("cairn.toml"), sources: code.sort().map((path) => [path, text(path)]) };
 }
 
-// What a JavaScript file imports by a path, where that is written out: `from "./a.mjs"`,
-// `import "./a.mjs"`, `import("./a.mjs")` and `require("./a.cjs")`.
-const IMPORTS = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(["'])(\.{1,2}\/[^"'\n]+)\1/g;
+// A JavaScript file as words, strings and signs: what is in a comment, a template or a regular
+// expression is none of them.
+function* tokens(text) {
+  const next = /\/\/[^\n]*|\/\*[^]*?\*\/|\s+|(["'])((?:\\[^]|(?!\1)[^\\\n])*)\1|([\p{ID_Start}$_#][\p{ID_Continue}$\u200c\u200d]*)|\d[\w.]*|[^]/uy;
+  // After a value a `/` divides, and anywhere else it begins a regular expression.
+  const regex = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/[a-z]*/uy;
+  const before = new Set(["return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "do", "else", "await", "yield", "instanceof"]);
+  // How deep the braces are in each `${`, the innermost last.
+  const holes = [];
+  let value = false;
+  let at = 0;
+  // Goes on to the template's end, or to the next thing it has a value for.
+  const template = () => {
+    for (; at < text.length; at++) {
+      if (text[at] === "\\") at++;
+      else if (text[at] === "`") break;
+      else if (text.startsWith("${", at)) {
+        holes.push(0);
+        at += 2;
+        return false;
+      }
+    }
+    at++;
+    return true;
+  };
+  while (at < text.length) {
+    if (text[at] === "`") {
+      at++;
+      value = template();
+      yield { template: true };
+      continue;
+    }
+    if (text[at] === "}" && holes.at(-1) === 0) {
+      holes.pop();
+      at++;
+      value = template();
+      continue;
+    }
+    if (text[at] === "/" && !value && !/^\/[/*]/.test(text.slice(at, at + 2))) {
+      regex.lastIndex = at;
+      const found = regex.exec(text);
+      if (found) {
+        at = regex.lastIndex;
+        value = true;
+        yield { sign: "/" };
+        continue;
+      }
+    }
+    next.lastIndex = at;
+    const [all, quote, said, word] = next.exec(text);
+    at = next.lastIndex;
+    if (/^(?:\s|\/\/|\/\*)/.test(all)) continue;
+    if (holes.length && all === "{") holes[holes.length - 1]++;
+    if (holes.length && all === "}") holes[holes.length - 1]--;
+    value = quote || word ? !before.has(word) : /^\d/.test(all) || all === ")" || all === "]";
+    yield quote ? { said } : word ? { word } : { sign: all };
+  }
+}
+
+// What a JavaScript file imports by a path: `from "./a.mjs"`, `import "./a.mjs"`,
+// `import("./a.mjs")` and `require("./a.cjs")`, or opens beside it with
+// `new URL("./a.json", import.meta.url)`. `lost` is whether it does any of these with what isn't
+// written out.
+export function imports(text) {
+  const all = [...tokens(text)];
+  const paths = [];
+  let lost = false;
+  const is = (k, what) => all[k]?.word === what || all[k]?.sign === what;
+  for (let k = 0; k < all.length; k++) {
+    let at = null;
+    // `a.from(x)` and `a.import(x)` are somebody's methods.
+    if (is(k - 1, ".")) continue;
+    if (is(k, "from") || (is(k, "import") && all[k + 1]?.said !== undefined)) {
+      if (all[k + 1]?.said === undefined) continue;
+      at = k + 1;
+    } else if ((is(k, "import") || is(k, "require")) && is(k + 1, "(")) at = k + 2;
+    else if (is(k, "new") && is(k + 1, "URL") && is(k + 2, "(")) {
+      const ends = all.findIndex((t, i) => i > k + 2 && t.sign === ")");
+      const here = all.slice(k + 3, ends).map((t) => t.word ?? t.sign ?? "").join("");
+      if (here.endsWith(",import.meta.url")) at = k + 3;
+    }
+    if (at === null) continue;
+    const { said } = all[at] ?? {};
+    if (said === undefined || (is(at - 1, "(") && !is(at + 1, ")") && !is(at + 1, ","))) lost = true;
+    else if (/^\.{1,2}\//.test(said)) paths.push(said);
+  }
+  return { paths, lost };
+}
 
 // What others get of a package, in a folder in the program's `.cairn/publish`. `files` and
 // `scripts` are paths in the project; what a script imports by a path comes with it. `built` is
@@ -329,6 +467,7 @@ export function packed(root, { folder, files, scripts, built, package: json }) {
   };
   const all = new Map([["package.json", Buffer.from(json)]]);
   for (const path of files) all.set(path, own(path));
+  const unfollowed = [];
   const todo = scripts.map((path) => [posix.normalize(path)]);
   for (let one = todo.pop(); one; one = todo.pop()) {
     const [path, by] = one;
@@ -336,7 +475,9 @@ export function packed(root, { folder, files, scripts, built, package: json }) {
     const body = own(path, by);
     all.set(path, body);
     if (!/\.[cm]?[jt]s$/i.test(path)) continue;
-    for (const [, , said] of body.toString("utf8").matchAll(IMPORTS)) todo.push([posix.join(posix.dirname(path), said), path]);
+    const { paths, lost } = imports(body.toString("utf8"));
+    for (const said of paths) todo.push([posix.join(posix.dirname(path), said), path]);
+    if (lost) unfollowed.push(path);
   }
   for (const [path, from] of built) all.set(path, readFileSync(from));
   const names = [...all.keys()].sort();
@@ -355,7 +496,7 @@ export function packed(root, { folder, files, scripts, built, package: json }) {
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, text, { flag: "wx" });
   }
-  return { folder, files: names, size: body.length };
+  return { folder, files: names, size: body.length, unfollowed: unfollowed.sort() };
 }
 
 // A tar archive of `[path, body]`, with nothing in it of who made it or when: the same files make

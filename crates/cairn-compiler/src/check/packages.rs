@@ -88,8 +88,8 @@ pub enum Meant<'a> {
     Own,
     /// What a package added. `true` if the type has one of its own by that name too.
     Added(&'a Added, bool),
-    /// It could be any of these, and with `true` the type's own.
-    Unclear(Vec<&'a Added>, bool),
+    /// It could be any of these.
+    Unclear(Vec<&'a Added>),
     /// None that the file sees.
     Nothing,
 }
@@ -123,24 +123,10 @@ impl TypeDef {
         match opened.as_slice() {
             [] if !had => Meant::Nothing,
             [] => Meant::Own,
-            _ if had && library_s && !later(&ty, name) => Meant::Own,
-            [one] if !had || library_s || kept => Meant::Added(one, had),
-            _ => Meant::Unclear(opened, had && !library_s && !kept),
+            _ if had && !kept && !(library_s && later(&ty, name)) => Meant::Own,
+            [one] => Meant::Added(one, had),
+            _ => Meant::Unclear(opened),
         }
-    }
-
-    /// Whether `name` could mean two things to a file with the sight `s`, and the namespaces
-    /// and packages that have it.
-    fn unclear(&self, meant: &Meant, names: &Names) -> Option<Vec<String>> {
-        let Meant::Unclear(all, own) = meant else {
-            return None;
-        };
-        let mut list: Vec<String> = all.iter().map(|a| a.namespace.clone()).collect();
-        if *own {
-            let of = names.package(self.span);
-            list.insert(0, names.package_name(of).to_string());
-        }
-        Some(list)
     }
 
     /// This type as a file with the sight `s` sees it.
@@ -152,14 +138,15 @@ impl TypeDef {
         let mut elsewhere: HashMap<String, Vec<String>> = HashMap::new();
         for name in every {
             let meant = self.meant(name, s, of);
-            if let Some(list) = self.unclear(&meant, names) {
-                unclear.insert(name.clone(), list);
+            if let Meant::Unclear(all) = &meant {
+                let of = all.iter().map(|a| a.namespace.clone());
+                unclear.insert(name.clone(), of.collect::<Vec<String>>());
             }
             let one = match &meant {
                 Meant::Added(a, had) => Some((a.stored.clone(), *had)),
                 // The file has an error at each use of it, and what follows from the first
                 // isn't another.
-                Meant::Unclear(all, own) => all.first().map(|a| (a.stored.clone(), *own)),
+                Meant::Unclear(all) => all.first().map(|a| (a.stored.clone(), false)),
                 Meant::Own | Meant::Nothing => None,
             };
             if meant == Meant::Nothing {

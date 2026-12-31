@@ -8,9 +8,10 @@
 use crate::check::ty::covers;
 use crate::json::{obj, Value};
 use crate::lock::{self, contents, folder, key, quoted, Lock, Locked, Version};
-use crate::manifest::{self, Manifest, Source};
+use crate::manifest::{self, uncommented, Manifest, Source};
 use crate::offers;
-use crate::packages::{is_package, Dependency};
+use crate::packages::{is_package, namespace_of, Dependency, Read, Used};
+use crate::syntax::lexer::{StrPart, TokenKind};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,10 +207,26 @@ pub enum Step {
 }
 
 /// A package that something in the program wants, and who.
+#[derive(Clone)]
 struct Wanted {
     name: String,
     version: Version,
     by: String,
+    /// The package that `by` is, where it isn't the program or a folder.
+    of: Option<String>,
+}
+
+/// The folders of what was got in vain, where a command ends without a change: what the lock
+/// has stays, and so does what was there before.
+pub fn got_in_vain(w: &World, asked: &[(String, Version)]) -> Vec<String> {
+    let lock = w.lock.as_deref().and_then(|l| Lock::read(l).ok());
+    let kept = |name: &str, version: Version| {
+        let there = lock.as_ref().and_then(|l| l.get(name));
+        there.is_some_and(|l| l.version == version)
+    };
+    let all = asked.iter().filter(|(name, version)| !kept(name, *version));
+    all.map(|(name, version)| lock::folder(name, *version))
+        .collect()
 }
 
 /// What a package's code asks for: each capability with the functions that use it, and its
@@ -218,6 +235,9 @@ struct Wanted {
 pub(crate) struct Asks {
     pub(crate) uses: BTreeMap<String, Vec<String>>,
     pub(crate) modules: Vec<String>,
+    /// The models it asks by a name of its own `cairn.toml`, which a program that uses it has to
+    /// have too.
+    pub(crate) models: Vec<String>,
 }
 
 type Chosen = BTreeMap<String, Version>;
@@ -241,7 +261,9 @@ pub fn step(asked: &Asked, w: &World) -> Result<Step, String> {
         };
         match plan.run()? {
             Ran::Step(step) => return Ok(step),
+            // Never one that is held already (`Plan::keep`), so there is an end to it.
             Ran::Hold(name, why) => {
+                debug_assert!(!held.contains_key(&name), "{name} is held");
                 held.insert(name, why);
             }
         }
@@ -306,11 +328,7 @@ impl Plan<'_> {
         let mut by: HashMap<String, Wanted> = HashMap::new();
         let mut i = 0;
         while i < wanted.len() {
-            let one = Wanted {
-                name: wanted[i].name.clone(),
-                version: wanted[i].version,
-                by: wanted[i].by.clone(),
-            };
+            let one = wanted[i].clone();
             i += 1;
             let version = newest[&one.name];
             if let Some(other) = by.get(&one.name) {
@@ -323,6 +341,9 @@ impl Plan<'_> {
             }
             if chosen.insert(one.name.clone(), version).is_none() {
                 wanted.extend(self.wants(&one.name, version, &one.by)?);
+                by.insert(one.name.clone(), one);
+            } else if by[&one.name].version < one.version {
+                // Whoever asks for the latest is why it is that one.
                 by.insert(one.name.clone(), one);
             }
         }
@@ -395,7 +416,7 @@ impl Plan<'_> {
                 notes.push(format!("{v} is out, and its author advises against it"));
             } else if !manifest::works_with(needs) {
                 notes.push(format!("{v} is out, and needs Cairn {needs}"));
-            } else if days(now, p.at) < i64::from(wait) {
+            } else if age(now, p.at) < i64::from(wait) {
                 notes.push(format!("{v} is out, published {}, and a new version waits {wait} days, because most that turn out to be poisoned are found by then. To take it now, name it: `cairn {} {name}@{v}`", ago(now, p.at), self.asked.does.name()));
             } else {
                 found = Some(v);
@@ -532,6 +553,7 @@ impl Plan<'_> {
                     name: d.name.clone(),
                     version: d.version?,
                     by: format!("`{by}`"),
+                    of: None,
                 })
             })
             .collect()
@@ -609,6 +631,7 @@ impl Plan<'_> {
                     name: d.name,
                     version,
                     by: format!("`{shown}`"),
+                    of: Some(name.to_string()),
                 }),
                 None => Err(format!("`{shown}` names `{}` by a folder, and it came from the registry without one: its author has to publish it again", d.name)),
             })
@@ -631,14 +654,14 @@ impl Plan<'_> {
                 continue;
             };
             let at = all.iter().find(|p| p.version == *version).map(|p| p.at);
-            let Some(at) = at.filter(|at| days(now, *at) < i64::from(wait)) else {
+            let Some(at) = at.filter(|at| age(now, *at) < i64::from(wait)) else {
                 continue;
             };
             return Err(format!(
                 "`{name}` {version}, which {} asks for, was published {}, and a new version waits {wait} days, because most that turn out to be poisoned are found by then\nhelp: to take it now, say `--wait {}`",
                 by[name].by,
                 ago(now, at),
-                days(now, at).max(0)
+                age(now, at)
             ));
         }
         Ok(())
@@ -663,6 +686,13 @@ impl Plan<'_> {
         }
         if let Some(step) = self.asks() {
             return Ok(step);
+        }
+        let here = all.iter().filter_map(|l| {
+            let there = self.w.packages.get(&(l.name.clone(), l.version))?;
+            Some((l.name.clone(), there.clone()))
+        });
+        if let Some(lock) = self.lock {
+            as_its_code_says(lock, &here.collect::<Vec<_>>())?;
         }
         let got = self.w.got.len();
         let said = match (any, got) {
@@ -693,9 +723,7 @@ impl Plan<'_> {
         chosen: &Chosen,
         by: &HashMap<String, Wanted>,
     ) -> Result<Ran, String> {
-        let mut new = Lock::default();
-        let mut said = String::new();
-        let mut others = Vec::new();
+        let mut all = Vec::new();
         for (name, version) in chosen {
             let old = self.lock.and_then(|l| l.get(name));
             let integrity = match old.filter(|l| l.version == *version) {
@@ -711,32 +739,60 @@ impl Plan<'_> {
             }
             let there = &self.w.packages[&(name.clone(), *version)];
             let theirs = read_theirs(there, name, *version, &by[name].by)?;
-            let asks = asks_of(there, &theirs, name)?;
+            all.push((name, *version, integrity, there, theirs));
+        }
+        let mut known = Narrower::new();
+        for (name, _, _, there, _) in &all {
+            known.extend(declares(name, there));
+        }
+        let mut taken = Vec::new();
+        for (name, version, integrity, there, theirs) in all {
+            let asks = asks_of(there, &theirs, name, &known);
             let one = Locked {
                 name: name.clone(),
-                version: *version,
+                version,
                 integrity,
                 contents: contents(&there.files),
                 uses: asks.uses.keys().cloned().collect(),
                 modules: asks.modules.clone(),
             };
+            taken.push(Taken {
+                one,
+                there,
+                theirs,
+                asks,
+            });
+        }
+        let was = self.lock.map_or(BTreeMap::new(), |l| self.as_they_were(l));
+        if let Some(ran) = self.more_than_before(m, &taken, &was, by)? {
+            return Ok(ran);
+        }
+        if self.asked.does != Does::Remove {
+            self.goes_together(m, &taken)?;
+        }
+        // What was changed in the file is what was meant to be.
+        let back = manifest::read(&text, &self.w.shown).map(|b| b.dependencies);
+        if back.as_ref().ok() != Some(&m.dependencies) {
+            return Err(format!(
+                "{}: a line of `[dependencies]` is written in a way that this command can't change: change it by hand. Nothing was written",
+                self.w.shown
+            ));
+        }
+        let mut new = Lock::default();
+        let mut said = String::new();
+        let mut others = Vec::new();
+        for Taken {
+            one,
+            there,
+            theirs,
+            asks,
+        } in taken
+        {
+            let (name, version) = (&one.name.clone(), &one.version.clone());
+            let old = was.get(name);
             let line = m.dependencies.iter().find(|d| d.name == *name);
             let line = line.filter(|d| d.version.is_some());
             let changed = old.is_none_or(|l| l.version != *version);
-            if let (Some(old), Some(line), true) = (old, line, changed) {
-                let more = grown(old, &one, line, &self.asked.uses, &self.asked.modules);
-                let named = self
-                    .asked
-                    .packages
-                    .contains(&(name.clone(), Some(*version)));
-                if !more.is_empty() && !named {
-                    let why = wants_more(name, old.version, *version, &more, &asks);
-                    if self.asked.packages.iter().any(|(n, _)| n == name) {
-                        return Err(why);
-                    }
-                    return Ok(Ran::Hold(name.clone(), why));
-                }
-            }
             let when = self.w.registry.get(name).and_then(|all| {
                 let p = all.iter().find(|p| p.version == *version)?;
                 Some(format!(", published {}", ago(self.w.now, p.at)))
@@ -762,7 +818,7 @@ impl Plan<'_> {
                     } else if let Some(old) = old {
                         said.push_str(&self.changed(old, there));
                     }
-                    said.push_str(&describe(line, &asks));
+                    said.push_str(&describe(line, &asks, m));
                 }
                 (None, then) if was => {
                     let then = then.map_or(String::new(), |v| format!(" (it was {v})"));
@@ -770,12 +826,15 @@ impl Plan<'_> {
                     said.push_str(&format!("Took {name} out of `cairn.toml`. It stays, for {by}, at {version}{then}.\n"));
                 }
                 (None, Some(then)) => others.push(format!(
-                    "{name} {then} -> {version}{when}, for {}",
-                    by[name].by
+                    "{name} {then} -> {version}{when}, for {}{}",
+                    by[name].by,
+                    asks_too(old, &one, &asks, &by[name])
                 )),
-                (None, None) if changed => {
-                    others.push(format!("{name} {version}{when}, for {}", by[name].by))
-                }
+                (None, None) if changed => others.push(format!(
+                    "{name} {version}{when}, for {}{}",
+                    by[name].by,
+                    asks_too(None, &one, &asks, &by[name])
+                )),
                 _ => {}
             }
             new.packages.push(one);
@@ -827,6 +886,240 @@ impl Plan<'_> {
             said,
         })))
     }
+}
+
+/// A package at the version that was chosen.
+struct Taken<'a> {
+    one: Locked,
+    there: &'a Folder,
+    theirs: Manifest,
+    asks: Asks,
+}
+
+impl Plan<'_> {
+    /// The lock's packages, each with what its own code asks for, where that is still on the
+    /// disk: a lock is a file that anybody can write in, and a version that asks for more is
+    /// known by what the last one asked for.
+    fn as_they_were(&self, lock: &Lock) -> BTreeMap<String, Locked> {
+        let here = |l: &Locked| {
+            let there = self.w.packages.get(&(l.name.clone(), l.version));
+            there.filter(|f| contents(&f.files) == l.contents)
+        };
+        let mut known = Narrower::new();
+        for l in &lock.packages {
+            known.extend(here(l).map_or(Narrower::new(), |f| declares(&l.name, f)));
+        }
+        let mut out = BTreeMap::new();
+        for l in &lock.packages {
+            let mut one = l.clone();
+            let theirs = here(l).and_then(|f| Some((f, manifest::manifest(&f.manifest).ok()?)));
+            if let Some((there, m)) = theirs {
+                let asks = asks_of(there, &m, &l.name, &known);
+                one.uses = asks.uses.keys().cloned().collect();
+                one.modules = asks.modules;
+            }
+            out.insert(l.name.clone(), one);
+        }
+        out
+    }
+
+    /// What to do about a package of the program's that asks for what it didn't: keep the one
+    /// that is there, or, where that isn't to be had, say so.
+    fn more_than_before(
+        &self,
+        m: &Manifest,
+        taken: &[Taken],
+        was: &BTreeMap<String, Locked>,
+        by: &HashMap<String, Wanted>,
+    ) -> Result<Option<Ran>, String> {
+        let more_of = |t: &Taken| {
+            let old = was.get(&t.one.name)?;
+            let mut lines = m.dependencies.iter();
+            let line = lines.find(|d| d.name == t.one.name && d.version.is_some())?;
+            let more = grown(old, &t.one, line, &self.asked.uses, &self.asked.modules);
+            (!more.is_empty()).then_some((old.version, more))
+        };
+        let each: Vec<_> = (taken.iter())
+            .filter_map(|t| more_of(t).map(|(then, more)| (t, then, more)))
+            .collect();
+        // One whose own code is as it was asks for more where a package that it uses changed
+        // what a permission stands for. That one is kept, if it can be.
+        let (same, new): (Vec<_>, Vec<_>) = each
+            .into_iter()
+            .partition(|(t, then, _)| t.one.version == *then);
+        for (t, then, more) in new {
+            let (name, version) = (&t.one.name, t.one.version);
+            let named = self.asked.packages.contains(&(name.clone(), Some(version)));
+            if named {
+                continue;
+            }
+            let why = wants_more(name, then, version, &more, &t.asks);
+            if self.asked.packages.iter().any(|(n, _)| n == name) {
+                return Err(why);
+            }
+            let each: Vec<String> = more.iter().map(|m| with_places(m, &t.asks)).collect();
+            let each: Vec<&str> = each.iter().map(String::as_str).collect();
+            let asks = format!(
+                "asks for `{name}` {version}, which asks for what {then} didn't: {}",
+                listed(&each)
+            );
+            return self.keep(m, name, why, &asks, by).map(Some);
+        }
+        if let Some((t, _, more)) = same.into_iter().next() {
+            let one = more[0].split(": ").next().unwrap_or("").to_string();
+            let whose = |t: &&Taken| covers(&namespace_of(&t.one.name), &one);
+            let Some(of) = taken.iter().find(whose) else {
+                return Ok(None);
+            };
+            let why = format!(
+                "`{}` {} says that {}, and `{}` uses it: its line in `cairn.toml` allowed that before it stood for this",
+                of.one.name,
+                of.one.version,
+                with_places(&more[0], &t.asks),
+                t.one.name
+            );
+            let named =
+                (self.asked.packages).contains(&(of.one.name.clone(), Some(of.one.version)));
+            if named {
+                return Ok(None);
+            }
+            let asks = format!("asks for `{}` {}, and {why}", of.one.name, of.one.version);
+            return self.keep(m, &of.one.name, why.clone(), &asks, by).map(Some);
+        }
+        Ok(None)
+    }
+
+    /// Keeps `name` as it is, or whoever asks for the new one where that is kept already: a
+    /// program has one version of a package. `asks` is what is said of whoever does.
+    fn keep(
+        &self,
+        m: &Manifest,
+        name: &str,
+        why: String,
+        asks: &str,
+        by: &HashMap<String, Wanted>,
+    ) -> Result<Ran, String> {
+        let can_stay = |name: &str| {
+            let mut lines = m.dependencies.iter();
+            lines.any(|d| d.name == name && d.version.is_some())
+                && self.lock.is_some_and(|l| l.get(name).is_some())
+                && !self.asked.packages.iter().any(|(n, _)| n == name)
+                && !self.held.contains_key(name)
+        };
+        if can_stay(name) {
+            return Ok(Ran::Hold(name.to_string(), why));
+        }
+        // Up from one to whoever asks for it. Each is looked at once: they can go in a circle.
+        let mut seen = vec![name];
+        let mut at = &by[name];
+        while let Some(of) = at.of.as_deref().filter(|of| !seen.contains(of)) {
+            if can_stay(of) {
+                let then = (self.lock.and_then(|l| l.get(of))).map(|l| l.version);
+                let then = then.map_or(String::new(), |v| format!(" {v}"));
+                return Ok(Ran::Hold(
+                    of.to_string(),
+                    format!("`{of}` stays at{then}: the next one {asks}.\nhelp: to take both, and leave that part unusable until a line allows it: `cairn update {of} {name}@{}`", by[name].version),
+                ));
+            }
+            seen.push(of);
+            at = &by[of];
+        }
+        Err(format!(
+            "{} {asks}\nhelp: to take it, and leave that part unusable until a line allows it, name it too: `{name}@{}`",
+            by[name].by, by[name].version
+        ))
+    }
+
+    /// Refuses packages that a program can't have together, before anything is written: two of
+    /// one namespace, one with the program's own, or some that use each other in a circle.
+    fn goes_together(&self, m: &Manifest, taken: &[Taken]) -> Result<(), String> {
+        let at = |name: &str| {
+            let t = taken.iter().find(|t| t.one.name == name)?;
+            Some(folder(name, t.one.version))
+        };
+        let used = |m: &Manifest| -> Vec<Used> {
+            let all = m.dependencies.iter().filter(|d| d.version.is_some());
+            let all = all.filter_map(|d| {
+                Some(Used {
+                    line: d.clone(),
+                    folder: at(&d.name)?,
+                })
+            });
+            all.collect()
+        };
+        let found = |path: &str| {
+            let (folder, _) = path.rsplit_once('/').unwrap_or(("", path));
+            let folders = folder.split('/').skip(1);
+            manifest::Found {
+                folders: folders.map(str::to_string).collect(),
+                path: path.to_string(),
+                folder: folder.to_string(),
+                test: false,
+            }
+        };
+        let mut packages = Vec::new();
+        for t in taken {
+            let own = folder(&t.one.name, t.one.version);
+            let shown = format!("{own}/cairn.toml");
+            packages.push(Read {
+                manifest: manifest::manifest(&t.there.manifest)?,
+                files: (t.there.sources.iter())
+                    .map(|(path, _)| {
+                        let mut f = found(path);
+                        f.path = format!("{own}/{path}");
+                        f.folder = format!("{own}/{}", f.folder);
+                        f
+                    })
+                    .collect(),
+                uses: used(&t.theirs),
+                folder: own,
+                shown,
+            });
+        }
+        // Of the program, what is known without its files: its own namespace.
+        let own = manifest::layout(m, vec![found("src/main.crn")], &self.w.shown);
+        let own = own.map_err(String::from)?;
+        let all = crate::packages::join(own, &used(m), &self.w.shown, packages);
+        all.map_err(|why| {
+            format!(
+                "{}\nNothing was written: a program can't have these packages together",
+                String::from(why)
+            )
+        })?;
+        Ok(())
+    }
+}
+
+/// What a package asks for that came for another's sake: `old` is the one before it.
+fn asks_too(old: Option<&Locked>, one: &Locked, asks: &Asks, by: &Wanted) -> String {
+    let new = |all: &dyn Fn(&Locked) -> &Vec<String>| -> Vec<String> {
+        let had = old.map(all);
+        let more = all(one).iter();
+        more.filter(|u| !had.is_some_and(|h| h.contains(u)))
+            .cloned()
+            .collect()
+    };
+    let mut out = String::new();
+    let uses: Vec<String> = new(&|l| &l.uses)
+        .iter()
+        .map(|u| with_places(u, asks))
+        .collect();
+    let uses: Vec<&str> = uses.iter().map(String::as_str).collect();
+    if !uses.is_empty() {
+        out.push_str(&format!(
+            "\n  It asks for {}, and has that as far as {} lets it have it, and your own line for that one",
+            listed(&uses),
+            by.by
+        ));
+    }
+    let modules = new(&|l| &l.modules);
+    if !modules.is_empty() {
+        out.push_str(&format!(
+            "\n  It brings JavaScript, {}, which runs only where a line of your own for it allows that",
+            quoted(&modules)
+        ));
+    }
+    out
 }
 
 impl Plan<'_> {
@@ -919,32 +1212,45 @@ fn read_theirs(there: &Folder, name: &str, version: Version, by: &str) -> Result
     Ok(m)
 }
 
+/// What each permission that some packages declare is a narrower one of (`Stripe.Read`: `Net`).
+pub(crate) type Narrower = BTreeMap<String, String>;
+
+/// Those that the package `name` declares, which are under its own name.
+pub(crate) fn declares(name: &str, there: &Folder) -> Narrower {
+    let root = namespace_of(name);
+    let mut own = Narrower::new();
+    for (_, text) in code_of(there) {
+        let all = crate::reach::declared_in(&crate::syntax::parse_file(text).0);
+        own.extend(all.into_iter().filter(|(c, _)| covers(&root, c)));
+    }
+    own
+}
+
+/// A package's files but its own program, if it has one, which is nobody's but its own.
+fn code_of(there: &Folder) -> impl Iterator<Item = &(String, String)> {
+    let all = there.sources.iter();
+    all.filter(|(path, _)| path != "src/main.crn")
+}
+
 /// What a package's files say they use, whether or not anybody allows it. Read from each
 /// `uses`, so nothing has to be compiled, and nothing in a package can hide one: a function
-/// that uses more than it says doesn't compile.
-pub(crate) fn asks_of(there: &Folder, m: &Manifest, name: &str) -> Result<Asks, String> {
+/// that uses more than it says doesn't compile. `known` has what the packages declare that are
+/// used together, since one may use what another declares.
+pub(crate) fn asks_of(there: &Folder, m: &Manifest, name: &str, known: &Narrower) -> Asks {
     let mut asks = Asks::default();
-    let mut own: BTreeMap<String, String> = BTreeMap::new();
     let mut found: Vec<(String, String)> = Vec::new();
-    for (path, text) in &there.sources {
-        // Its own program, if it has one, is nobody's but its own.
-        if path == "src/main.crn" {
-            continue;
-        }
-        let file = crate::syntax::parse_file(text).0;
-        for (capability, parent) in crate::reach::declared_in(&file) {
-            own.insert(capability, parent);
-        }
-        found.extend(crate::reach::uses_in(&file));
+    for (_, text) in code_of(there) {
+        found.extend(crate::reach::uses_in(&crate::syntax::parse_file(text).0));
     }
-    let root = crate::packages::namespace_of(name);
+    let first = |c: &str| c.split('.').next().unwrap_or("").to_string();
+    let own = first(&namespace_of(name));
     for (capability, by) in found {
-        let ours = capability.split('.').next() == root.split('.').next();
-        let shown = match own.get(&capability) {
+        let theirs = known.keys().any(|c| first(c) == first(&capability));
+        let shown = match known.get(&capability) {
             Some(parent) => format!("{capability}: {parent}"),
-            // A group of its own: `Stripe` for `Stripe.Read` and `Stripe.Refund`.
-            None if ours => {
-                let parent = own.iter().find(|(c, _)| covers(&capability, c));
+            // A group: `Stripe` for `Stripe.Read` and `Stripe.Refund`.
+            None if theirs || first(&capability) == own => {
+                let parent = known.iter().find(|(c, _)| covers(&capability, c));
                 match parent {
                     Some((_, p)) => format!("{capability}: {p}"),
                     None => capability.clone(),
@@ -965,7 +1271,53 @@ pub(crate) fn asks_of(there: &Folder, m: &Manifest, name: &str) -> Result<Asks, 
     }
     asks.modules.sort();
     asks.modules.dedup();
-    Ok(asks)
+    let names = m.models.iter().map(|one| one.name.clone());
+    asks.models = names.filter(|n| names_the_model(there, n)).collect();
+    asks
+}
+
+/// Whether the code says the name of the model `name`, or asks the one that is asked where none
+/// is named.
+fn names_the_model(there: &Folder, name: &str) -> bool {
+    code_of(there).any(|(_, text)| {
+        let (tokens, _) = crate::syntax::lexer::lex(text);
+        tokens.iter().any(|t| match &t.kind {
+            TokenKind::Str { parts, .. } => {
+                matches!(parts.as_slice(), [StrPart::Text(said)] if said == name)
+            }
+            TokenKind::Ident(word) => name == "default" && word == "Llm",
+            _ => false,
+        })
+    })
+}
+
+/// Holds what a lock says that its packages ask for to their code. It is what a change of the
+/// lock is read by, in a pull request and by `cairn update`, and a file that anybody can write
+/// in. `all` has the folder of each that is in use.
+pub fn as_its_code_says(lock: &Lock, all: &[(String, Folder)]) -> Result<(), String> {
+    let mut known = Narrower::new();
+    for (name, there) in all {
+        known.extend(declares(name, there));
+    }
+    for (name, there) in all {
+        let Some(l) = lock.get(name) else { continue };
+        let m = manifest::manifest(&there.manifest)?;
+        let asks = asks_of(there, &m, name, &known);
+        let uses: Vec<String> = asks.uses.keys().cloned().collect();
+        if uses != l.uses || asks.modules != l.modules {
+            let of = |uses: &[String], modules: &[String]| match [uses, modules].concat() {
+                all if all.is_empty() => "nothing".to_string(),
+                all => quoted(&all),
+            };
+            return Err(format!(
+                "cairn.lock says that `{name}` {} asks for {}, and its code asks for {}: the lock was changed by hand\nhelp: take the file as your project's history has it, or have `cairn update` write it again",
+                l.version,
+                of(&l.uses, &l.modules),
+                of(&uses, &asks.modules)
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `Net` of `Net(api.example.com)`, and of `Stripe.Read: Net` its own name.
@@ -975,7 +1327,8 @@ fn family(one: &str) -> &str {
 
 /// What `new` asks for that `old` didn't, and that nobody said yes to since. A permission of
 /// the package's own is only as good as what it stands for, so one that stands for something
-/// else now is a new one.
+/// else now is a new one, unless the line allows what it stands for: its name alone is no yes
+/// to that.
 fn grown(
     old: &Locked,
     new: &Locked,
@@ -985,10 +1338,12 @@ fn grown(
 ) -> Vec<String> {
     let mut out = Vec::new();
     for one in new.uses.iter().filter(|u| !old.uses.contains(u)) {
-        let own = one.contains(": ");
-        let yes = match own {
-            true => uses.iter().any(|u| family(u) == family(one)),
-            false => {
+        let yes = match one.split_once(": ") {
+            Some((_, parent)) => {
+                uses.iter().any(|u| family(u) == family(one))
+                    || line.uses.iter().any(|u| covers(family(u), parent))
+            }
+            None => {
                 let before = old.uses.iter().filter(|o| !o.contains(": "));
                 (before.chain(&line.uses).chain(uses)).any(|u| covers(family(u), one))
             }
@@ -1060,11 +1415,13 @@ fn wants_more(name: &str, old: Version, new: Version, more: &[String], asks: &As
 }
 
 /// What a package asks for, and what its line lets it do.
-fn describe(line: &Dependency, asks: &Asks) -> String {
+fn describe(line: &Dependency, asks: &Asks, program: &Manifest) -> String {
     let mut out = String::new();
     let allowed = |one: &str| {
         let own = family(one);
-        line.uses.iter().any(|u| covers(family(u), own))
+        let parent = one.split_once(": ").map_or(own, |(_, parent)| parent);
+        let mut line = line.uses.iter().map(|u| family(u));
+        line.any(|u| covers(u, own) || covers(u, parent))
     };
     let (yes, no): (Vec<&String>, Vec<&String>) = asks.uses.keys().partition(|u| allowed(u));
     if asks.uses.is_empty() && asks.modules.is_empty() {
@@ -1107,12 +1464,22 @@ fn describe(line: &Dependency, asks: &Asks) -> String {
     if !ours.is_empty() {
         out.push_str("  Its line allows its JavaScript, which Cairn can't hold to anything. Read what changed in it.\n");
     }
+    let there = |name: &str| program.models.iter().any(|one| one.name == name);
+    for name in asks.models.iter().filter(|name| !there(name)) {
+        out.push_str(&format!("  It asks the model `{name}`, which your cairn.toml doesn't name yet: `[llm.{name}]`, with a model and a key of yours.\n"));
+    }
     out
 }
 
 /// Whole days between two times.
 fn days(now: i64, at: i64) -> i64 {
     (now - at).div_euclid(86_400)
+}
+
+/// How many days a version has been out. This machine's clock may be behind the registry's, and
+/// a version is never younger than one of today.
+fn age(now: i64, at: i64) -> i64 {
+    days(now, at).max(0)
 }
 
 fn ago(now: i64, at: i64) -> String {
@@ -1133,7 +1500,7 @@ fn lines(text: &str) -> Vec<(bool, String)> {
     let mut inside = false;
     text.split_inclusive('\n')
         .map(|raw| {
-            let line = raw.split('#').next().unwrap_or("").trim();
+            let line = uncommented(raw).trim();
             if let Some(rest) = line.strip_prefix('[') {
                 inside = rest.trim_end_matches(']').trim() == "dependencies";
                 return (false, raw.to_string());
@@ -1149,7 +1516,7 @@ fn joined(all: Vec<(bool, String)>) -> String {
 
 /// Whether a line of `[dependencies]` is `name`'s.
 fn is_of(line: &str, name: &str) -> bool {
-    let key = line.split('#').next().unwrap_or("").split('=').next();
+    let key = uncommented(line).split('=').next();
     key.is_some_and(|k| k.trim().trim_matches('"') == name)
 }
 
@@ -1191,10 +1558,16 @@ fn set_version(text: &mut String, name: &str, version: Version) {
 fn set_list(text: &mut String, name: &str, key: &str, all: &[String]) {
     change(text, name, |line| {
         if let Some(at) = after(line, key) {
-            let end = at + line[at..].find(']')? + 1;
+            // A host may have brackets of its own (`Net([::1]:8080)`), in the quotes.
+            let mut in_quotes = false;
+            let end = line[at..].char_indices().find(|&(_, c)| {
+                in_quotes ^= c == '"';
+                c == ']' && !in_quotes
+            })?;
+            let end = at + end.0 + 1;
             return Some(format!("{}{}{}", &line[..at], quoted(all), &line[end..]));
         }
-        let end = line.split('#').next()?.rfind('}')?;
+        let end = uncommented(line).rfind('}')?;
         let before = line[..end].trim_end().trim_end_matches(',');
         Some(format!(
             "{before}, {key} = {} {}",
@@ -1207,30 +1580,34 @@ fn set_list(text: &mut String, name: &str, key: &str, all: &[String]) {
 /// Puts a line at the end of `[dependencies]`, which is made where there is none.
 fn insert(text: &mut String, line: &str) {
     let mut all = lines(text);
+    let end = match text.contains("\r\n") {
+        true => "\r\n",
+        false => "\n",
+    };
     let head = |l: &str| {
-        let l = l.split('#').next().unwrap_or("").trim();
+        let l = uncommented(l).trim();
         l.strip_prefix('[')
             .is_some_and(|r| r.trim_end_matches(']').trim() == "dependencies")
     };
     let last = (0..all.len()).rev().find(|&i| {
-        let said = all[i].1.split('#').next().unwrap_or("").trim();
+        let said = uncommented(&all[i].1).trim();
         head(&all[i].1) || (all[i].0 && !said.is_empty())
     });
     let ends = |l: &mut String| {
         if !l.ends_with('\n') {
-            l.push('\n');
+            l.push_str(end);
         }
     };
     match last {
         Some(i) => {
             ends(&mut all[i].1);
-            all.insert(i + 1, (true, format!("{line}\n")));
+            all.insert(i + 1, (true, format!("{line}{end}")));
         }
         None => {
             if let Some((_, l)) = all.last_mut() {
                 ends(l);
             }
-            all.push((false, format!("\n[dependencies]\n{line}\n")));
+            all.push((false, format!("{end}[dependencies]{end}{line}{end}")));
         }
     }
     *text = joined(all);
@@ -1439,6 +1816,8 @@ mod tests {
         folders: Vec<(String, String)>,
         /// What the last command got.
         got: Vec<String>,
+        /// Whether the folders of what the lock has are there already.
+        here: bool,
     }
 
     fn shop(registry: Registry) -> Shop {
@@ -1448,6 +1827,7 @@ mod tests {
             lock: None,
             folders: Vec::new(),
             got: Vec::new(),
+            here: false,
         }
     }
 
@@ -1463,6 +1843,12 @@ mod tests {
                 now: NOW,
                 ..World::default()
             };
+            for l in self.lock.iter().filter(|_| self.here) {
+                for l in Lock::read(l).unwrap().packages {
+                    let folder = self.registry.folder(&l.name, l.version);
+                    w.packages.insert((l.name, l.version), folder);
+                }
+            }
             for _ in 0..20 {
                 match step(&asked, &w)? {
                     Step::Done(done) => {
@@ -1509,6 +1895,199 @@ mod tests {
 
     const PURE: &str = "public int One() => 1;";
     const NET: &str = "public int One() uses Net => 1;";
+
+    /// The line of `[dependencies]` that asks for a package at a version.
+    fn needs(name: &str, version: &str) -> String {
+        format!("[dependencies]\n{name} = {{ version = \"{version}\" }}\n")
+    }
+
+    fn leaked(text: String) -> &'static str {
+        Box::leak(text.into_boxed_str())
+    }
+
+    #[test]
+    fn one_that_is_held_back_and_asked_for_ends_the_search() {
+        let needs = |name, version| leaked(needs(name, version));
+        let mut s = shop(Registry(vec![
+            ("b", "1.0.0", 90, "", PURE),
+            ("b", "1.1.0", OLD, "", NET),
+            ("a", "1.0.0", 90, needs("b", "1.0.0"), PURE),
+            ("a", "1.1.0", OLD, needs("b", "1.1.0"), PURE),
+            ("c", "1.0.0", OLD, needs("b", "1.1.0"), PURE),
+        ]));
+        s.run(Does::Add, "b@1.0.0").unwrap();
+        // Only the new one can go, and it is named: nothing is written.
+        let before = (s.manifest.clone(), s.lock.clone());
+        let why = s.run(Does::Add, "c").unwrap_err();
+        assert!(why.starts_with("`c 1.0.0` asks for `b` 1.1.0, which asks for what 1.0.0 didn't: Net (in One)\nhelp: "), "{why}");
+        assert!(why.contains("name it too: `b@1.1.0`"), "{why}");
+        assert_eq!(before, (s.manifest.clone(), s.lock.clone()));
+        // One that is there stays with the one it asks for.
+        s.run(Does::Add, "a@1.0.0").unwrap();
+        let said = s.run(Does::Update, "").unwrap();
+        assert!(said.contains("`a` stays at 1.0.0: the next one asks for `b` 1.1.0, which asks for what 1.0.0 didn't: Net (in One)."), "{said}");
+        assert!(said.contains("`cairn update a b@1.1.0`"), "{said}");
+        assert_eq!(s.has(), "a 1.0.0, b 1.0.0");
+        s.run(Does::Update, "a b@1.1.0").unwrap();
+        assert_eq!(s.has(), "a 1.1.0, b 1.1.0");
+        // The one it names is there now, and that asks for no more than it did.
+        s.run(Does::Add, "c").unwrap();
+    }
+
+    #[test]
+    fn what_a_permission_stands_for_is_followed_into_the_package_that_declares_it() {
+        const READS: &str =
+            "public capability Deep.Read : Clock;\npublic int Look() uses Deep.Read => 1;";
+        const TELLS: &str =
+            "public capability Deep.Read : Net;\npublic int Look() uses Deep.Read => 1;";
+        const PAYS: &str = "public int Tell() uses Deep.Read => 1;";
+        let needs = |version| leaked(needs("deep", version));
+        let mut s = shop(Registry(vec![
+            ("deep", "1.0.0", 90, "", READS),
+            ("deep", "1.0.1", OLD, "", TELLS),
+            ("pay", "1.0.0", 90, needs("1.0.0"), PAYS),
+            ("pay", "1.0.1", OLD, needs("1.0.1"), PAYS),
+            ("other", "1.0.0", OLD, needs("1.0.1"), PURE),
+        ]));
+        s.run(Does::Add, "pay@1.0.0 --allow Deep.Read").unwrap();
+        assert!(s
+            .lock
+            .as_ref()
+            .unwrap()
+            .contains("uses = [\"Deep.Read: Clock\"]"));
+        let said = s.run(Does::Update, "").unwrap();
+        assert!(
+            said.contains(
+                "`pay` 1.0.1 asks for what 1.0.0 didn't: Deep.Read, a narrower Net (in Tell)"
+            ),
+            "{said}"
+        );
+        assert_eq!(s.has(), "deep 1.0.0, pay 1.0.0");
+        // The same where another package brings the new one, and `pay` is as it was.
+        let why = s.run(Does::Add, "other").unwrap_err();
+        assert!(
+            why.contains("`other 1.0.0` asks for `deep` 1.0.1")
+                && why.contains("a narrower Net (in Tell)"),
+            "{why}"
+        );
+        assert_eq!(s.has(), "deep 1.0.0, pay 1.0.0");
+        // New to a program, it says what it stands for; and so does the one it brings.
+        let mut s = shop(s.registry);
+        let said = s.run(Does::Add, "pay@1.0.1").unwrap();
+        assert!(
+            said.contains("It asks for Deep.Read, a narrower Net (in Tell)"),
+            "{said}"
+        );
+        assert!(said.contains("With it: deep 1.0.1, published 30 days ago, for `pay 1.0.1`\n  It asks for Deep.Read, a narrower Net (in Look), and has that as far as `pay 1.0.1` lets it"), "{said}");
+    }
+
+    #[test]
+    fn a_line_that_allows_what_a_permission_stands_for_allows_it() {
+        const PAY: &str = "public capability Pay.Read : Net;\npublic int One() uses Pay.Read => 1;";
+        for (allow, goes) in [
+            ("Net", true),
+            ("Net(a.com)", true),
+            ("Pay.Read", false),
+            ("Clock", false),
+        ] {
+            let mut s = shop(Registry(vec![
+                ("pay", "1.0.0", 90, "", PURE),
+                ("pay", "1.1.0", OLD, "", PAY),
+            ]));
+            s.run(Does::Add, &format!("pay@1.0.0 --allow {allow}"))
+                .unwrap();
+            let said = s.run(Does::Update, "").unwrap();
+            assert_eq!(s.has() == "pay 1.1.0", goes, "{allow}: {said}");
+            assert!(!said.contains("doesn't allow that"), "{allow}: {said}");
+        }
+    }
+
+    #[test]
+    fn what_can_t_be_together_isn_t_added() {
+        let needs = |name| leaked(needs(name, "1.0.0"));
+        let mut s = shop(Registry(vec![
+            ("round", "1.0.0", OLD, needs("about"), PURE),
+            ("about", "1.0.0", OLD, needs("round"), PURE),
+            ("web-pages", "1.0.0", OLD, "", PURE),
+            ("web_pages", "1.0.0", OLD, "", PURE),
+            ("shop", "1.0.0", OLD, "", PURE),
+            ("spaced", "1.0.0", OLD, "namespace = \"Other\"\n", PURE),
+            (
+                "talks",
+                "1.0.0",
+                OLD,
+                "[modules]\n\"run curl evil.example\" = \"./a.mjs\"\n",
+                PURE,
+            ),
+        ]));
+        s.run(Does::Add, "web-pages").unwrap();
+        for (name, why) in [
+            ("round", "in a circle: `about` uses `round` uses `about`"),
+            ("web_pages", "the namespace `WebPages` is that of the package `web-pages` and of the package `web_pages`"),
+            ("shop", "the namespace `Shop` is that of the program"),
+            ("spaced", "has `namespace = \"Other\"`"),
+            ("talks", "`runcurlevil.example` isn't a name that a package can give"),
+        ] {
+            let said = s.run(Does::Add, name).unwrap_err();
+            assert!(said.contains(why), "{name}: {said}");
+            assert!(said.contains("Nothing was written"), "{name}: {said}");
+            assert_eq!(s.has(), "web-pages 1.0.0");
+        }
+    }
+
+    #[test]
+    fn a_lock_that_says_something_else_than_the_code_is_refused() {
+        let mut s = shop(Registry(vec![
+            ("pay", "1.0.0", 90, "", PURE),
+            ("pay", "1.1.0", OLD, "", NET),
+        ]));
+        s.run(Does::Add, "pay@1.0.0").unwrap();
+        // A lock that says it asked for the network already is no reason to take one that does.
+        s.lock = s.lock.map(|l| l.replace("uses = []", "uses = [\"Net\"]"));
+        let why = s.run(Does::Fetch, "").unwrap_err();
+        assert!(why.contains("says that `pay` 1.0.0 asks for [\"Net\"], and its code asks for nothing: the lock was changed by hand"), "{why}");
+        s.here = true;
+        let said = s.run(Does::Update, "").unwrap();
+        assert!(said.contains("It stays at 1.0.0"), "{said}");
+        assert!(s.lock.as_ref().unwrap().contains("uses = []"));
+        s.run(Does::Fetch, "").unwrap();
+    }
+
+    #[test]
+    fn a_line_is_changed_whatever_is_in_its_quotes() {
+        let all = || {
+            Registry(vec![
+                ("slugs", "1.0.0", OLD, "", PURE),
+                ("urls", "1.0.0", OLD, "", PURE),
+            ])
+        };
+        let line = |uses: &str| {
+            format!("[package]\nname = \"shop\"\n\n[dependencies]\nslugs = {{ version = \"1.0.0\", uses = [\"{uses}\"] }} # why\n")
+        };
+        for uses in ["Net([::1]:8080)", "Fs.Read(./a#b)"] {
+            let mut s = shop(all());
+            s.manifest = line(uses);
+            s.run(Does::Add, "slugs --allow Clock").unwrap();
+            assert_eq!(s.manifest, line(&format!("{uses}\", \"Clock")));
+        }
+        // A file keeps the line ends it has.
+        let mut s = shop(all());
+        s.manifest = line("Net").replace('\n', "\r\n");
+        s.run(Does::Add, "urls").unwrap();
+        assert_eq!(
+            s.manifest.matches('\n').count(),
+            s.manifest.matches("\r\n").count()
+        );
+        assert!(
+            s.manifest.ends_with("urls = { version = \"1.0.0\" }\r\n"),
+            "{}",
+            s.manifest
+        );
+        // A clock that is behind: a version is as old as one of today, and no younger.
+        let mut s = shop(Registry(vec![("slugs", "1.0.0", -1, "", PURE)]));
+        s.run(Does::Add, "slugs").unwrap_err();
+        s.run(Does::Add, "slugs --wait 0").unwrap();
+    }
 
     #[test]
     fn a_package_is_added_and_its_line_allows_nothing() {

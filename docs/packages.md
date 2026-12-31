@@ -80,7 +80,11 @@ Whoever uses it has to allow that, in the line that names it: `rates = { version
 public capability Rates.Read : Net;
 ```
 
+All of a package's own permissions are of one kind: with `Rates.Read : Net` there can be a `Rates.Send : Net`, and no `Rates.Keep : Fs`. For files, that one says `uses Fs`.
+
 A file of JavaScript that your package binds goes in its `[modules]`, and whoever uses it is told that Cairn can't hold it to anything ([the rules](../spec/03-permissions.md#packages)).
+
+If it asks a model by name, as in `Llm.Text(question, model: "fast")`, your `[llm.fast]` is yours: whoever uses the package writes their own, with their key, and `cairn add` tells them.
 
 ## 4. Publish it
 
@@ -112,7 +116,7 @@ slugs 0.1.0, its first version.
 Nothing was published: `--dry-run`.
 ```
 
-It was built as somebody who uses it builds it, its tests were run, and what others get is in that folder. **Nothing else of yours goes out,** whatever lies about in the project: the list is what is sent, not what is left out. Write those two files, and then:
+It was built as somebody who uses it builds it, its tests were run, and what others get is in that folder. **Nothing else of yours goes out,** whatever lies about in the project: the list is what is sent, not what is left out. (`cairn.toml` goes whole, with its comments and its `[run]`, and is the one file to read again.) Write those two files, and then:
 
 ```sh
 cairn publish
@@ -150,11 +154,12 @@ Whoever has `version = "0.1.1"` gets no `0.2.0` until they ask for it. So a numb
 | Change what a function does inside, or what isn't `public` | `1.0.1` | `0.1.1` |
 | Offer something more: a function, a type, a `public` method | `1.1.0` | `0.1.1` |
 | Take something away, or change its parameters, its result or what it `uses` | `2.0.0` | `0.2.0` |
+| Put a function or a list in a type whose values people compare or use as keys, `opaque` or not | `2.0.0` | `0.2.0` |
 | Ask for a permission that it didn't ask for, or bring new JavaScript | `2.0.0` | `0.2.0` |
 | Give an enum another case or `[MayGrow]`, or an interface another method without a body | `2.0.0` | `0.2.0` |
 | Give a `[MayGrow]` enum another case | `1.1.0` | `0.1.1` |
 
-What it can't see is a function that keeps its shape and does something else. That one is for you, and your tests. It does tell you when a constant isn't what it was: `` To know: `Most` is 20000 now, and was 30000 ``.
+What it can't see is a function that keeps its shape and does something else. That one is for you, and your tests. It does tell you when a constant isn't what it was: `` To know: `Most` is 20000 now, and was 30000 ``. So it does for a parameter that is left out, a name in JSON, the order of an enum's cases, and a method with a body that an interface gained.
 
 **Asking for more breaks people, too.** If this version wants the network and the last one didn't, everybody who uses it has to allow that first, and from TypeScript the package doesn't start until they do. So it needs a number that nobody gets without asking. Often a second package is kinder.
 

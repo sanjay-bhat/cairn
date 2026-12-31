@@ -95,11 +95,15 @@ export function summary(path, base, head, check) {
   const before = caps(base);
   const after = caps(head);
   const capLines = [];
+  // One of the project's own, or a package's, says little by its name: what it is narrower
+  // than is what the code can do with it (decision 0146).
+  const wider = Object.assign(Object.create(null), head.narrower ?? {});
   for (const [cap, needs] of Object.entries(after)) {
     const was = before[cap] ?? [];
     const fresh = added(needs, was, (n) => n.name);
     if (!fresh.length) continue;
-    const label = was.length ? `**${cap}**, now also needed by` : `**${cap}**, new: needed by`;
+    const shown = typeof wider[cap] === "string" ? `**${cap}** (a narrower \`${code(wider[cap])}\`)` : `**${cap}**`;
+    const label = was.length ? `${shown}, now also needed by` : `${shown}, new: needed by`;
     for (const n of fresh) {
       // Everything from the pull request goes inside code spans: a file named
       // `@someone [a](link)` is text there, not a mention or a link.
@@ -143,10 +147,13 @@ export function summary(path, base, head, check) {
     const was = packageWas.get(name);
     const may = added(allowed(p), was ? allowed(was) : [], (u) => u);
     const more = may.length ? `, ${was ? "**now also allowed**" : "allowed"} ${spans(may)}` : was ? "" : ", allowed nothing";
-    const says = `${p.direct ? "" : ", which another package uses"}${more}`;
+    // What its code asks for, which the lock has: a new version of it, or of one that it uses.
+    const wants = added(p.asks ?? [], was?.asks ?? [], (u) => u);
+    const asks = wants.length ? `, and its code asks for ${spans(wants)}${was ? ", which it didn't" : ""}` : "";
+    const says = `${p.direct ? "" : ", which another package uses"}${more}${asks}`;
     if (!was) packageLines.push(`- new: ${at(p)}${says}`);
     else if (at(was) !== at(p)) packageLines.push(`- ${at(was)} is now ${at(p)}${says}`);
-    else if (may.length) packageLines.push(`- ${at(p)}${says}`);
+    else if (may.length || wants.length) packageLines.push(`- ${at(p)}${says}`);
   }
   for (const [name, p] of packageWas) if (!packageNow.has(name)) packageLines.push(`- gone: ${at(p)}`);
   if (packageLines.length) {

@@ -1,0 +1,3 @@
+uses Net;
+
+Console.Print(Agent.One());

@@ -2,12 +2,13 @@
 //! new version may be, and what goes in the archive. Both commands build it, test it and ask
 //! the registry themselves; what they say is said here.
 
-use crate::fetching::{asks_of, listed, with_places, Folder, Published};
+use crate::fetching::{asks_of, declares, listed, with_places, Folder, Published};
 use crate::json::{obj, Value};
 use crate::lock::Version;
 use crate::manifest::{self, Manifest, Source};
 use crate::offers::{difference, least, offer, Change};
 use crate::packages::{namespace_of, Dependency};
+use crate::syntax::lexer::{TokenKind, P};
 
 pub const USAGE: &str = "cairn publish [--dry-run] [--yes] [-- <options for npm publish>]";
 
@@ -149,6 +150,7 @@ pub fn compared(
     r: &Ready,
     now: &Folder,
     old: Option<(Version, &Folder)>,
+    out_already: &[Published],
 ) -> Result<String, String> {
     let offers = offer(&now.manifest, &now.sources)?;
     if offers.is_empty() {
@@ -157,14 +159,21 @@ pub fn compared(
             r.name
         ));
     }
-    let asks = asks_of(now, &r.m, &r.name)?;
+    let asks = asks_of(now, &r.m, &r.name, &declares(&r.name, now));
     let mut out = format!("{} {}", r.name, r.version);
+    let last = later(r, out_already);
     match old {
+        None if last.is_some() => {
+            out.push_str(", which is before every version that is out, so there is nothing to compare it with.\n");
+        }
         None => out.push_str(", its first version.\n"),
         Some((v, _)) if v.0 == 0 && r.version.0 > 0 => {
             out.push_str(&format!(", after {v}. From 1.0 on, a change that breaks somebody needs a new first number.\n"));
         }
         Some((v, _)) => out.push_str(&format!(", after {v}.\n")),
+    }
+    if let Some(last) = last {
+        out.push_str(&format!("  {last} is out, which is later: `cairn add {}` goes on taking that one, and so does npm. This one goes out as `older`.\n", r.name));
     }
     if let Some((version, there)) = old {
         // One that an older Cairn took and this one can't read can't be compared.
@@ -189,7 +198,7 @@ pub fn compared(
         // Whoever has it has to let it do more before it goes on: in its line in `cairn.toml`,
         // and from JavaScript in what `instantiate` is given, where npm takes a version that
         // fits without a word.
-        let was = asks_of(there, &theirs, &r.name)?;
+        let was = asks_of(there, &theirs, &r.name, &declares(&r.name, there));
         let more = asks.uses.keys().filter(|u| !was.uses.contains_key(*u));
         let more = more.map(|u| format!("it asks for {}, and didn't", with_places(u, &asks)));
         let scripts = asks.modules.iter().filter(|m| !was.modules.contains(m));
@@ -245,7 +254,17 @@ pub fn compared(
             listed(&all)
         ));
     }
+    for name in &asks.models {
+        out.push_str(&format!("  It asks the model `{name}`, which whoever uses it has to have in their own cairn.toml, as `[llm.{name}]`.\n"));
+    }
     Ok(out)
+}
+
+/// The last version that is out, if this one is before it: an older line that is still looked
+/// after.
+fn later(r: &Ready, there: &[Published]) -> Option<Version> {
+    let last = there.iter().map(|p| p.version).max();
+    last.filter(|v| *v > r.version)
 }
 
 /// Which of the project's files go in the archive, from its folder. `top` is what is in that
@@ -392,6 +411,25 @@ pub fn packed_as(
     {
         out.push_str("  It has no LICENSE, the file with its licence's text. Most licences want that to come along.\n");
     }
+    // It is one file, and what of it is about the package's own programs goes out with the rest.
+    let own = tables(&now.manifest);
+    let own: Vec<&str> = own.iter().map(String::as_str).collect();
+    if !own.is_empty() {
+        out.push_str(&format!("  Its cairn.toml goes out whole, with {} in it, which is about programs of yours and does nothing for whoever uses it.\n", listed(&own)));
+    }
+    let holes = holes(now);
+    let holes: Vec<&str> = holes.iter().map(String::as_str).collect();
+    if !holes.is_empty() {
+        out.push_str(&format!("  It isn't finished: there is a `todo()` in {}, which stops the program of whoever gets there.\n", listed(&holes)));
+    }
+    for path in packed
+        .get("unfollowed")
+        .as_array()
+        .iter()
+        .filter_map(Value::as_str)
+    {
+        out.push_str(&format!("  `{path}` imports or opens something by a name that it works out while it runs. What that is doesn't come along.\n"));
+    }
     if !files.iter().any(|f| f.starts_with("dist/")) {
         out.push_str(&format!(
             "  TypeScript can't use it: nothing that `{}` offers can cross to JavaScript.\n",
@@ -421,6 +459,36 @@ pub fn packed_as(
         out.push_str(&format!("    {f}\n"));
     }
     out
+}
+
+/// The tables of a `cairn.toml` that are about the programs in its folder.
+fn tables(manifest: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in manifest.lines().filter_map(|l| l.trim().strip_prefix('[')) {
+        let name = line.split([']', '.']).next().unwrap_or("").trim();
+        let shown = format!("`[{name}]`");
+        let of_it = ["package", "dependencies", "modules"].contains(&name);
+        let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric());
+        if plain && !of_it && !out.contains(&shown) {
+            out.push(shown);
+        }
+    }
+    out
+}
+
+/// Where what goes out says `todo()`: each file, and the first line there.
+fn holes(now: &Folder) -> Vec<String> {
+    let all = now.sources.iter().filter(|(p, _)| p != "src/main.crn");
+    let found = all.filter_map(|(path, text)| {
+        let (tokens, _) = crate::syntax::lexer::lex(text);
+        let at = tokens.windows(2).find(|two| {
+            matches!(&two[0].kind, TokenKind::Ident(name) if name == "todo")
+                && two[1].kind == TokenKind::Punct(P::LParen)
+        })?;
+        let before = &text[..at[0].span.start as usize];
+        Some(format!("`{path}:{}`", before.matches('\n').count() + 1))
+    });
+    found.collect()
 }
 
 /// What is asked before it goes out, and what is said when it has.
@@ -561,10 +629,20 @@ pub fn to_pack(r: &Ready, top: &[String], now: &Folder, built: Option<&std::path
 
 /// The words for `npm`. It signs in, asks for the code from a phone and signs the release where
 /// CI does it: all of that is its own, and Cairn sees none of it.
-pub fn npm(r: &Ready, folder: &str, registry: &str, more: &[String]) -> Vec<String> {
+pub fn npm(
+    r: &Ready,
+    folder: &str,
+    registry: &str,
+    out_already: &[Published],
+    more: &[String],
+) -> Vec<String> {
     let mut out: Vec<String> = vec!["publish".into(), format!("./{folder}")];
     out.extend(["--ignore-scripts", "--access=public"].map(String::from));
     out.push(format!("--registry={registry}"));
+    // npm calls what is published the latest, unless it is told another word for it.
+    if later(r, out_already).is_some() {
+        out.push("--tag=older".into());
+    }
     // A scope may have a registry of its own in npm's settings, which would be another than the
     // one this was compared with and asked about.
     if let Some((scope, _)) = r.name.split_once('/') {
@@ -620,7 +698,8 @@ pub fn step(req: &Value) -> Result<Value, String> {
         "compared" => {
             let old = Version::read(&text(req, "version")).map(|v| (v, folder(req.get("older"))));
             let old = old.as_ref().map(|(v, f)| (*v, f));
-            Ok(shown(compared(&r, &now, old)?))
+            let there = crate::fetching::published(req.get("there"));
+            Ok(shown(compared(&r, &now, old, &there)?))
         }
         "pack" => {
             let top: Vec<String> = (project.get("top").as_array().iter())
@@ -639,7 +718,8 @@ pub fn step(req: &Value) -> Result<Value, String> {
                     .filter_map(|v| v.as_str().map(str::to_string))
                     .collect::<Vec<_>>(),
             )?;
-            let words = npm(&r, &text(packed, "folder"), &registry, &asked.npm);
+            let there = crate::fetching::published(req.get("there"));
+            let words = npm(&r, &text(packed, "folder"), &registry, &there, &asked.npm);
             let left = req.get("left").as_array().iter();
             let left: Vec<(String, String)> = left
                 .filter_map(|p| match p.as_array() {

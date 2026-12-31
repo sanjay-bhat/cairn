@@ -68,7 +68,7 @@ fn run(asked: &Asked, root: &Path) -> Result<String, Stop> {
         None => None,
     };
     let old = old.as_ref().map(|(v, f)| (*v, f));
-    let mut said = shown(&publishing::compared(&ready, &now, old)?);
+    let mut said = shown(&publishing::compared(&ready, &now, old, &there)?);
     let (packed, left) = packed(root, &ready, &now)?;
     said.push_str(&shown(&publishing::packed_as(
         &ready, &now, &packed, tests, &left,
@@ -86,7 +86,9 @@ fn run(asked: &Asked, root: &Path) -> Result<String, Stop> {
     let folder = packed.get("folder").as_str().unwrap_or("").to_string();
     let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
     let done = Command::new(npm)
-        .args(publishing::npm(&ready, &folder, &registry, &asked.npm))
+        .args(publishing::npm(
+            &ready, &folder, &registry, &there, &asked.npm,
+        ))
         .current_dir(crate::plain_path(root.to_path_buf()))
         .status();
     match done {
@@ -141,15 +143,17 @@ fn packed(root: &Path, ready: &Ready, now: &Folder) -> Result<(Value, Left), Sto
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    // What it is for TypeScript is made as `cairn build` makes it, somewhere of its own.
+    // What it is for TypeScript is made as `cairn build` makes it, somewhere of its own, from
+    // what is on the list and nothing else.
     let to = crate::fresh_folder(std::env::temp_dir(), "cairn-publish")
         .map_err(|why| Stop::Said(why.trim_start_matches("error: ").to_string()))?;
     let made = to.join(cairn_compiler::manifest::file_name(&ready.name));
-    let out = crate::build_command(&[
+    let what = [
         "-o".into(),
         made.with_extension("wasm").to_string_lossy().into_owned(),
         root.to_string_lossy().into_owned(),
-    ]);
+    ];
+    let out = crate::build_of(&what, true);
     let kept = match out.success {
         true => {
             let wasm = std::fs::read(made.with_extension("wasm")).map_err(no)?;

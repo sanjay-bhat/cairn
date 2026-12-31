@@ -805,13 +805,30 @@ pub fn read(text: &str, shown: &str) -> Result<Manifest, Broken> {
         .map_err(|why| Broken::at(shown, text, line, format!("{shown}: {why}")))
 }
 
+/// A line without its comment: a `#` in quotes begins none (`"Slugs for C# people"`).
+pub(crate) fn uncommented(line: &str) -> &str {
+    let mut quoted = false;
+    let mut kept = false;
+    let end = line.char_indices().find(|&(_, c)| {
+        match c {
+            // What follows a `\` in quotes isn't their end.
+            _ if kept => kept = false,
+            '\\' => kept = quoted,
+            '"' => quoted = !quoted,
+            _ => return c == '#' && !quoted,
+        }
+        false
+    });
+    &line[..end.map_or(line.len(), |(at, _)| at)]
+}
+
 /// Each line of `text` without its comment and the space around it, and where that is.
 fn lines_of(text: &str) -> impl Iterator<Item = (&str, Range<usize>)> {
     let mut next = 0;
     text.split_inclusive('\n').map(move |raw| {
         let start = next;
         next += raw.len();
-        let said = raw.split('#').next().unwrap_or("");
+        let said = uncommented(raw);
         let line = said.trim();
         let from = start + said.len() - said.trim_start().len();
         (line, from..from + line.len())

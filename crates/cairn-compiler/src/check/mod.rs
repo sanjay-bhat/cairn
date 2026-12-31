@@ -13049,6 +13049,7 @@ impl Checker<'_> {
             Ty::Option(a) => self.growing_package(a),
             Ty::Result(a, b) => (self.growing_package(a)).or_else(|| self.growing_package(b)),
             Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().find_map(|t| self.growing_package(t)),
+            Ty::List(a) => self.growing_package(a),
             _ => None,
         }
     }

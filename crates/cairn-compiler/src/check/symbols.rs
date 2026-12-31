@@ -1107,7 +1107,9 @@ pub fn capabilities(
         }
         let opened = |from| super::std_ns::brings(file, from);
         let mut newer = NEWER.iter();
-        let keeps = newer.any(|&(l, from)| l == first && !from.is_some_and(opened));
+        // A package is new, and has no name from before.
+        let package = names.map_or(0, |n| n.package(c.name.span));
+        let keeps = package == 0 && newer.any(|&(l, from)| l == first && !from.is_some_and(opened));
         if !keeps
             && CAPABILITIES
                 .iter()
@@ -1121,7 +1123,6 @@ pub fn capabilities(
             ));
             continue;
         }
-        let package = names.map_or(0, |n| n.package(c.name.span));
         if let Some(names) = names.filter(|_| package != 0) {
             let root = names.root_of(package);
             if !name.strip_prefix(root).is_some_and(|r| r.starts_with('.')) {
@@ -1996,7 +1997,7 @@ fn collect_all(
             let taken = taken_by.entry(def.name.clone()).or_default();
             for name in x.members.iter().filter_map(member_name) {
                 if super::stdlib::EVERY.contains(&name.name.as_str()) {
-                    diags.push(kept_member(&target.to_string(), name));
+                    diags.push(kept_member(&target.to_string(), name, true));
                 } else if super::stdlib::has_member(&target, &name.name)
                     && !taken.contains(&name.name)
                 {
@@ -2360,7 +2361,7 @@ fn members(
                         .method(&sig.name)
                         .is_some_and(|m| super::std_ns::is_std(m.span));
                     diags.push(match library_s && !super::std_ns::is_std(sig.span) {
-                        true => kept_member(&def.name, &f.name),
+                        true => kept_member(&def.name, &f.name, true),
                         false => twice(&def.name, &f.name),
                     });
                     continue;
@@ -2453,12 +2454,14 @@ fn left(name: &str) -> Option<&'static str> {
     })
 }
 
-fn kept_member(owner: &str, name: &ast::Ident) -> Diagnostic {
-    Diagnostic::error(
-        "C0211",
-        format!("`{owner}` already has a member `{}`", name.name),
-        name.span,
-    )
+/// `had`: whether the type says what it does, or leaves it to the language.
+fn kept_member(owner: &str, name: &ast::Ident, had: bool) -> Diagnostic {
+    let n = &name.name;
+    let what = match had {
+        true => format!("`{owner}` already has a member `{n}`"),
+        false => format!("only the package that has `{owner}` says what its `{n}` does"),
+    };
+    Diagnostic::error("C0211", what, name.span)
     .with_label("the language calls it by itself")
     .with_note(
         "an `extend` block can't replace what every value has: give it another name, and call that",
@@ -2553,12 +2556,14 @@ fn given_apart(
             continue;
         };
         // Every value has these, and the language calls them itself: only the package that has
-        // the type says what they do.
-        if super::stdlib::EVERY.contains(&id.name.as_str()) {
-            diags.push(kept_member(owner, id));
+        // the type says what they do, or the program of a type of the library's that has none.
+        let had = has(&id.name);
+        let every = super::stdlib::EVERY.contains(&id.name.as_str());
+        if every && (had || here != 0 || !library_s) {
+            diags.push(kept_member(owner, id, had));
             continue;
         }
-        if !has(&id.name) {
+        if !had {
             continue;
         }
         if here != 0 && library_s && item.public && !super::packages::later(&def.name, &id.name) {

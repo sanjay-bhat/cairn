@@ -20,6 +20,7 @@ pub mod evals;
 pub mod fetching;
 pub mod ide;
 pub mod json;
+pub mod likeness;
 pub mod lock;
 pub mod manifest;
 pub mod migrations;

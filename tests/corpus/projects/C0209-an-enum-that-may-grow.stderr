@@ -18,4 +18,14 @@ help: add the catch-all
 12 |     Err(_) => panic("not handled yet"),
 13 | };
 
-Checked 1 file: 2 errors.
+error[C0209]: `match` on an enum of the package `pay` needs `[_, ..]` too
+  --> src/main.crn:19:36
+   |
+19 | string First(List<Refusal> all) => match all {
+   |                                    ^^^^^ needs a catch-all
+   = note: every case it has today is handled, but a later version may give this type another: say what happens then
+help: add the catch-all
+23 |     [_, ..] => panic("not handled yet"),
+24 | };
+
+Checked 1 file: 3 errors.

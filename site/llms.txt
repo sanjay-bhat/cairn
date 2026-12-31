@@ -15,6 +15,7 @@ Install it from npm as `cairn-lang` (plain `cairn` is someone else's package) an
 - [Your own program](https://cairnlang.ing/your-own-program.md): a project, a request with a key the program can't read, tests, files, arguments and piped input, and what a program can't do yet
 - [A service with a database](https://cairnlang.ing/database.md): SQLite, SQL the compiler checks, migrations, transactions, tests and backups
 - [Quick start](https://cairnlang.ing/quick-start.md): run a program a model wrote, with only the tools you grant
+- [Packages](https://cairnlang.ing/docs/packages.md): using one, which may do only what its line in `cairn.toml` allows, writing one, and publishing it to npm with `cairn publish`
 - [Coding agents](https://cairnlang.ing/docs/agents.md): what to put in `AGENTS.md`, and `cairn mcp`
 - [Deploying a service](https://cairnlang.ing/docs/deploying.md)
 - [Error codes](https://cairnlang.ing/docs/errors.md): each one, and what the compiler offers to do

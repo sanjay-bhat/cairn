@@ -170,6 +170,8 @@ pub struct Need {
     /// The JavaScript module an `extern` binds, if it binds one: code that can do whatever
     /// the host can, whatever the `uses` says (decision 0068, item 10).
     pub module: Option<String>,
+    /// The capability that was asked about, where `capability` is a narrower one.
+    pub narrower: Option<String>,
 }
 
 impl Need {
@@ -178,8 +180,9 @@ impl Need {
         let binds = self.module.as_ref().map_or(String::new(), |m| {
             format!(", and binds the JavaScript module `{m}`, which can do whatever the host can")
         });
+        let than = (self.narrower.as_ref()).map_or(String::new(), |n| format!(", a narrower {n}"));
         format!(
-            "{} ({}:{}) uses {}{binds}",
+            "{} ({}:{}) uses {}{than}{binds}",
             self.holder.name, self.holder.path, self.holder.line, self.capability
         )
     }
@@ -192,7 +195,7 @@ fn handed_as(db: &Database, path: &str, module: String) -> String {
         return module;
     };
     let package = (layout.index(path)).map_or(0, |i| layout.members[i].package);
-    layout.module_in(package, &module).unwrap_or(module)
+    layout.module_of(package, &module)
 }
 
 fn needs_of(path: &str, file: &File, r: &mut Reader) -> Vec<Need> {
@@ -217,6 +220,7 @@ fn needs_of(path: &str, file: &File, r: &mut Reader) -> Vec<Need> {
                 };
                 out.push(Need {
                     capability: u.name.clone(),
+                    narrower: None,
                     module: module.clone(),
                     holder: Holder {
                         line: r.line(path, f.name.span.start),
@@ -238,6 +242,7 @@ fn needs_of(path: &str, file: &File, r: &mut Reader) -> Vec<Need> {
                 for c in caps {
                     out.push(Need {
                         capability: c.name.clone(),
+                        narrower: None,
                         module: None,
                         holder: Holder {
                             line: r.line(path, span.start),
@@ -291,6 +296,48 @@ pub fn declared_in(file: &File) -> Vec<(String, String)> {
         _ => None,
     })
     .collect()
+}
+
+/// The capabilities that some files declare. A function may say one of them in place of the
+/// one it is narrower than (decision 0146), so whoever asks about `Net` is to hear of both.
+pub struct Declared(Vec<(String, String)>);
+
+impl Declared {
+    pub fn of(db: &Database, files: &[String]) -> Self {
+        let mut all = Vec::new();
+        for path in files {
+            let text = db.text(path);
+            if text.contains("capability") {
+                all.extend(declared_in(&crate::syntax::parse_file(&text).0));
+            }
+        }
+        Declared(all)
+    }
+
+    /// What `capability` was declared narrower than.
+    pub fn parent(&self, capability: &str) -> Option<&str> {
+        let found = self.0.iter().find(|(name, _)| name == capability);
+        found.map(|(_, parent)| parent.as_str())
+    }
+
+    /// Whether whoever has `capability` can do some of what `wide` is: it is that one, one of
+    /// its own (`Fs.Read` of `Fs`), or one declared narrower than either.
+    fn is_some_of(&self, capability: &str, wide: &str) -> bool {
+        let mut at = capability;
+        // A capability declared narrower than itself, by way of others, is an error of its
+        // own, and this is asked of code with errors too.
+        for _ in 0..=self.0.len() {
+            let below = at.strip_prefix(wide);
+            if below.is_some_and(|rest| rest.is_empty() || rest.starts_with('.')) {
+                return true;
+            }
+            match self.parent(at) {
+                Some(parent) => at = parent,
+                None => return false,
+            }
+        }
+        false
+    }
 }
 
 /// Each capability that a function, a method, an interface or an `extern` of a file says it
@@ -419,7 +466,8 @@ pub fn roots(c: &Chain, out: &mut Vec<String>) {
     }
 }
 
-/// Each capability the code declares, with what declares it and the chains that reach it.
+/// Each capability the code declares, with what declares it and the chains that reach it. Of
+/// `only`, those that declare it or a narrower one.
 pub fn capabilities(
     db: &Database,
     files: &[String],
@@ -428,6 +476,7 @@ pub fn capabilities(
     let mut r = Reader::new(db);
     let mut out = Vec::new();
     let mut budget = MOST;
+    let declared = only.map(|_| Declared::of(db, files));
     for path in files {
         let text = db.text(path);
         if !text.contains("uses") {
@@ -436,8 +485,11 @@ pub fn capabilities(
         let file = crate::syntax::parse_file(&text).0;
         for mut need in needs_of(path, &file, &mut r) {
             need.module = need.module.map(|m| handed_as(db, path, m));
-            if only.is_some_and(|c| c != need.capability) {
-                continue;
+            if let (Some(wide), Some(declared)) = (only, &declared) {
+                if !declared.is_some_of(&need.capability, wide) {
+                    continue;
+                }
+                need.narrower = (need.capability != wide).then(|| wide.to_string());
             }
             let mut seen = Vec::new();
             let from = chains(&need.holder, &mut r, &mut seen, &mut budget);

@@ -46,8 +46,9 @@ two behind. The versions numbered 0.0.0 only held the name.
   the compiler its text; it reads nothing outside the project it is pointed at.
 - **What it builds is what the native `cairn` builds**, byte for byte, and what it says is
   what the native command says.
-- **No telemetry and no network.** The command makes no request of its own; a program it
-  runs reaches the network only through what `--grant Net` gives it. To hold even the
+- **No telemetry.** `cairn add`, `update`, `fetch`, `publish` and `audit` ask npm's registry,
+  when you run them, and no other command makes a request of its own; a program it runs
+  reaches the network only through what `--grant Net` gives it. To hold even the
   command to its project, Node's permission model works: `node --permission
   --allow-fs-read=. node_modules/cairn-lang/cli.mjs check`.
 - **TypeScript**: `cairn build` writes `name.d.mts` beside the loader, so
@@ -123,8 +124,7 @@ package or anything it needs runs a script when installed: install with
 `npx --no-install cairn audit` asks npm's registry about every package your pins bring: the advisories
 against each version (a high or critical one fails it) and how old each pinned version is
 (one younger than seven days fails it, since most poisoned versions are found and pulled
-within days; `--wait <days>` changes that). It is the one command that goes online, and only
-when you run it.
+within days; `--wait <days>` changes that).
 
 A pin keeps a version from changing under you; it can't tell you the version you pinned
 has since been found vulnerable or malicious. Run `npm audit --audit-level=high` in CI, on

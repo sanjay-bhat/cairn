@@ -374,6 +374,13 @@ fn block(found: &Found) -> Result<String, String> {
                 .version
                 .as_ref()
                 .map_or(format!("in `{}`", p.folder), String::clone);
+            // What an author wrote for a package of theirs is no line of this project's.
+            if !p.direct {
+                return format!(
+                    "`{}` {version}, which another of them brings and allows",
+                    p.name
+                );
+            }
             let may = match p.uses.is_empty() && p.modules.is_empty() {
                 true => "may do nothing".to_string(),
                 false => {

@@ -195,10 +195,11 @@ fn run(args: &[String]) -> Outcome {
         Some("why") => why::why_command(&args[1..]),
         Some("new") => new_command(&args[1..]),
         Some("init") => init::init_command(&args[1..]),
-        // It asks npm's registry, and this command makes no network request of its own (Rust's
-        // standard library has no HTTPS): the npm command does it.
+        // It asks npm's registry about npm's packages, which is what the npm command is for: this
+        // one makes no request of its own (Rust's standard library has no HTTPS), and has Node
+        // make those of `cairn add`.
         Some("audit") => Outcome {
-            stderr: "error: `cairn audit` asks npm's registry about the npm packages `cairn.toml` pins, and this command reaches no network: run `npx --no-install cairn audit` where `cairn-lang`, from a release, is installed\n".into(),
+            stderr: "error: `cairn audit` asks npm's registry about the npm packages `cairn.toml` pins, which the npm command does: run `npx --no-install cairn audit` where `cairn-lang`, from a release, is installed\n".into(),
             code: Some(2),
             ..Outcome::default()
         },
@@ -891,6 +892,8 @@ struct BuildOptions {
     trace: Option<String>,
     /// `cairn run -- data --all`: what the program is handed, its `args` (decision 0132).
     own: Vec<String>,
+    /// What `cairn publish` sends: the project without its program.
+    offered: bool,
 }
 
 /// `--grant=Net` as `--grant Net`, for the options that take a value: the npm command reads
@@ -1135,7 +1138,20 @@ fn compile(path: &str, text: &str, release: bool, notes: &mut String) -> Result<
     compile_counting(path, text, release, false, notes)
 }
 
-/// The same, counting the program's steps when `steps` says to (decision 0093).
+/// What `cairn build` was asked to build.
+fn compile_of(o: &BuildOptions, text: &str, notes: &mut String) -> Result<Vec<u8>, String> {
+    if o.offered {
+        let found =
+            project::of_file(Path::new(&o.file)).map_err(|why| format!("error: {why}\n"))?;
+        if let Some((mut found, _)) = found {
+            found.layout = found.layout.without_program();
+            return compile_project_counting(&found, o.release, o.steps.is_some(), notes);
+        }
+    }
+    compile_counting(&o.file, text, o.release, o.steps.is_some(), notes)
+}
+
+/// `compile`, counting the program's steps when `steps` says to (decision 0093).
 fn compile_counting(
     path: &str,
     text: &str,
@@ -1181,10 +1197,13 @@ fn compile_counting(
 }
 
 /// The `///` comments of the program `path` belongs to, for its TypeScript declarations.
-fn docs_of(path: &str, text: &str) -> dts::Docs {
+fn docs_of(path: &str, text: &str, offered: bool) -> dts::Docs {
     let mut db = Database::new();
     match project::of_file(Path::new(path)) {
-        Ok(Some((found, _))) => {
+        Ok(Some((mut found, _))) => {
+            if offered {
+                found.layout = found.layout.without_program();
+            }
             for m in &found.layout.members {
                 db.set_file(&m.path, found.read(&m.path).unwrap_or_default());
             }
@@ -1560,7 +1579,12 @@ fn types_command(args: &[String]) -> Outcome {
     let source = Path::new(file.as_str())
         .file_name()
         .map_or((*file).clone(), |f| f.to_string_lossy().into_owned());
-    let written = dts::declarations(&wasm, &source, dts::Shape::Import, &docs_of(file, &text));
+    let written = dts::declarations(
+        &wasm,
+        &source,
+        dts::Shape::Import,
+        &docs_of(file, &text, false),
+    );
     let path = format!("{file}.d.ts");
     if check {
         return match std::fs::read_to_string(&path) {
@@ -1581,22 +1605,28 @@ fn types_command(args: &[String]) -> Outcome {
 
 /// `cairn build`: compile a program to `<name>.wasm` plus a loader, `<name>.mjs`.
 fn build_command(args: &[String]) -> Outcome {
-    let o = match build_options(args, true) {
+    build_of(args, false)
+}
+
+/// `cairn build`, or the build of what a project offers (`offered`), for `cairn publish`: its
+/// program, `src/main.crn`, stays at home, and so does all that is written in it.
+pub(crate) fn build_of(args: &[String], offered: bool) -> Outcome {
+    let mut o = match build_options(args, true) {
         Ok(o) => o,
         Err(out) => return out,
     };
+    o.offered = offered;
     let text = match std::fs::read_to_string(&o.file) {
         Ok(t) => t,
         Err(e) => return Outcome::fail(format!("error: can't read {}: {e}", o.file)),
     };
     let mut notes = String::new();
-    let wasm = match compile_counting(&o.file, &text, o.release, o.steps.is_some(), &mut notes) {
+    let wasm = match compile_of(&o, &text, &mut notes) {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
     let of = project::of_file(Path::new(&o.file));
     // What the declarations say they are from: the project, or the file.
-    let mut o = o;
     let source = match &of {
         Ok(Some((found, _))) => found.name.clone(),
         _ => o.file.clone(),
@@ -1624,7 +1654,7 @@ fn build_command(args: &[String]) -> Outcome {
         }
         (None, _) => Path::new(&o.file).with_extension("wasm"),
     };
-    let docs = docs_of(&o.file, &text);
+    let docs = docs_of(&o.file, &text, offered);
     o.file = source;
     match write_program(&wasm, &wasm_path, &o, &docs, &mut notes) {
         Ok(loader) => {
@@ -3488,6 +3518,29 @@ mod tests {
             "{}",
             llm.stdout
         );
+        // What says a narrower one needs it as well: one of the library's (`Fs.Read` is some of
+        // `Fs`), and one that the project declares, whose own name says nothing of `Net`.
+        write("src/send.crn", "public capability Mail.Send : Net;\npublic capability Mail.Bulk : Mail.Send;\n\npublic int Send() uses Mail.Send => 1;\npublic int Many() uses Mail.Bulk => 1;\npublic int Look() uses Env.Read => 1;\n");
+        let net = run(&args(&["why", "Net", &d])).stdout;
+        assert!(
+            net.starts_with("Net is declared by 5 declarations:"),
+            "{net}"
+        );
+        assert!(net.contains("uses Mail.Send, a narrower Net\n"), "{net}");
+        assert!(net.contains("uses Mail.Bulk, a narrower Net\n"), "{net}");
+        let mail = run(&args(&["why", "Mail.Send", &d])).stdout;
+        assert!(
+            mail.starts_with("Mail.Send is declared by 2 declarations:"),
+            "{mail}"
+        );
+        let env = run(&args(&["why", "Env", &d])).stdout;
+        assert!(env.contains("uses Env.Read, a narrower Env\n"), "{env}");
+        let reach = run(&args(&["check", "--emit", "reach", &d])).stdout;
+        assert!(
+            reach.contains("\"narrower\":{\"Mail.Send\":\"Net\",\"Mail.Bulk\":\"Mail.Send\"}"),
+            "{reach}"
+        );
+        std::fs::remove_file(dir.join("src/send.crn")).unwrap();
         let none = run(&args(&["why", "Fs", &d]));
         assert!(
             none.stdout.starts_with("Nothing here declares `uses Fs`"),

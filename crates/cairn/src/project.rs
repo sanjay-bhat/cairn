@@ -386,6 +386,20 @@ pub fn files_in(folder: &Path) -> std::io::Result<Vec<(String, String)>> {
     Ok(out)
 }
 
+/// The code of a package that was fetched, without the hashes of its files.
+fn code_in(at: &Path) -> cairn_compiler::fetching::Folder {
+    let text = |path: &Path| {
+        let bytes = inside::read_bytes(at, path).unwrap_or_default();
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let sources = sources_in(at).into_iter();
+    cairn_compiler::fetching::Folder {
+        manifest: text(&at.join("cairn.toml")),
+        files: Vec::new(),
+        sources: sources.map(|p| (relative(at, &p), text(&p))).collect(),
+    }
+}
+
 /// The folder of a package that was fetched for the program in `root`, if it is there and no
 /// link leads to it.
 pub fn fetched(root: &Path, name: &str, version: lock::Version) -> Option<PathBuf> {
@@ -529,6 +543,17 @@ fn load_with(root: &Path, as_used: bool) -> Result<Found, Broken> {
         }
     };
     let packages = packages_of(&program, &uses, &cwd)?;
+    if let Some(lock) = &program.lock {
+        let ours = root.join(lock::FOLDER);
+        let fetched = packages
+            .iter()
+            .filter(|p| Path::new(&p.folder).starts_with(&ours));
+        let fetched: Vec<_> = fetched
+            .map(|p| (p.manifest.name.clone(), code_in(Path::new(&p.folder))))
+            .collect();
+        let held = cairn_compiler::fetching::as_its_code_says(lock, &fetched);
+        held.map_err(|why| Broken::new(lock::FILE, why))?;
+    }
     let lock = program.lock;
     let layout = cairn_compiler::manifest::layout(&m, found, &shown)?;
     let layout =
@@ -572,10 +597,13 @@ pub fn in_use(found: &Found) -> Vec<InUse> {
         .map(|(p, at)| {
             let locked = found.lock.as_ref().and_then(|l| l.get(&p.name));
             let locked = locked.filter(|_| at.starts_with(&ours));
-            // Several who use it add up.
+            // The program's own line is what holds it. Without one, those of the packages that
+            // use it add up, and each of those is held to a line itself.
+            let direct = p.line_of(0).is_some();
             let of = |list: &dyn Fn(&cairn_compiler::project::Need) -> &Vec<String>| {
                 let mut all: Vec<String> = Vec::new();
-                for one in p.needed_by.iter().flat_map(list) {
+                let lines = p.needed_by.iter().filter(|n| !direct || n.by == 0);
+                for one in lines.flat_map(list) {
                     if !all.contains(one) {
                         all.push(one.clone());
                     }
@@ -586,7 +614,7 @@ pub fn in_use(found: &Found) -> Vec<InUse> {
                 name: p.name.clone(),
                 version: locked.map(|l| l.version.to_string()),
                 folder: relative(&found.root, at),
-                direct: p.line_of(0).is_some(),
+                direct,
                 uses: of(&|n| &n.uses),
                 modules: of(&|n| &n.modules),
                 asks: locked.map_or(Vec::new(), |l| l.uses.clone()),

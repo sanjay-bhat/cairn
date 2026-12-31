@@ -16,9 +16,15 @@ string Fine(Refusal r) => match r {
     _ => "something else",
 };
 
+string First(List<Refusal> all) => match all {
+    [] => "none",
+    [Refusal.NoMoney, ..] => "no money",
+    [Refusal.Stolen(_), ..] => "stolen",
+};
+
 string Whose(Side s) => match s {
     Side.Buyer => "the buyer",
     Side.Seller => "the seller",
 };
 
-Console.Print(Told(Refusal.NoMoney) + Fine(Refusal.NoMoney) + Asked(Ok(1)) + Whose(Side.Buyer) + Said(Refusal.NoMoney));
+Console.Print(First([]) + Told(Refusal.NoMoney) + Fine(Refusal.NoMoney) + Asked(Ok(1)) + Whose(Side.Buyer) + Said(Refusal.NoMoney));

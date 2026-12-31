@@ -1,0 +1,23 @@
+warning[C0266]: this file declares Net, and none of its statements, tests or evals uses it
+  --> src/main.crn:1:6
+   |
+ 1 | uses Net;
+   |      ^^^ not used
+   = note: the `uses` line is for the file's own statements; a function declares what it uses in its own clause
+help: remove Net
+
+error[C0279]: `Agent.Go` would be a narrower capability of the language's `Agent`
+  --> packages/agent/src/agent.crn:1:19
+   |
+ 1 | public capability Agent.Go : Net;
+   |                   ^^^^^^^^ the language's
+   = note: a project's capabilities start with a name of its own, as in `capability Tracker.Search : Tool;`
+
+error[C0262]: there is no capability `Agent.Go`
+  --> packages/agent/src/agent.crn:3:23
+   |
+ 3 | public int One() uses Agent.Go => 1;
+   |                       ^^^^^^^^ not a capability
+   = note: the capabilities are Net, Serve, Llm, Agent, Fs, Fs.Read, Fs.Write, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, EveryOwner, Tool, Reveal, Stdin
+
+Checked 1 file: 2 errors, 1 warning.

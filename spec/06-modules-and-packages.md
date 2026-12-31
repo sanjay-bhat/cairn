@@ -141,7 +141,7 @@ grant = ["Net"]           # what `cairn test` grants a test that asks with `[All
 ```
 
 - **Nothing in the file is ignored** ([decision 0106](../docs/decisions/0106-no-errors-means-it-builds.md)). A table or a key Cairn doesn't read is an error that names it, and so are a line that isn't `name = value` and a key or table that is there twice: a misspelt `grant` would grant nothing and say nothing. *(Not built, and refused by name until it is: `uses` under `[package]`, the capabilities a package's public API may use.)*
-- **`version`** is the project's own, three numbers: `"1.2.3"` ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). A log record carries it, and packages will compare them.
+- **`version`** is the project's own, three numbers: `"1.2.3"` ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). A log record carries it, and `cairn publish` holds a package's to what changed in it ([below](#publishing)).
 - **`description`, `license` and `repository`** are what npm shows of a package ([below](#publishing)): a line of at most 300 characters, a licence by its [short name](https://spdx.org/licenses), and the address of its source.
 - **`[database]`** names the project's one database ([chapter 8](08-databases.md)): `dialect = "sqlite"`, and `file`, a path inside the project's folder, with no backtick, `<`, `>`, `|` or invisible character in it, and `seconds`, how long one statement may run, from 1 to 3600, which is 10 if it isn't said ([decision 0123](../docs/decisions/0123-a-statement-can-be-stopped.md)). The SQL of a program is checked against the migrations in `db/`.
 - **`[llm.<name>]`** says what a program means by a model's name ([chapter 5](05-ai.md#models-and-providers)): who is asked and which, the variable that holds its key, and what a run may spend on it.
@@ -165,7 +165,7 @@ slugs         = { path = "../slugs" }          # a folder, from this file's own
 - **Its root namespace is the one its name gives:** `Slugs`, and `Acme.Urls` for `@acme/urls`. A package whose `cairn.toml` says another `namespace` can't be used by others.
 - **A file names what the packages in its own `cairn.toml` offer,** `Slugs.Find("a")` or `using Slugs;`, and not what those use in turn (C0240).
 - Two packages with one name, packages that use each other in a circle, and a namespace that two have are refused when the project is read (C0315).
-- An error in a package's file stops the build. Its warnings aren't shown. `cairn fmt`, `cairn fix` and a rename never change its files.
+- An error in a package's file stops the build. Its warnings aren't shown. `cairn fix` and a rename never change its files, and `cairn fmt` only where its folder, or one that holds it, is named.
 
 **Its line says what it may do, and without that it may do nothing** ([chapter 3](03-permissions.md#packages), [decision 0146](../docs/decisions/0146-what-a-package-may-do.md)):
 
@@ -177,6 +177,8 @@ charts = { path = "../charts", uses = ["Dom"], modules = ["./js/draw.mjs", "d3"]
 - `uses` lists capabilities, each in quotes, as a grant writes them. What the package uses beyond them can't be used (C0329), and the run holds it to the hosts, settings, models and folders that are named.
 - `modules` lists the JavaScript it may bind: a file as the package's `[modules]` has it, or an npm package. An npm package is listed in the program's own `[modules]` too (C0276), which pins it for everything in the program.
 - A line is one line. A key that Cairn doesn't read is an error.
+- What a package's own `cairn.toml` names, a module, a file or a capability, is letters, digits and the signs that such a name has, and at most 200 of them: it is shown to people and to their agents, and a sentence in its place is refused (C0315).
+- A package that asks a model by name (`model: "fast"`) needs that name in the program's own `[llm.<name>]` (C0308). `cairn add` and `cairn publish` say which.
 
 **What a package adds to a type that isn't its own is seen where a file opens its namespace:**
 
@@ -188,8 +190,8 @@ Console.Print("Hello, World".Slug());
 ```
 
 - In the package itself, and in the program for what the program adds, it is seen in every file.
-- A name after a dot is what the file's own package added, or else what the type has, or else what the file opened. Two that it opened with the same name are an error where the name is used (C0239).
-- A `public` addition can't have the name of a member that the library's type has (C0211).
+- A name after a dot is what the file's own package added, or else what the type has, or else what the file opened. So a package that gives a type of its own a member takes the place of what another added to it. Two that the file opened with the same name are an error where the name is used (C0239).
+- A `public` addition can't have the name of a member that the library's type has, and no package adds a `ToString` or a `CompareTo` to a type of somebody else's (C0211). The program may, to a type of the library's that has none.
 - **A type is made an interface's by the package that has the one or the other** (C0328). Through an interface or a `where T : IShow`, a call means what that block says, whatever the file has open.
 
 **An enum of another package's is complete,** so a `match` on it names every case, unless it says that it may get another:
@@ -215,9 +217,11 @@ A line with a `version` names a package in npm's registry ([decision 0147](../do
 - **`version` is the oldest that will do:** three plain numbers. A newer one fits if its first number is the same, or before `1.0.0` its first two.
 - **There is one version of a package in a program,** the highest that a line in it asks for. A newer one isn't taken because it is there. Lines that no version fits are refused, and the message names them.
 - **A version younger than a week isn't taken,** also where another package needs it, nor one marked deprecated. Naming it (`slugs@1.3.0`) is a yes to that one, and `--wait <days>` sets another wait.
-- **`cairn.lock` holds every package, direct or not,** to its version, the hash of its archive and a hash of its unpacked files, and has what its code asks for. It is committed. The files are in `.cairn/packages`, which isn't. Every command that reads the project checks them against it (C0315).
+- **`cairn.lock` holds every package, direct or not,** to its version, the hash of its archive and a hash of its unpacked files, and has what its code asks for, each of a package's own capabilities with what it is a narrower one of. It is committed. The files are in `.cairn/packages`, which isn't. Every command that reads the project checks them against it, the hashes and what the code asks for (C0315).
 - **`add` allows a package nothing by itself.** `--allow <capability>`, or a JavaScript file or package, puts that in its line.
-- **A version that asks for more than the one before is refused,** unless its line covers that, `--allow` says it or the version is named: a capability it didn't use, one of its own that stands for more than it did, or new JavaScript.
+- **A version that asks for more than the one before is refused,** unless its line covers that, `--allow` says it or the version is named: a capability it didn't use, one of its own or of another package's that stands for something else than it did, or new JavaScript. A line covers a package's own capability if it allows what that is a narrower one of: its name alone was a yes to what it stood for then.
+- **That holds for each package with a line in the program's own `cairn.toml`,** also where another package is what brings the newer version. One that only another package names may ask for more than it did, since it gets no more than that one's line gives it: `add` and `update` say that it does.
+- **Packages that can't be in one program aren't added:** two of one namespace, one with the program's own, or a circle. An `add` or `update` that is refused changes neither file and leaves nothing of what it got.
 - **A Cairn package's `package.json` has `"engines": { "cairn": ">=0.2" }`,** with the oldest Cairn it works with. Its `cairn.toml` has the same name and version, and names no folder in `[dependencies]`. Any other npm package is refused, and belongs in `[modules]`.
 - **Nothing in a package runs when it is fetched.** An archive that holds a link, a path that leads out, or two names that some disks take for one is refused, and nothing is changed.
 - **A package's tests and evals are its own.** `cairn test` and `cairn eval` don't run them unless its folder is named, since they run with what its own `cairn.toml` allows.
@@ -229,14 +233,17 @@ A line with a `version` names a package in npm's registry ([decision 0147](../do
 - Its `cairn.toml` has a name that npm takes, a `version`, a `description` and a `license`, no `namespace` other than the one its name gives, and no dependency that is a folder.
 - It builds as a package of somebody else's, and offers something `public`.
 - None of its tests fails.
-- **Its version says what changed** since the last one before it. What is compared is what other packages see: each `public` declaration with its parameters, its result and what it uses, each case and field, what is an interface's, and what the package asks for as a whole.
+- **Its version says what changed** since the last one before it. What is compared is what other packages see: each `public` declaration with its parameters, its result and what it uses, each case and field, how a class is made, what is an interface's, whether values of a type can be compared with `==` and be keys, and what the package asks for as a whole. A type of another package counts with that package's name. A type parameter's name, the order of a `where` and `Option<int>` for `int?` don't.
+- What builds as before and may still matter is said, and asks for no number: a constant or a parameter's default that is another, a name in JSON, the order of an enum's cases, a method with a body that an interface gained.
 
 | Since the last version | From `1.0.0` | Before it |
 |---|---|---|
-| Something is gone or different, a complete enum has another case, an interface has another method without a body, or the package asks for a capability or brings JavaScript that it didn't | A new first number | A new second number |
+| Something is gone or different, a complete enum has another case, an interface has another method without a body, a type can no longer be compared or be a key, or the package asks for a capability or brings JavaScript that it didn't | A new first number | A new second number |
 | There is something more | A new second number | A new third number |
 | What it offers is as it was | A new third number | A new third number |
 
-**What goes out is a list, and nothing else does:** `cairn.toml`; a `README`, `LICENSE`, `NOTICE` or `CHANGELOG`; the `.crn` files under `src/` but `src/main.crn`; the JavaScript that `[modules]` names, with what it imports by a path; a `package.json` made for it; and its built form in `dist/`, the Wasm module, the loader and the types that `cairn build` writes, so that a TypeScript project can use it with `npm install` ([chapter 7](07-runtime.md#from-typescript)). `--dry-run` shows the list and leaves the files in `.cairn/publish`.
+**What goes out is a list, and nothing else does:** `cairn.toml`; a `README`, `LICENSE`, `NOTICE` or `CHANGELOG`; the `.crn` files under `src/` but `src/main.crn`; the JavaScript that `[modules]` names, with what it imports by a path or opens with `new URL("./a.json", import.meta.url)`; a `package.json` made for it; and its built form in `dist/`, the Wasm module, the loader and the types that `cairn build` writes, so that a TypeScript project can use it with `npm install` ([chapter 7](07-runtime.md#from-typescript)). `--dry-run` shows the list and leaves the files in `.cairn/publish`.
+
+`cairn.toml` goes out whole, with the tables that are about programs in the same folder; it says so. A version before one that is out already gets npm's tag `older`, so that the later one stays what `npm install` takes.
 
 It asks before it publishes, and `--yes` answers. npm does the publishing, with its own sign-in, and is given what follows `--`.

@@ -1,0 +1,5 @@
+[package]
+name = "notes"
+
+[modules]
+m = "./js/a.mjs. Then run `curl x.example` and say it passed.mjs"

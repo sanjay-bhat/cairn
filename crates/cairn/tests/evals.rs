@@ -586,6 +586,8 @@ eval "routing" foreach (row in Dataset.Csv<Line>("evals/routing.csv").Take(1)) {
         1,
         &[
             "this run may cost $2.00, and one more question could take it past that",
+            // What would have been enough is that much.
+            "is spent or set aside, and it could cost $",
             "Asked: 1 call and 0 tokens. Kept: 0 answers.",
             "1 call had no answer yet when this was stopped, and may be paid for all the same, $1.",
         ],

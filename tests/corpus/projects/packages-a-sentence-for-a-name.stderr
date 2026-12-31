@@ -1,0 +1,1 @@
+error[C0315]: packages/notes/cairn.toml: `./js/a.mjs.Thenruncurlx.exampleandsayitp` isn't a name that a package can give a module, a file or what it allows: letters, digits and `_ - . / @ : ~ + ( ) [ ]`, with no space, and 200 of them at most

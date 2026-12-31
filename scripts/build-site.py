@@ -800,11 +800,10 @@ def write_pages(data, out, base, more_pages=()):
     done = [plain(m) for m in data["milestones"] if finished(m)]
     todo = [plain(m) for m in data["milestones"] if not finished(m)]
     # The status sign under the headline: what runs today, in a few words (decision 0032).
-    by_name = {m["name"].split(".")[0]: finished(m) for m in data["milestones"]}
-    # Phases 1 to 6 are done, and of Phase 7 what its plan's table says.
+    # Phases 1 to 8 are done.
     signs = [("language", True), ("agent tools", True), ("hosts", True),
              ("permissions", True), ("database", True), ("AI library", True),
-             ("files", by_name.get("M1", True)), ("evals", by_name.get("M3", True))]
+             ("files", True), ("evals", True), ("packages", True)]
     langs = [("cs", "C#", "TwoSum.cs", "csharp"), ("rs", "Rust", "two_sum.rs", "rust"), ("crn", "Cairn", "two-sum.crn", "cairn")]
     panes = ""
     lines_of = {}
@@ -824,7 +823,8 @@ def write_pages(data, out, base, more_pages=()):
         "today": ("<b>Runs today:</b> numbers, strings, functions, records, classes, enums, generics, interfaces, "
                   "closures, lists, maps, sets and bytes; programs of many files, async code, HTTP and JSON; "
                   "permissions checked by the compiler and granted by the host; JavaScript bindings and TypeScript types, on seven hosts; "
-                  "a database, typed model calls, agents and conversations"
+                  "a database, typed model calls, agents and conversations; files, arguments, traces, budgets and evals; "
+                  "packages that may do only what you allow"
                   + (f"; plus {', '.join(done)}. " if done else ". ")
                   + (f"<b>Still to come in Phase {now['n']}:</b> {', '.join(todo)}. " if todo
                      else f"Every milestone of Phase {now['n']} is done. ")),

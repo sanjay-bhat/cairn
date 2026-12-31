@@ -1601,7 +1601,7 @@ Record: [0143](../decisions/0143-what-else-0-2-refuses.md).
 
 **Options.** A stand-in that the test writes, a server for each test, or a line for a request in the recording that is there.
 
-**Chosen.** The line. The answer takes the place of the connection only, so the loader's own checks run as they do in earnest. A recording goes where a run may go and writes no key. Failures are written by hand.
+**Chosen.** The line. The answer takes the place of the connection only, so the loader's own checks run as they do in earnest. A recording goes where a run may go and writes no key. An answer is for the test that sent the request, since a service's answer depends on what came before: the first version shared them, and a review found it. Failures are written by hand.
 
 **Cost.** The file is version 3 where it has a request, which older versions refuse. Streams come whole. A test in which each request fails in turn is left open.
 

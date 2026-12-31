@@ -1160,7 +1160,7 @@ const LIMITS_REGIONS: [&str; 8] = [
     "limits-where",
 ];
 
-const TEST_REGIONS: [&str; 20] = [
+const TEST_REGIONS: [&str; 22] = [
     "db-seen",
     "evals",
     "evals-options",
@@ -1175,6 +1175,8 @@ const TEST_REGIONS: [&str; 20] = [
     "http-tape-allows",
     "http-tape-send",
     "http-tape-hook",
+    "http-tape-idle",
+    "http-tape-made",
     "db-test",
     "db-memory",
     "db-tables",

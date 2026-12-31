@@ -79,6 +79,8 @@ pub struct Asks {
     /// Where a request may be sent to be recorded (decision 0152): each `Net(...)` that a run
     /// of the program is granted, or this command.
     pub reach: Vec<String>,
+    /// The settings that a test with a recording may read: each `Env(...)` this command grants.
+    pub settings: Vec<String>,
     /// The dollars it may cost, where that was said, and those that are gone.
     pub most: Option<f64>,
     pub paid: f64,
@@ -99,15 +101,23 @@ impl Asks {
             partial: Vec::new(),
             secrets: Vec::new(),
             reach: Vec::new(),
+            settings: Vec::new(),
             most: asking.evals.and_then(|e| e.most),
             paid: asking.evals.map_or(0.0, |e| e.paid),
         }
     }
 
-    /// Adds what of `grants` says where a request may go.
+    /// Adds what of a run's `grants` says where a request may go.
     pub fn reach(&mut self, grants: &[String]) {
         let net = grants.iter().filter(|g| g.split('(').next() == Some("Net"));
         self.reach.extend(net.cloned());
+    }
+
+    /// Takes what this command grants its tests: the same, and the settings they may read.
+    pub fn given(&mut self, grants: &[String]) {
+        self.reach(grants);
+        let env = grants.iter().filter(|g| g.starts_with("Env("));
+        self.settings.extend(env.cloned());
     }
 
     /// What every key the project has is called: its models' and its secrets'.
@@ -162,17 +172,19 @@ impl Asks {
             .collect();
         let partial: Vec<String> = self.partial.iter().map(|p| json_str(p)).collect();
         let reach: Vec<String> = self.reach.iter().map(|g| json_str(g)).collect();
+        let settings: Vec<String> = self.settings.iter().map(|g| json_str(g)).collect();
         let secrets = (self.secrets.iter())
             .map(|(name, to)| format!("{}: {}", json_str(name), json_str(to)))
             .collect::<Vec<_>>();
         format!(
-            "{{ ...{}, models: {{ {} }}, defaults: {{ calls: {CALLS}, tokens: {TOKENS} }}, partial: [{}], most: {}, paid: {}, reach: {{ grant: [{}], secrets: {{ {} }} }}, record: {} }}",
+            "{{ ...{}, models: {{ {} }}, defaults: {{ calls: {CALLS}, tokens: {TOKENS} }}, partial: [{}], most: {}, paid: {}, reach: {{ grant: [{}], settings: [{}], secrets: {{ {} }} }}, record: {} }}",
             self.place(),
             models.join(", "),
             partial.join(", "),
             self.most.map_or("null".into(), |d| d.to_string()),
             self.paid,
             reach.join(", "),
+            settings.join(", "),
             secrets.join(", "),
             match self.record {
                 None => "null",

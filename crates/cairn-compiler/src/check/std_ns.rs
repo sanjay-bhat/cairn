@@ -39,7 +39,13 @@ pub struct Namespace {
 /// library's is read under a name nobody can write (`gives_way`), as those that aren't
 /// `public` are, and the program can still say it in full. No other namespace's code may name
 /// one, since it would find the program's.
-const ADDED: &[(&str, &str)] = &[("Std.Ai", "LlmUsed"), ("Std.Agents", "ChatPart")];
+const ADDED: &[(&str, &str)] = &[
+    ("Std.Ai", "LlmUsed"),
+    ("Std.Agents", "ChatPart"),
+    ("Std.Crypto", "HmacKey"),
+    ("Std.Crypto", "AeadKey"),
+    ("Std.Crypto", "SigningKey"),
+];
 
 /// Namespaces that are designed, or asked for by the roadmap, and aren't there yet: what
 /// each will be for, and what a program does until then.

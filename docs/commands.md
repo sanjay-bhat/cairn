@@ -68,7 +68,7 @@ Every test it could run has to pass, and every file has to build. A file's evals
 
 ## `cairn test --record`
 
-It asks a real model, which costs money, and sends real web requests, so nothing but this option does it. Requests go only to the hosts that `[run]` or a `--grant "Net(...)"` names ([chapter 5](../spec/05-ai.md#tests-with-recorded-web-calls)). Every test that names a recording gets the answers its file lacks, and `--record=all` asks for all of them again ([chapter 5](../spec/05-ai.md#tests-with-recorded-model-calls)). The codes are `cairn test`'s: a test whose question got no answer has failed.
+It asks a real model, which costs money, and sends real web requests, so nothing but this option does it. Requests go only to the hosts that `[run]` or a `--grant "Net(...)"` names ([chapter 5](../spec/05-ai.md#tests-with-recorded-web-calls)). Every test that names a recording gets the answers its file lacks (one that lacks a web request's sends all of its own again), and `--record=all` asks for all of them again ([chapter 5](../spec/05-ai.md#tests-with-recorded-model-calls)). The codes are `cairn test`'s: a test whose question got no answer has failed.
 
 `--model "fast=anthropic/<model> key <NAME>"` names a model the project doesn't, or another for this run, as it does for `cairn run`.
 

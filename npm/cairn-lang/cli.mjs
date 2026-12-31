@@ -586,13 +586,14 @@ every run.
  * 0151): `runs`, whether that is `yes`, only its `tests` or `no`, and `said`, for a person. It
  * never says that a flaw can't be reached: which of a package's functions has it is in no
  * advisory a program can read, and JavaScript that is loaded has run whatever it does at the
- * top of its files.
+ * top of its files. `own` is the project's own JavaScript, by its name in `[modules]`: what
+ * that imports isn't followed, so where it is called, a package may be.
  */
-async function callsTo(root, flawed, c) {
+async function callsTo(root, flawed, c, own) {
   const found = new Map();
   if (flawed.length === 0) return found;
-  const keys = (locked) => [...new Set(flawed.filter((p) => Boolean(p.locked) === locked).map((p) => (locked ? p.name : p.key)))];
-  const [modules, packages] = [keys(false), keys(true)];
+  const keys = (locked) => [...new Set(flawed.filter((p) => Boolean(p.locked) === locked).flatMap((p) => (locked ? [p.name] : p.keys)))];
+  const [modules, packages] = [[...new Set([...keys(false), ...own.map(([key]) => key)])], keys(true)];
   let reply;
   try {
     reply = await c.request({ command: "calls", project: await projectWhole(root, shown, c), modules, packages });
@@ -605,12 +606,22 @@ async function callsTo(root, flawed, c) {
       found.set(p, { runs: undefined, said: `whether your code calls it can't be said: ${why}` });
       continue;
     }
-    const at = (p.locked ? packages : modules).indexOf(p.locked ? p.name : p.key);
-    const [runs, by] = (p.locked ? reply.packages : reply.modules)[at] ?? ["no", []];
+    const calls = (key) => (p.locked ? reply.packages : reply.modules)[(p.locked ? packages : modules).indexOf(key)] ?? ["no", []];
+    // Through whichever of its names it is called most.
+    const through = (p.locked ? [p.name] : p.keys).map((key) => ({ key, calls: calls(key) }));
+    const runs = ["yes", "tests"].find((r) => through.some((t) => t.calls[0] === r)) ?? "no";
+    const most = through.filter((t) => t.calls[0] === runs && t.calls[1].length > 0);
+    const by = most.flatMap((t) => t.calls[1]);
+    const key = (most[0] ?? through[0]).key;
+    const glue = p.locked || runs === "yes" ? undefined : own.find(([k]) => calls(k)[0] === "yes") ?? (runs === "no" ? own.find(([k]) => calls(k)[0] === "tests") : undefined);
+    if (glue !== undefined) {
+      found.set(p, { runs: undefined, said: `whether your code calls it can't be said: your code calls \`${glue[1]}\`, and what that imports isn't followed` });
+      continue;
+    }
     const named = by.slice(0, 3).map(([name, path, line]) => (name === "the program" ? `${path}:${line}` : `${/^(test|eval) /.test(name) ? name : `\`${name}\``} (${path}:${line})`));
     const list = `${named.join(", ")}${by.length > 3 ? ` and ${by.length - 3} more` : ""}`;
     // What only another package needs is called through that one, or not at all.
-    const [it, comma] = p.locked || p.pinned ? ["it", ""] : [`\`${p.key}\`, which needs it`, ","];
+    const [it, comma] = p.locked || p.pinned ? ["it", ""] : [`\`${key}\`, which needs it`, ","];
     const said = runs === "yes" ? `your code calls ${it}${comma} from ${list}`
       : runs === "tests" ? `only your tests call ${it}: ${list}`
         : by.length > 0 ? `nothing that runs calls ${it}: ${list} would, and nothing calls that`
@@ -1174,7 +1185,7 @@ const commands = {
       return 0;
     }
     const registry = (process.env.CAIRN_NPM_REGISTRY ?? "https://registry.npmjs.org").replace(/\/$/, "");
-    const tree = [...(reply.tree ?? []).map(([name, version, key, pinned]) => ({ name, version, key, pinned })), ...locked];
+    const tree = [...(reply.tree ?? []).map(([name, version, key, pinned, keys]) => ({ name, version, key, pinned, keys })), ...locked];
     const ask = async (url, body) => {
       const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { headers: { Accept: "application/json" } });
       if (!r.ok) throw new Error(`${url} answered ${r.status}`);
@@ -1225,7 +1236,7 @@ const commands = {
       err(`error: couldn't ask npm's registry (${e.message}${e.cause ? `: ${e.cause.message ?? e.cause}` : ""}): \`cairn audit\` needs the network\n`);
       return 2;
     }
-    const callers = await callsTo(root, findings.filter((f) => !["young", "note"].includes(f.severity)).map((f) => f.p), c);
+    const callers = await callsTo(root, findings.filter((f) => !["young", "note"].includes(f.severity)).map((f) => f.p), c, reply.own ?? []);
     const who = (p) => `${p.name} ${p.version} (${p.locked ? "in `cairn.lock`" : p.pinned ? `pinned as \`${p.key}\`` : `needed by \`${p.key}\``})`;
     // What the project's code calls first: that is what to deal with first.
     const first = (f) => ["yes", undefined, "tests", "no"].indexOf(callers.get(f.p)?.runs);

@@ -23,11 +23,11 @@
 | `only your tests call it` | Nothing but a test or an eval leads there |
 | `nothing that runs calls it` | A function would, and nothing calls that function |
 | `nothing in your code calls it` | No binding to it is called, or there is none |
-| `whether your code calls it can't be said` | The code has errors, or can't be read |
+| `whether your code calls it can't be said` | The code has errors, or can't be read; or it calls JavaScript of the project's own, whose imports nobody follows |
 
 - **It never says that you are safe.** For JavaScript, the last three lines add that a run may load it all the same, and that what is at the top of its files runs then.
 - **The exit code doesn't change.** A high or critical flaw ends with 1, called or not. What a build lets pass is for whoever runs it to say, and a tool that decided it from this would be wrong on the day the flaw is at the top of a file.
-- **For what only another package needs,** it says who calls the one that brings it.
+- **For what only another package needs,** it says who calls the one that brings it. A package that is pinned under two names is called through either.
 - **For a package written in Cairn** it is any use of what the package offers, since all of it is there to be read.
 
 ## Why

@@ -1432,6 +1432,9 @@ pub struct Audited {
     pub key: String,
     /// Whether it is the pinned package itself.
     pub pinned: bool,
+    /// Every key that is this package or needs it, `key` first: a call through any of them
+    /// is a call of it.
+    pub keys: Vec<String>,
 }
 
 /// Every package the npm packages `[modules]` pins bring, each once, from a lock that
@@ -1491,8 +1494,11 @@ pub fn pinned_tree(modules: &[(String, Source)], lock: &str) -> Vec<Audited> {
                     .unwrap_or("")
                     .to_string();
                 let pinned = place == at;
-                let known = |a: &Audited| a.name == name && a.version == version;
-                if out.iter().any(known) || needed.iter().any(known) {
+                let known = |a: &&mut Audited| a.name == name && a.version == version;
+                if let Some(a) = out.iter_mut().chain(needed.iter_mut()).find(known) {
+                    if !a.keys.contains(key) {
+                        a.keys.push(key.clone());
+                    }
                     continue;
                 }
                 let entry = Audited {
@@ -1501,6 +1507,7 @@ pub fn pinned_tree(modules: &[(String, Source)], lock: &str) -> Vec<Audited> {
                     integrity,
                     key: key.clone(),
                     pinned,
+                    keys: vec![key.clone()],
                 };
                 if pinned {
                     out.push(entry);
@@ -1820,6 +1827,15 @@ mod tests {
                 ("b".into(), "2.0.0".into(), false),
             ]
         );
+        // Pinned under two names, it is one package that either name calls, and so is what it
+        // needs.
+        let mut twice = pinned();
+        twice.push(("again".into(), twice[0].1.clone()));
+        let keys: Vec<Vec<String>> = pinned_tree(&twice, &deep)
+            .into_iter()
+            .map(|a| a.keys)
+            .collect();
+        assert_eq!(keys, vec![vec![twice[0].0.clone(), "again".into()]; 3]);
         // An alias is asked about under the package it really is (milestone 7's review).
         let aliased = lock(
             r#","dependencies":{"string-width-cjs":"npm:string-width@4.2.3"}"#,

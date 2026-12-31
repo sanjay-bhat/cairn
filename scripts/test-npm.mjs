@@ -347,6 +347,19 @@ try {
           writeFileSync(main, code);
           await audit(what, [], 1, said, "1 to deal with");
         }
+        // Two ways there that the reviewer of 0.2.2 found: a second name for the same package,
+        // and the project's own JavaScript, whose imports nobody follows.
+        const manifest = join(dir, "cairn.toml");
+        const pins = readFileSync(manifest, "utf8");
+        const pin = pins.split("\n").find((l) => l.startsWith('"burst"'));
+        writeFileSync(manifest, pins.replace(pin, `${pin}\n${pin.replace('"burst"', '"again"')}`));
+        writeFileSync(main, `${bound.replace('module: "burst"', 'module: "again"')}uses Ffi;\nConsole.Print(Burst(4));\n`);
+        await audit("called by its second name", [], 1, "  your code calls it from src/main.crn:5\n");
+        writeFileSync(manifest, pins.replace(pin, `${pin}\n"glue" = "./glue.mjs"`));
+        writeFileSync(join(dir, "glue.mjs"), 'export { Burst } from "fake-burst";\n');
+        writeFileSync(main, `${bound.replace('module: "burst"', 'module: "glue"')}uses Ffi;\nConsole.Print(Burst(4));\n`);
+        await audit("called by the project's own JavaScript", [], 1, "  whether your code calls it can't be said: your code calls `./glue.mjs`, and what that imports isn't followed\n");
+        writeFileSync(manifest, pins);
         writeFileSync(main, whole);
       }
       registry.advisories = { "fake-burst": [{ id: 2, severity: "moderate", title: "Slow on long input" }] };

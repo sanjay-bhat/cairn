@@ -2790,6 +2790,7 @@ const hideReader = (reader, hide, { whole = false, events = false, heard = () =>
 const tapeOf = (hooks) =>
   hooks.tape && {
     answer: hooks.tape.answer,
+    made: hooks.tape.made,
     // Ends the test where it stands, whatever it would do with an error.
     stop: (message) => {
       queueMicrotask(() => {
@@ -2803,12 +2804,14 @@ const tapeOf = (hooks) =>
     },
   };
 // A header that says who is asking is in no recording, by whatever name it goes.
-const TAPE_KEYS = /auth|cookie|key|token|secret|password|passwd|signature|session|credential/i;
+// One that only keeps a payment from being made twice is no key.
+const TAPE_KEYS = /^(?!idempotency-key$).*(?:auth|cookie|key|token|secret|password|passwd|signature|session|credential)/i;
 // The most of one answer that is recorded: a recording is a file to read and to commit.
 const TAPE_MOST = 2_000_000;
 // How long a real answer is waited for, in milliseconds, whatever the program would wait.
 const TAPE_WAITS = 60_000;
 const httpTaped = async (policy, at, init, credential, hide, refresh, late) => {
+  if (at.username !== "" || at.password !== "") throw new Error("an address with a name and a password in it is never requested");
   const sent = {};
   init.headers.forEach((value, name) => {
     if (name === "traceparent" || name === "accept-encoding") return;
@@ -2817,8 +2820,10 @@ const httpTaped = async (policy, at, init, credential, hide, refresh, late) => {
   // The request sent for real, to a host this run was granted, and its answer without the
   // run's keys.
   const go = async () => {
+    // Without the program's signal: what was sent has its answer kept, though the program
+    // stopped waiting for it, and a replay finds it.
     const kind = netAllows({ ...policy, tape: undefined }, at);
-    const r = await httpConnect(at, { ...init, signal: AbortSignal.any([init.signal, AbortSignal.timeout(TAPE_WAITS)]) }, kind, policy.agents);
+    const r = await httpConnect(at, { ...init, signal: AbortSignal.timeout(TAPE_WAITS) }, kind, policy.agents);
     refresh();
     const reader = hideReader(r.body?.getReader(), hide, { whole: true, heard: refresh });
     const parts = [];
@@ -3140,6 +3145,13 @@ async function httpStream(policy, method, url, names, values, auth, body, raw, c
   const id = `${++httpStreamCount}`;
   const unread = setTimeout(() => httpClose(id), Number(idleMs));
   const s = { reached, reader: null, heard: () => {}, mode: null, idle: Number(idleMs), decoder: null, ended: false, unread, over };
+  // @region http-tape-idle: left out with the http-tape region.
+  // All of it is there: no wait is the service's.
+  if (policy.tape !== undefined) {
+    clearTimeout(unread);
+    s.idle = null;
+  }
+  // @end http-tape-idle
   const own = reached.response.body?.getReader() ?? null;
   const heard = () => {
     reached.refresh();
@@ -3172,7 +3184,7 @@ async function httpRead(id, text, signal) {
       const idle = new Promise((resolve) => {
         s.heard = () => {
           clearTimeout(timer);
-          timer = setTimeout(() => resolve((idled = true)), s.idle);
+          if (s.idle !== null) timer = setTimeout(() => resolve((idled = true)), s.idle);
         };
         s.heard();
       });
@@ -4997,9 +5009,15 @@ const cryptoKeys = (hooks) => {
   };
   // What is sealed: a 1, which says how, the 12 bytes drawn for it, and the text with its tag.
   // The 1 and the context are held to as the text is, so neither can be changed.
-  const sealing = (nonce, context) => ({ name: "AES-GCM", iv: nonce, additionalData: Uint8Array.of(1, ...new TextEncoder().encode(context)) });
+  const sealing = (nonce, context) => {
+    const text = new TextEncoder().encode(context);
+    const additionalData = new Uint8Array(1 + text.length);
+    additionalData[0] = 1;
+    additionalData.set(text, 1);
+    return { name: "AES-GCM", iv: nonce, additionalData };
+  };
   const halved = (context) => /\p{Surrogate}/u.test(context);
-  return {
+  const own = {
     __proto__: null,
     key: async (use, form, key) => void (await imported(use, form, key)),
     tag: async (form, key, message) => new Uint8Array(await subtleOf().sign("HMAC", await imported("hmac", form, key), message)),
@@ -5028,6 +5046,20 @@ const cryptoKeys = (hooks) => {
     sign: async (key, message) => new Uint8Array(await subtleOf().sign("Ed25519", await imported("sign", "", key), message)),
     public: async (key) => b64url((await subtleOf().exportKey("jwk", await imported("sign", "", key, true))).x, "x"),
   };
+  // @region http-tape-made: left out with the http-tape region.
+  // What a key that is held makes is another thing in a replay, and what is sealed always is.
+  if (hooks.tape) {
+    for (const name of ["tag", "seal", "sign", "public"]) {
+      const f = own[name];
+      own[name] = async (...args) => {
+        const bytes = await f(...args);
+        if (name === "seal" || args.some((a) => Array.isArray(a) && a[0] === "held")) hooks.tape.made(bytes);
+        return bytes;
+      };
+    }
+  }
+  // @end http-tape-made
+  return own;
 };
 // @end crypto-keys
 const OWN_CRYPTO = {

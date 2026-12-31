@@ -427,16 +427,29 @@ pub fn request(input: &str) -> Reply {
                 cairn_compiler::manifest::pinned_tree(&manifest.modules, lock.unwrap_or(""))
                     .iter()
                     .map(|a| {
+                        let keys: Vec<String> = a.keys.iter().map(|k| json_str(k)).collect();
                         format!(
-                            "[{},{},{},{}]",
+                            "[{},{},{},{},[{}]]",
                             json_str(&a.name),
                             json_str(&a.version),
                             json_str(&a.key),
-                            a.pinned
+                            a.pinned,
+                            keys.join(",")
                         )
                     })
                     .collect();
-            tree = format!(",\"tree\":[{}]", all.join(","));
+            // The project's own JavaScript, which may import any of them.
+            let own = manifest.modules.iter().filter_map(|(key, s)| match s {
+                cairn_compiler::manifest::Source::File(f) => {
+                    Some(format!("[{},{}]", json_str(key), json_str(f)))
+                }
+                cairn_compiler::manifest::Source::Npm(_) => None,
+            });
+            tree = format!(
+                ",\"tree\":[{}],\"own\":[{}]",
+                all.join(","),
+                own.collect::<Vec<_>>().join(",")
+            );
         }
         // Cairn's own packages are the lock's (decision 0147).
         if req.get("audit").as_bool() == Some(true) {

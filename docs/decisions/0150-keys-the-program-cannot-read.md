@@ -36,7 +36,7 @@ For what is built now: everything 0036 lists, or the three that programs ask for
 - **`context` has to be written.** It says what the value is and whose: `$"note {id}"`. A sealed value that is moved to another person's row doesn't open there. An argument that may be left out is one that is left out, so it can't be. It is a text and not bytes, which 0036 had sketched: it is always written in the source.
 - **`Rejected` says no more than that:** wrong key, wrong context or one changed bit are the same answer.
 
-**`Std.Encoding` comes with it:** `Hex` and `Base64`, both kinds. A tag arrives in a header as text, and a sealed value leaves in one. It is written in Cairn, since nothing in it is secret by then. It is strict: a value is written in one way only, and `Decode` answers `None` to any other. Two texts that mean the same bytes are how a check on the text gets passed by.
+**`Std.Encoding` comes with it:** `Hex` and `Base64`, both kinds. A tag arrives in a header as text, and a sealed value leaves in one. It is written in Cairn, since nothing in it is secret by then. It is strict: base64 is read in one spelling only, and `Decode` answers `None` to any other. Two texts that mean the same bytes are how a check on the text gets passed by. Hex is written in small letters and read in capitals too, as services write it both ways: compare the bytes, not the text.
 
 ## Why
 

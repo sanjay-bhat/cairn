@@ -2,8 +2,9 @@
 // tags and keys travel in headers and settings. All of it is Cairn, and none of it waits or
 // needs a capability.
 //
-// Reading is strict: each value has one spelling and any other is `None`, so that nobody can
-// send one signature in two ways and have it counted as two.
+// Reading is strict: base64 has one spelling and any other is `None`, so that nobody can send
+// one signature in two ways and have it counted as two. Hex is read in small letters and in
+// capitals, since services write both.
 //
 // This file is part of the compiler. It is checked once, by the compiler's tests, and joined
 // to a program that says `using Std.Encoding;`.

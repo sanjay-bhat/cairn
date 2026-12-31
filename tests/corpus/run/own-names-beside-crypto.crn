@@ -1,0 +1,13 @@
+// `HmacKey`, `AeadKey` and `SigningKey` came to `Std.Crypto` in 0.2.2 (decision 0150). A program
+// that had types of its own by those names has its own, and all else the namespace holds.
+using Std.Crypto;
+
+record HmacKey(string A);
+
+enum AeadKey { Old, New }
+
+record SigningKey(int N);
+
+Console.Print($"{HmacKey("m")} {AeadKey.New} {SigningKey(3)}");
+Console.Print((await Crypto.Sha256("a".ToBytes())).Count);
+Console.Print(await Std.Crypto.HmacKey.Import(Secret.Of("short")));

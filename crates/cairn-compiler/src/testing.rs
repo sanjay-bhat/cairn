@@ -1077,7 +1077,7 @@ pub fn test_file(
     // A file that is no project's keeps its recordings beside it.
     let folder = path.rfind(['/', '\\']).map_or("", |i| &path[..i.max(1)]);
     let mut asks = Asks::new(folder, asking, &[]);
-    asks.reach(granted);
+    asks.given(granted);
     asks.partial = others.into_iter().filter_map(|t| t.replay).collect();
     let finished = run(&wasm, &tests, granted, &asks, None)?;
     let place = |offset: u32| (None, file.place(offset));
@@ -1236,7 +1236,7 @@ pub fn test_project(
     asks.partial = others.into_iter().filter_map(|t| t.replay).collect();
     asks.secrets = found.secrets.to_vec();
     asks.reach(found.run_grant);
-    asks.reach(granted);
+    asks.given(granted);
     let finished = run(
         &wasm,
         &tests,
@@ -1593,6 +1593,7 @@ mod tests {
             partial: vec![said.into()],
             secrets: vec![(said.into(), said.into())],
             reach: vec![said.into()],
+            settings: vec![said.into()],
             most: None,
             paid: 0.0,
         };
@@ -1618,11 +1619,11 @@ mod tests {
         let shown = json_str(&format!("{said}/"));
         assert_eq!(
             given.matches(&quoted).count() + given.matches(&shown).count(),
-            19
+            20
         );
         assert_eq!(
             given.matches("__GIVEN__").count(),
-            20,
+            21,
             "and the migration's"
         );
     }

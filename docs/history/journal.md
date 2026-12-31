@@ -6981,3 +6981,12 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **It said "3 requests sent" about three it had refused to send.** It counts what left.
 - **A misspelt `cut` passed,** and the test then tested a whole answer. A request's line has ten keys, and any other is refused.
 - **An old fault turned up on the way.** A test that was sent bytes that aren't text couldn't pass, in 0.2.1 either: the response's own copy counted as something the test had left lying about, and the test had no way to free it. Streams had it right.
+
+## 2026-12-31: a reviewer with a stand-in shop
+
+- **"No orders" after buying one, and the test passed.** Tests that share a recording shared its answers. That is right for a model, which knows nothing of who asked before, and wrong for a shop. The reviewer bought something in one test and was given another test's answer from before. Each test has its own requests now, and one that lacks an answer sends all of its own again.
+- **A signed request could be recorded and never replayed.** The recording signs with the real key and the replay with the stand-in, so the address was another one. The runner knows what a held key made, and writes `***` for it on both sides.
+- **A program with a type called `HmacKey` stopped building.** There is a list of the names that came later, so that a program's own win over them. Three names weren't on it.
+- **The audit said "nothing in your code calls it" of a package that ran.** Once it was called by its second name, and once by the project's own JavaScript. It counts every name now. Where your code calls JavaScript of yours, it says that it can't say.
+- **The list of what looks like a token looked in one place,** the fields of JSON. It looks at headers, addresses, redirects and forms as well.
+- **What held:** no request left without `--record`, none went to a host that wasn't granted, and no key for signing could be read or used for anything else.

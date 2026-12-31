@@ -64,6 +64,15 @@ if (sealing is Ok(key)) {
     }
 }
 Console.Print(await AeadKey.Import(Key("correct horse battery staple")));
+if (sealing is Ok(key)) {
+    // A context as long as anybody likes.
+    var long = "note ";
+    foreach (_ in 0..16) {
+        long = long + long;
+    }
+    let sealed = await key.Seal("a".ToBytes(), long);
+    Console.Print($"{long.Length} {(await key.Open(sealed, long)).Map(b => b.ToText())}");
+}
 
 Console.Print("--- sign");
 if (await SigningKey.Import(Key("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb")) is Ok(key)) {

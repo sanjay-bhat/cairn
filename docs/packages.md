@@ -189,7 +189,7 @@ nine-lives-of-a-cat
 
 **What you never have to allow:** a package can always print, stop your program with a panic, and take its time and its memory. It can give you a wrong answer, too. Its line keeps it from your network, your files, your settings and your database, not from being bad.
 
-`cairn update` moves to newer versions that fit, says what is new in each, and leaves out one that wants more than before. `cairn remove slugs` takes it out. `cairn audit`, from npm, asks whether anybody has reported a flaw in what you use. [The rules](../spec/06-modules-and-packages.md#packages-from-the-registry) have the rest.
+`cairn update` moves to newer versions that fit, says what is new in each, and leaves out one that wants more than before. `cairn remove slugs` takes it out. `cairn audit`, from npm, asks whether anybody has reported a flaw in what you use, and says whether your code calls it, and from where. [The rules](../spec/06-modules-and-packages.md#packages-from-the-registry) have the rest.
 
 ## 7. From TypeScript
 

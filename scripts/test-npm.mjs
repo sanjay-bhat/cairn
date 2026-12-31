@@ -329,7 +329,26 @@ try {
         if (r.code !== 0 || !r.said.includes("1 package checked")) bad.push(`audit, a scoped pin: exit ${r.code}\n    it said: ${r.said.trim()}`);
       }
       registry.advisories = { "fake-burst": [{ id: 1, severity: "high", title: "Code runs from a crafted input", url: "https://example.test/1" }] };
-      await audit("a high advisory", [], 1, "fake-burst 1.2.3 (pinned as `burst`): high: Code runs from a crafted input (https://example.test/1)", "1 to deal with");
+      await audit("a high advisory", [], 1, "fake-burst 1.2.3 (pinned as `burst`): high: Code runs from a crafted input (https://example.test/1)\n  your code calls it from src/main.crn:6\n", "1 to deal with");
+      // What of the project calls it (decision 0151). None of these lets a high one pass.
+      {
+        const main = join(dir, "src/main.crn");
+        const whole = readFileSync(main, "utf8");
+        const bound = '[Js("Burst", module: "burst")]\nextern int Burst(int n) uses Ffi;\n\n';
+        const pay = "int Pay(int n) uses Ffi => Burst(n);\n";
+        for (const [what, code, said] of [
+          ["called by a function", `${bound}${pay}\nuses Ffi;\nConsole.Print(Pay(4));\n`, "  your code calls it from `Pay` (src/main.crn:4)\n"],
+          ["called by one that nothing calls", `${bound}${pay}\nConsole.Print(1);\n`, "  nothing that runs calls it: `Pay` (src/main.crn:4) would, and nothing calls that. A run may load it all the same"],
+          ["called by a public one", `${bound}public ${pay}`, "  your code calls it from `Pay` (src/main.crn:4)\n"],
+          ["bound and called by nobody", `${bound}Console.Print(1);\n`, "  nothing in your code calls it. A run may load it all the same"],
+          ["called by a test alone", `uses Ffi;\n\n${bound}${pay}\n[Allow(Ffi)]\ntest "pays" {\n    Assert.Equal(Pay(1), 7);\n}\n`, "  only your tests call it: `Pay` (src/main.crn:6)"],
+          ["in code with an error", whole.replace("Burst(4)", 'Burst("a")'), "  whether your code calls it can't be said: its code has errors\n"],
+        ]) {
+          writeFileSync(main, code);
+          await audit(what, [], 1, said, "1 to deal with");
+        }
+        writeFileSync(main, whole);
+      }
       registry.advisories = { "fake-burst": [{ id: 2, severity: "moderate", title: "Slow on long input" }] };
       await audit("a moderate advisory", [], 0, "moderate: Slow on long input", "1 advisory, none high or critical");
       registry.advisories = {};

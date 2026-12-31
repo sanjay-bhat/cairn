@@ -1109,6 +1109,146 @@ fn resting(db: &Database, rests: &[Rest]) -> Resting {
     out
 }
 
+/// What a file offers, `public` or a `[Tool]`: its name as a holder is named, where that is
+/// written, and whether it is a tool.
+fn offered_in(file: &File) -> Vec<(String, Span, bool)> {
+    let mut shown: Vec<(String, Span, bool)> = Vec::new();
+    let tool = |it: &Item| it.attrs.iter().any(|a| a.path.to_string() == "Tool");
+    for d in &file.decls {
+        let TopDecl::Item(it) = d else { continue };
+        match &it.kind {
+            ItemKind::Function(f) | ItemKind::Extern(f) if it.public || tool(it) => {
+                shown.push((f.name.name.clone(), f.name.span, tool(it)));
+            }
+            _ => {}
+        }
+        let (owner, members) = match &it.kind {
+            ItemKind::Record(d) => (d.name.name.clone(), &d.members),
+            ItemKind::Class(d) => (d.name.name.clone(), &d.members),
+            ItemKind::Enum(d) => (d.name.name.clone(), &d.members),
+            ItemKind::Extend(d) => (crate::syntax::outline::type_str(&d.target), &d.members),
+            _ => continue,
+        };
+        // A member by its own `public`: a method, a binding or a property, of a type or
+        // of an `extend` block, which is never `public` itself.
+        for m in members.iter().filter(|m| m.public || tool(m)) {
+            let named = match &m.kind {
+                ItemKind::Function(f) | ItemKind::Extern(f) => &f.name,
+                ItemKind::Property(p) => &p.name,
+                _ => continue,
+            };
+            shown.push((format!("{owner}.{}", named.name), named.span, tool(m)));
+        }
+    }
+    shown
+}
+
+/// Whether what calls something runs when the program does (`Calls`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Runs {
+    /// The program's own statements lead to it, or something that others may call does.
+    Yes,
+    /// Only a test or an eval leads to it.
+    Tested,
+    /// Nothing here starts what calls it.
+    No,
+}
+
+/// What calls something that a flaw is known in, and whether that runs (decision 0151).
+pub struct Calls {
+    pub by: Vec<Holder>,
+    pub runs: Runs,
+}
+
+/// What calls JavaScript's `module`, as the build calls it, or the package of Cairn's called
+/// that: whoever calls a binding to the one, or uses anything of the other's, itself apart.
+/// `None` for a package the project hasn't.
+pub fn calls_to(db: &Database, files: &[String], what: &str, package: bool) -> Option<Calls> {
+    let mut r = Reader::new(db);
+    let layout = db.layout();
+    let own = |path: &str| {
+        let i = layout.as_ref().and_then(|l| l.index(path));
+        i.map_or(0, |i| layout.as_ref().map_or(0, |l| l.members[i].package))
+    };
+    let number = match (package, &layout) {
+        (true, Some(l)) => Some(l.packages.iter().position(|p| p.name == what)? + 1),
+        (true, None) => return None,
+        _ => None,
+    };
+    // What there is to call, by its name.
+    let mut named: Vec<(String, Span)> = Vec::new();
+    for path in files {
+        if let Some(number) = number {
+            if own(path) != number {
+                continue;
+            }
+            for s in db.view(path).ide().symbols() {
+                named.extend(s.children.iter().map(|c| (path.clone(), c.name_span)));
+                named.push((path.clone(), s.name_span));
+            }
+            continue;
+        }
+        let file = crate::syntax::parse_file(&db.text(path)).0;
+        for (_, f, module, _) in externs_in(&file) {
+            if module.is_some_and(|m| handed_as(db, path, m) == what) {
+                named.push((path.clone(), f.name.span));
+            }
+        }
+    }
+    let mut by: Vec<Holder> = Vec::new();
+    for (path, at) in named {
+        let it = Holder {
+            name: String::new(),
+            kind: "function",
+            line: 0,
+            path,
+            name_span: Some(at),
+        };
+        for c in callers(&it, &mut r) {
+            if number != Some(own(&c.path)) && !by.contains(&c) {
+                by.push(c);
+            }
+        }
+    }
+    // Up from each of them, to something that runs.
+    let mut runs = Runs::No;
+    let mut offers: HashMap<String, Vec<u32>> = HashMap::new();
+    let mut seen: Vec<Key> = Vec::new();
+    let mut queue = by.clone();
+    while let Some(h) = queue.pop() {
+        if matches!(h.kind, "test" | "eval") {
+            runs = if runs == Runs::No { Runs::Tested } else { runs };
+        }
+        let Some(key) = key_of(&h) else {
+            if h.kind == "program" {
+                runs = Runs::Yes;
+                break;
+            }
+            continue;
+        };
+        if seen.contains(&key) {
+            continue;
+        }
+        // A package's own offers are to the program, which is asked in its turn.
+        let offered = own(&h.path) == 0
+            && offers
+                .entry(h.path.clone())
+                .or_insert_with(|| {
+                    let file = crate::syntax::parse_file(&db.text(&h.path)).0;
+                    offered_in(&file).iter().map(|o| o.1.start).collect()
+                })
+                .contains(&key.1);
+        // Past what one answer reads, it is taken to run.
+        if offered || h.name == "Main" || seen.len() >= LEDGER_MOST {
+            runs = Runs::Yes;
+            break;
+        }
+        seen.push(key);
+        queue.extend(callers(&h, &mut r));
+    }
+    Some(Calls { by, runs })
+}
+
 /// The ledger (decision 0074, J-3): each `public` or `[Tool]` declaration with what it rests
 /// on, itself or through what it calls. A declaration that rests on nothing is left out.
 pub fn ledger(db: &Database, files: &[String], tests: &[String]) -> Vec<Value> {
@@ -1121,35 +1261,7 @@ pub fn ledger(db: &Database, files: &[String], tests: &[String]) -> Vec<Value> {
     let mut out = Vec::new();
     for path in files.iter().filter(|p| !tests.contains(p)) {
         let file = crate::syntax::parse_file(&db.text(path)).0;
-        // (name as a holder is named, where the name is written, whether it is a tool)
-        let mut shown: Vec<(String, Span, bool)> = Vec::new();
-        let tool = |it: &Item| it.attrs.iter().any(|a| a.path.to_string() == "Tool");
-        for d in &file.decls {
-            let TopDecl::Item(it) = d else { continue };
-            match &it.kind {
-                ItemKind::Function(f) | ItemKind::Extern(f) if it.public || tool(it) => {
-                    shown.push((f.name.name.clone(), f.name.span, tool(it)));
-                }
-                _ => {}
-            }
-            let (owner, members) = match &it.kind {
-                ItemKind::Record(d) => (d.name.name.clone(), &d.members),
-                ItemKind::Class(d) => (d.name.name.clone(), &d.members),
-                ItemKind::Enum(d) => (d.name.name.clone(), &d.members),
-                ItemKind::Extend(d) => (crate::syntax::outline::type_str(&d.target), &d.members),
-                _ => continue,
-            };
-            // A member by its own `public`: a method, a binding or a property, of a type or
-            // of an `extend` block, which is never `public` itself.
-            for m in members.iter().filter(|m| m.public || tool(m)) {
-                let named = match &m.kind {
-                    ItemKind::Function(f) | ItemKind::Extern(f) => &f.name,
-                    ItemKind::Property(p) => &p.name,
-                    _ => continue,
-                };
-                shown.push((format!("{owner}.{}", named.name), named.span, tool(m)));
-            }
-        }
+        let shown = offered_in(&file);
         for (name, at, is_tool) in shown {
             let Some((_, on)) = by.get(&(path.clone(), at.start)) else {
                 continue;

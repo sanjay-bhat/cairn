@@ -212,7 +212,7 @@ export async function get(root, one) {
 // The files of one archive, held to its hash.
 async function downloaded({ name, version, integrity, archive }) {
   const from = registry();
-  const url = archive || `${from}/${inAddress(name).replace("%2F", "/")}/-/${name.split("/").pop()}-${version}.tgz`;
+  const url = archive || `${from}/${inAddress(name).replaceAll("%2F", "/")}/-/${name.split("/").pop()}-${version}.tgz`;
   // The answer that names the archive names its hash too, so another address would prove
   // nothing. A registry keeps its archives itself, and this asks no one else.
   if (new URL(url).origin !== new URL(from).origin) throw new Error(`the registry says that \`${name}\` ${version} is at ${new URL(url).origin}, which isn't the registry (${new URL(from).origin})`);
@@ -360,16 +360,37 @@ export async function older(_root, one) {
 }
 
 // A JavaScript file as words, strings and signs: what is in a comment, a template or a regular
-// expression is none of them.
+// expression is none of them. Read by hand and not by a pattern, so that no file is read twice:
+// where something that was opened never ends, that is known for all that is opened after it.
 function* tokens(text) {
-  const next = /\/\/[^\n]*|\/\*[^]*?\*\/|\s+|(["'])((?:\\[^]|(?!\1)[^\\\n])*)\1|([\p{ID_Start}$_#][\p{ID_Continue}$\u200c\u200d]*)|\d[\w.]*|[^]/uy;
-  // After a value a `/` divides, and anywhere else it begins a regular expression.
-  const regex = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/[a-z]*/uy;
+  const space = /\s+/y;
+  const number = /\d[\w.]*/y;
+  const word = /[\p{ID_Start}$_#][\p{ID_Continue}$\u200c\u200d]*/uy;
   const before = new Set(["return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "do", "else", "await", "yield", "instanceof"]);
   // How deep the braces are in each `${`, the innermost last.
   const holes = [];
+  // Whether a value has just ended: a `/` after one divides, and anywhere else it begins a
+  // regular expression.
   let value = false;
   let at = 0;
+  const all = (pattern) => {
+    pattern.lastIndex = at;
+    return pattern.exec(text)?.[0];
+  };
+  // Where what begins at `at` with `sign` ends in its line, or -1.
+  const open = { '"': 0, "'": 0, "/": 0 };
+  const end = (sign) => {
+    if (at < open[sign]) return -1;
+    let k = at + 1;
+    for (let listed = false; k < text.length && text[k] !== "\n"; k++) {
+      if (text[k] === "\\") k++;
+      else if (sign === "/" && text[k] === "[") listed = true;
+      else if (listed && text[k] === "]") listed = false;
+      else if (text[k] === sign && !listed) return k;
+    }
+    open[sign] = k;
+    return -1;
+  };
   // Goes on to the template's end, or to the next thing it has a value for.
   const template = () => {
     for (; at < text.length; at++) {
@@ -384,37 +405,81 @@ function* tokens(text) {
     at++;
     return true;
   };
+  let closed = true;
   while (at < text.length) {
-    if (text[at] === "`") {
+    const one = text[at];
+    if (one === "`") {
       at++;
       value = template();
       yield { template: true };
       continue;
     }
-    if (text[at] === "}" && holes.at(-1) === 0) {
+    if (one === "}" && holes.at(-1) === 0) {
       holes.pop();
       at++;
       value = template();
       continue;
     }
-    if (text[at] === "/" && !value && !/^\/[/*]/.test(text.slice(at, at + 2))) {
-      regex.lastIndex = at;
-      const found = regex.exec(text);
-      if (found) {
-        at = regex.lastIndex;
+    if (text.startsWith("//", at)) {
+      const line = text.indexOf("\n", at);
+      at = line < 0 ? text.length : line;
+      continue;
+    }
+    if (closed && text.startsWith("/*", at)) {
+      const ends = text.indexOf("*/", at + 2);
+      closed = ends >= 0;
+      if (closed) {
+        at = ends + 2;
+        continue;
+      }
+    }
+    if (one === "/" && !value) {
+      const ends = end("/");
+      if (ends > 0) {
+        at = ends + 1;
+        at += all(/[a-z]*/y).length;
         value = true;
         yield { sign: "/" };
         continue;
       }
     }
-    next.lastIndex = at;
-    const [all, quote, said, word] = next.exec(text);
-    at = next.lastIndex;
-    if (/^(?:\s|\/\/|\/\*)/.test(all)) continue;
-    if (holes.length && all === "{") holes[holes.length - 1]++;
-    if (holes.length && all === "}") holes[holes.length - 1]--;
-    value = quote || word ? !before.has(word) : /^\d/.test(all) || all === ")" || all === "]";
-    yield quote ? { said } : word ? { word } : { sign: all };
+    if (one === '"' || one === "'") {
+      const ends = end(one);
+      if (ends > 0) {
+        const said = text.slice(at + 1, ends);
+        at = ends + 1;
+        value = true;
+        yield { said };
+        continue;
+      }
+    }
+    const blank = all(space);
+    if (blank) {
+      at += blank.length;
+      continue;
+    }
+    const name = all(word);
+    if (name) {
+      at += name.length;
+      value = !before.has(name);
+      yield { word: name };
+      continue;
+    }
+    const digits = all(number);
+    if (digits) {
+      at += digits.length;
+      value = true;
+      yield { sign: digits };
+      continue;
+    }
+    // `i++ / 2` divides: what `++` stands after is a value still.
+    const twice = (one === "+" || one === "-") && text[at + 1] === one;
+    const sign = twice ? one + one : String.fromCodePoint(text.codePointAt(at));
+    at += sign.length;
+    if (holes.length && sign === "{") holes[holes.length - 1]++;
+    if (holes.length && sign === "}") holes[holes.length - 1]--;
+    if (!twice) value = sign === ")" || sign === "]";
+    yield { sign };
   }
 }
 
@@ -436,9 +501,14 @@ export function imports(text) {
       at = k + 1;
     } else if ((is(k, "import") || is(k, "require")) && is(k + 1, "(")) at = k + 2;
     else if (is(k, "new") && is(k + 1, "URL") && is(k + 2, "(")) {
-      const ends = all.findIndex((t, i) => i > k + 2 && t.sign === ")");
-      const here = all.slice(k + 3, ends).map((t) => t.word ?? t.sign ?? "").join("");
-      if (here.endsWith(",import.meta.url")) at = k + 3;
+      // To the bracket that closes it. One with more in it than this isn't followed.
+      let ends = k + 3;
+      for (let deep = 0; ends < all.length && ends < k + 200; ends++) {
+        if (is(ends, "(")) deep++;
+        else if (is(ends, ")") && deep-- === 0) break;
+      }
+      if (!is(ends, ")")) lost = true;
+      else if (all.slice(ends - 6, ends).map((t) => t.word ?? t.sign ?? "").join("") === ",import.meta.url") at = k + 3;
     }
     if (at === null) continue;
     const { said } = all[at] ?? {};

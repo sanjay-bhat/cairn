@@ -577,7 +577,13 @@ test("what an import is, and what only looks like one", () => {
     ['import("./a" + b)', [], true],
     ['new URL("./data.json", import.meta.url); new URL("https://a.b/c", d); new URL(x, import.meta.url);', ["./data.json"], true],
     ['Array.from("./no"); a.import("./no"); import x from "lodash"; import.meta.url; import y, { z } from "node:fs";', []],
+    ['new URL(f("./no"), import.meta.url);', [], true],
+    ['i++ / 2; import("./a.mjs"); b / c; x = "\\\n"; import("./b.mjs"); s = "never ends', ["./a.mjs", "./b.mjs"]],
+    ["r = /[/]\"/; import('./a.mjs'); /* never ends", ["./a.mjs"]],
   ]) assert.deepEqual(imports(text), { paths, lost }, text);
+  // What is opened and never closed is looked for once, and not again from each place, where the
+  // time would grow with the square of the file.
+  for (const text of ["a/*", '"\\"\\a', "'\\'", "\\/", "/[", "=/[/", "new URL(", "${`", "x="]) assert.deepEqual(imports(text.repeat(100_000)).paths, [], text);
 });
 
 test("what whoever uses it has to know is said before it is out", async () => {

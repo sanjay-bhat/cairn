@@ -35,7 +35,14 @@ string Two(HttpError e) => match e {
     _ => panic("not handled yet"),
 };
 
-// It has one case today.
+// All the cases it has today.
+string Locked(CryptoError e) => match e {
+    CryptoError.BadKey(why) => why,
+    CryptoError.Refused(why) => why,
+    CryptoError.Rejected => "rejected",
+    _ => panic("not handled yet"),
+};
+
 let CryptoError.BadKey(message) = CryptoError.BadKey("no");
 Console.Print(Mine(ShopError.Closed) + Why(EnvError.Missing("A")) + Read(Ok("b")));
-Console.Print(Two(HttpError.Unreachable("c")) + message);
+Console.Print(Two(HttpError.Unreachable("c")) + Locked(CryptoError.Rejected) + message);

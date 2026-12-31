@@ -1,0 +1,44 @@
+// Std.Encoding (decision 0150): hex and base64, there and back, by RFC 4648's own examples,
+// and each spelling but the one that `Encode` writes refused.
+using Std.Encoding;
+
+string Read(Bytes? bytes) => match bytes {
+    Some(b) => $"{b.ToList()}",
+    None => "no",
+};
+
+foreach (text in ["", "f", "fo", "foo", "foob", "fooba", "foobar"]) {
+    let bytes = text.ToBytes();
+    let long = Base64.Encode(bytes);
+    let short = Base64.EncodeUrl(bytes);
+    let hex = Hex.Encode(bytes);
+    let same = Base64.Decode(long)?.ToText() == Some(text) && Base64.DecodeUrl(short)?.ToText() == Some(text) && Hex.Decode(hex)?.ToText() == Some(text);
+    Console.Print($"[{long}] [{short}] [{hex}] {same}");
+}
+
+// Every byte there is, at each of the three places in a group.
+foreach (skip in 0..3) {
+    let all = Bytes(256 + skip);
+    foreach (i in 0..256) {
+        all[skip + i] = byte(i);
+    }
+    let list = all.ToList();
+    Console.Print(Hex.Decode(Hex.Encode(all))?.ToList() == Some(list));
+    Console.Print(Base64.Decode(Base64.Encode(all))?.ToList() == Some(list));
+    Console.Print(Base64.DecodeUrl(Base64.EncodeUrl(all))?.ToList() == Some(list));
+}
+
+let odd = Bytes(3);
+odd[0] = byte(251);
+odd[1] = byte(255);
+odd[2] = byte(254);
+Console.Print($"{Base64.Encode(odd)} {Base64.EncodeUrl(odd)} {Hex.Encode(odd)}");
+
+Console.Print("--- hex");
+foreach (text in ["FBfffE", "fbf", "fg", "0x12", "é1", " 12", "1 2 "]) {
+    Console.Print($"{text}: {Read(Hex.Decode(text))}");
+}
+Console.Print("--- base64");
+foreach (text in ["+//+", "-__-", "Zg==", "Zg=", "Zg", "Zh==", "Zm9=", "Zm8=", "Zm8", "Z===", "Z", "====", "=", "Zg==Zg==", "Zm9v\n", "Zm 9", "Zé=="]) {
+    Console.Print($"{text}: {Read(Base64.Decode(text))}, {Read(Base64.DecodeUrl(text))}");
+}

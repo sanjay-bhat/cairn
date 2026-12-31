@@ -658,6 +658,8 @@ pub fn host_named(text: &str) -> Result<(), String> {
 /// A secret, by its name and where it may go (decision 0100): `api.example.com`, several
 /// with commas, and `in x-api-key` after them for a header other than `Authorization`. What
 /// is wrong is never repeated, since the likeliest mistake is the secret's own text.
+///
+/// `crypto:hmac` in place of a host is a key `Std.Crypto` may use, which goes nowhere.
 pub fn secret_rule(name: &str, to: &str) -> Result<(), String> {
     if !variable(name) {
         return Err(
@@ -683,7 +685,19 @@ pub fn secret_rule(name: &str, to: &str) -> Result<(), String> {
     }) {
         return wrong();
     }
+    // A header is where a request has it, and a key that is only used here goes in none.
+    let sent = hosts.split(',').any(|h| !h.trim().starts_with("crypto:"));
+    if header.is_some() && !sent {
+        return wrong();
+    }
     for host in hosts.split(',').map(str::trim) {
+        // What `Std.Crypto` may use it as (decision 0150): it goes nowhere for that.
+        if let Some(as_what) = host.strip_prefix("crypto:") {
+            if CRYPTO_USES.contains(&as_what) {
+                continue;
+            }
+            return Err(format!("what `Std.Crypto` may use `{name}` for is `crypto:hmac`, which makes and checks tags, `crypto:seal` or `crypto:sign`"));
+        }
         // A name with no dot may be a machine's on a private network, but is likelier the
         // secret itself: that takes a port.
         let known = host == "localhost" || host.contains('.') || host.contains(':');
@@ -693,6 +707,9 @@ pub fn secret_rule(name: &str, to: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// What a key the host holds may be used for (decision 0150), after `crypto:`.
+const CRYPTO_USES: [&str; 3] = ["hmac", "seal", "sign"];
 
 /// `grant = ["Net", "Db.Read"]`: the list, from what follows the `=`.
 fn grant_list(table: &str, value: &str) -> Result<Vec<String>, String> {

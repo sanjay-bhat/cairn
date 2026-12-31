@@ -1,0 +1,76 @@
+//@ grant: Random
+// Std.Crypto's keys (decision 0150): an HMAC (RFC 4231's third test among them), a message
+// sealed and opened, and a signature (RFC 8032's second test), each with a key the program
+// uses. None of them shows its key, in text or in what went wrong.
+using Std.Crypto;
+using Std.Encoding;
+
+uses Random;
+
+Bytes Of(string hex) => Hex.Decode(hex) ?? Bytes(0);
+
+Secret<string> Key(string text) => Secret.Of(text);
+
+async string Tag(Result<HmacKey, CryptoError> made, Bytes message) => match made {
+    Ok(key) => Hex.Encode(await key.Sign(message)),
+    Err(e) => $"{e}",
+};
+
+Console.Print("--- hmac");
+let twenty = "0123456789abcdef";
+Console.Print(await Tag(await HmacKey.Import(Key(twenty)), "what do ya want for nothing?".ToBytes()));
+Console.Print(await Tag(await HmacKey.ImportHex(Key("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")), Of("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")));
+// The same key, in base64, and as Standard Webhooks write one.
+Console.Print(await Tag(await HmacKey.ImportBase64(Key("qqqqqqqqqqqqqqqqqqqqqqqqqqo=")), Of("dd")));
+Console.Print(await Tag(await HmacKey.ImportBase64(Key("whsec_qqqqqqqqqqqqqqqqqqqqqqqqqqo=")), Of("dd")));
+Console.Print(await Tag(await HmacKey.ImportHex(Key("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n")), Of("dd")));
+if (await HmacKey.Import(Key(twenty)) is Ok(key)) {
+    let body = "{\"paid\":true}".ToBytes();
+    let tag = await key.Sign(body);
+    Console.Print($"{key} {await key.Verify(body, tag)} {await key.Verify("{\"paid\":false}".ToBytes(), tag)}");
+    Console.Print($"{await key.Verify(body, tag.Slice(0..16))} {await key.Verify(body, Bytes(0))} {await key.Verify(body, Bytes(32))}");
+}
+foreach (made in [await HmacKey.Import(Key("hunter2")), await HmacKey.ImportHex(Key("hunter2hunter2hunter2")), await HmacKey.ImportBase64(Key("hunter2 hunter2 hunter2"))]) {
+    Console.Print(made);
+}
+
+Console.Print("--- seal");
+let sealing = await AeadKey.Import(Key("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="));
+Console.Print(sealing);
+if (sealing is Ok(key)) {
+    let note = "the safe is behind the painting".ToBytes();
+    let sealed = await key.Seal(note, "note 7");
+    let again = await key.Seal(note, "note 7");
+    Console.Print($"{sealed.Count - note.Count} more, {sealed[0]} first, the same twice: {sealed.ToList() == again.ToList()}");
+    Console.Print((await key.Open(sealed, "note 7")).Map(b => b.ToText()));
+    Console.Print(await key.Open(sealed, "note 8"));
+    var wrong = 0;
+    foreach (i in 0..sealed.Count) {
+        let one = Bytes(sealed.Count);
+        one.CopyFrom(sealed);
+        one[i] = byte((int(one[i]) + 1) % 256);
+        if (await key.Open(one, "note 7") is Err(Rejected)) {
+            wrong += 1;
+        }
+    }
+    Console.Print($"{wrong} of {sealed.Count} changes refused");
+    Console.Print($"{await key.Open(sealed.Slice(0..28), "note 7")} {await key.Open(Bytes(0), "")}");
+    let empty = await key.Seal(Bytes(0), "");
+    Console.Print($"{empty.Count} {(await key.Open(empty, "")).Map(b => b.Count)}");
+    // One sealed by Node's own code, with the same key: how it is written is part of the spec.
+    Console.Print((await key.Open(Of("01000102030405060708090a0b2170b976e5abad7fe8a05723eb9ca73760c697c0e5a2da0a35"), "note 7")).Map(b => b.ToText()));
+    if (await AeadKey.Import(Key("1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100")) is Ok(other)) {
+        Console.Print(await other.Open(sealed, "note 7"));
+    }
+}
+Console.Print(await AeadKey.Import(Key("correct horse battery staple")));
+
+Console.Print("--- sign");
+if (await SigningKey.Import(Key("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb")) is Ok(key)) {
+    let signature = await key.Sign(Of("72"));
+    let open = await key.PublicKey();
+    Console.Print($"{key} {Hex.Encode(open.Raw)}");
+    Console.Print(Hex.Encode(signature));
+    Console.Print($"{await open.Verify(Of("72"), signature)} {await open.Verify(Of("73"), signature)}");
+}
+Console.Print(await SigningKey.Import(Key("4ccd089b")));

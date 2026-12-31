@@ -1575,6 +1575,26 @@ Record: [0143](../decisions/0143-what-else-0-2-refuses.md).
 
 **Cost.** Two bars missed in public, the time's as well. The only two changes that seemed to help were taken out again, because the full benchmark saw nothing of them.
 
+### 0150: keys that the program can't read
+
+**Problem.** A program couldn't check who sent a webhook, or keep a note that a stolen database doesn't give away. The design was four weeks old and had waited for a secret that can be used without being read. That exists. But if any secret can be a key, a program can have a password's tag made, and anybody may try passwords against a tag at home.
+
+**Options.** Any secret, any long one, or only one whose host says what it is a key for.
+
+**Chosen.** The host says it: `crypto:hmac`, `crypto:seal` or `crypto:sign`, in the place where it would name a host. Three keys, one job each. The nonce is never the caller's and never the tests' seeded one. The context has to be written. Hex and base64 come along, in one spelling each.
+
+**Cost.** One more word in `cairn.toml`. Keys made by the program, keys from keys, sealing to a public key and password hashing are left for whoever needs them first.
+
+### 0151: does your code call it?
+
+**Problem.** Lists of known flaws are long, and most of what is on them never runs, so nobody reads them.
+
+**Options.** Leave out what isn't called, ask for the function at fault, or say beside each flaw who calls the package.
+
+**Chosen.** The last. Nothing is left out, the exit code is as it was, and what your code calls comes first. It says that a run may load JavaScript that nobody calls.
+
+**Cost.** It speaks of packages and not of functions, because npm's advisories do.
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

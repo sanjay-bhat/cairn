@@ -5733,6 +5733,60 @@
      "sources": [
       "decision:0149"
      ]
+    },
+    {
+     "id": "d0150-the-hatch",
+     "title": "The stamp stays behind the hatch",
+     "scene": "fork",
+     "caption": "A program may use a key and never read it. Which secrets are keys?",
+     "options": [
+      {
+       "label": "Any secret"
+      },
+      {
+       "label": "Any long one"
+      },
+      {
+       "label": "One whose host says what it is for",
+       "chosen": true
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The host would have given away what it was keeping."
+      }
+     ],
+     "sources": [
+      "decision:0150"
+     ]
+    },
+    {
+     "id": "d0151-which-room",
+     "title": "The alarm says which room",
+     "scene": "fork",
+     "caption": "A list of known flaws, and most of what is on it never runs.",
+     "options": [
+      {
+       "label": "Leave out what isn't called"
+      },
+      {
+       "label": "Ask for the function at fault"
+      },
+      {
+       "label": "Say who calls it, and leave nothing out",
+       "chosen": true
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A tool that said more would be believed."
+      }
+     ],
+     "sources": [
+      "decision:0151"
+     ]
     }
    ]
   },

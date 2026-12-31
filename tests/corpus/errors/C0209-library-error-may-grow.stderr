@@ -32,11 +32,20 @@ help: add the missing cases
 33 |     _ => panic("not handled yet"),
 34 | };
 
-error[C0226]: this pattern doesn't match every value: `_` isn't handled
-  --> errors/C0209-library-error-may-grow.crn:32:5
+error[C0209]: `match` on the library's error needs `_` too
+  --> errors/C0209-library-error-may-grow.crn:32:33
    |
-32 | let CryptoError.BadKey(message) = CryptoError.BadKey("no");
+32 | string Locked(CryptoError e) => match e {
+   |                                 ^^^^^ needs a catch-all
+   = note: every case it has today is handled, but a later version may give this type another: say what happens then
+help: add the catch-all
+36 |     _ => panic("not handled yet"),
+37 | };
+
+error[C0226]: this pattern doesn't match every value: `Refused(_)` isn't handled
+  --> errors/C0209-library-error-may-grow.crn:38:5
+   |
+38 | let CryptoError.BadKey(message) = CryptoError.BadKey("no");
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
    = note: for a pattern that can fail, add an `else` that leaves (`let Some(x) = value else { return ...; };`), or use `if (x is Pattern)` or `match`
-   = note: every case it has today is handled, but a later version may give this type another: say what happens then
 

@@ -1,0 +1,44 @@
+[] [] [] true
+[Zg==] [Zg] [66] true
+[Zm8=] [Zm8] [666f] true
+[Zm9v] [Zm9v] [666f6f] true
+[Zm9vYg==] [Zm9vYg] [666f6f62] true
+[Zm9vYmE=] [Zm9vYmE] [666f6f6261] true
+[Zm9vYmFy] [Zm9vYmFy] [666f6f626172] true
+true
+true
+true
+true
+true
+true
+true
+true
+true
++//+ -__- fbfffe
+--- hex
+FBfffE: [251, 255, 254]
+fbf: no
+fg: no
+0x12: no
+é1: no
+ 12: no
+1 2 : no
+--- base64
++//+: [251, 255, 254], no
+-__-: no, [251, 255, 254]
+Zg==: [102], no
+Zg=: no, no
+Zg: no, [102]
+Zh==: no, no
+Zm9=: no, no
+Zm8=: [102, 111], no
+Zm8: no, [102, 111]
+Z===: no, no
+Z: no, no
+====: no, no
+=: no, no
+Zg==Zg==: no, no
+Zm9v
+: no, no
+Zm 9: no, no
+Zé==: no, no

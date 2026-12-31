@@ -1,0 +1,38 @@
+// A key that `Std.Crypto` uses and the program never sees (decision 0150), for the program's
+// host to name. Each use is tried with each, and so is sending it.
+using Std.Crypto;
+using Std.Encoding;
+using Std.Env;
+using Std.Http;
+
+uses Env, Random, Net;
+
+async void Try(string name) uses Env, Random, Net {
+    if (Env.Secret(name) is Err(e)) {
+        Console.Print(e);
+        return;
+    }
+    if (Env.Secret(name) is Ok(secret)) {
+        match await HmacKey.Import(secret) {
+            Ok(key) => Console.Print($"{key} {Hex.Encode(await key.Sign("hi".ToBytes()))}"),
+            Err(e) => Console.Print(e),
+        }
+        match await AeadKey.Import(secret) {
+            Ok(key) => {
+                let sealed = await key.Seal("hi".ToBytes(), "a");
+                Console.Print($"{key} {(await key.Open(sealed, "a")).Map(b => b.ToText())} {await key.Open(sealed, "b")}");
+            },
+            Err(e) => Console.Print(e),
+        }
+        match await SigningKey.Import(secret) {
+            Ok(key) => Console.Print($"{key} {await (await key.PublicKey()).Verify("hi".ToBytes(), await key.Sign("hi".ToBytes()))}"),
+            Err(e) => Console.Print(e),
+        }
+        match await Http.Get("http://127.0.0.1:9/", auth: Auth.Bearer(secret)) {
+            Ok(r) => Console.Print(r.StatusCode),
+            Err(e) => Console.Print(e),
+        }
+    }
+}
+
+await Try("KEY");

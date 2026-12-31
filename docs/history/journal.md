@@ -6964,3 +6964,12 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 
 - **An unlucky port failed a test.** The approver in `tests/host/agents.crn` refused any call with "666" in it, and once the stand-in shop's address had it in its port, so every refund was refused. It looks at the order's number now.
 - **Cloudflare hid a package's version.** It took `slugs@1.3.0` on the new page about packages for somebody's address, and a reader that runs no scripts, as an agent doesn't, was shown "[email protected]". Versions are marked now as something to leave alone.
+
+## 2026-12-31: keys behind a hatch, and an audit that knows who calls
+
+- **Any secret could nearly have been a key.** The first version of `HmacKey.Import` took whatever the host held. Then a program with a password meant for one address could have had a tag made of it, and a tag is something to try passwords against, offline, for as long as one likes. The host says what a key is for now, or it is none.
+- **A key of three letters makes a perfectly good tag.** That is the trouble with it. Under 16 bytes it is refused, and the message doesn't say how long it was.
+- **The seeded generator would have been the worst place for a nonce.** Tests draw the same numbers each time, on purpose. This cipher falls apart when one number is used twice. `Seal` asks the host's own generator, in tests as well, so a sealed value differs from run to run and a test looks at what `Open` gives back.
+- **Sixty changes of one byte, sixty refusals,** and what Node's own code sealed opens here. The tags are held to RFC 4231's, the signatures to RFC 8032's.
+- **`cairn audit` knows who calls.** Of eleven ways a program can have a flawed package, it tells five kinds apart. The first version of its test had an error in the program it tested, and the audit said so: "whether your code calls it can't be said: its code has errors". A fair answer to a bad test.
+- **It nearly said that a package nobody calls is loaded all the same.** That is so for npm's `cairn run`, which hands a program every module on its list. The native one hands over only what the program binds. So it says "may".

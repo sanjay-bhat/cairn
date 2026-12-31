@@ -1,16 +1,20 @@
-// Std.Crypto, the part that holds no key (decisions 0036, 0075 and 0085): hashes, a
-// comparison of secrets whose time says nothing, and checking a signature with a public
-// key. Every call is the host's Web Cryptography, so every one is `async`; none needs a
-// capability. Keys that sign or seal come in Phase 5, with `Secret<T>`.
+// Std.Crypto (decisions 0036, 0075, 0085 and 0150): hashes, a comparison of secrets whose
+// time says nothing, checking a signature with a public key, and keys that sign and seal,
+// which a program uses and never reads. Every call is the host's Web Cryptography, so every
+// one is `async`; only `Seal` needs a capability, `Random`, for the number it draws.
 //
 // This file is part of the compiler. It is checked once, by the compiler's tests, and joined
 // to a program that says `using Std.Crypto;`. The `extern`s below reach the loader's own
 // `cairn:crypto`, which only a file of the standard library may.
 
-/// Why a key wasn't imported.
+/// Why a key wasn't imported, or what was sealed wasn't opened.
 public enum CryptoError {
     /// Not a key of this kind, or not one written as its format says: what was wrong.
     BadKey(string Why),
+    /// The host holds this key for something else: what would change that.
+    Refused(string Why),
+    /// Not sealed with this key and this context, or changed since. Which of them isn't said.
+    Rejected,
 }
 
 /// Hashing and comparing: `await Crypto.Sha256(data)`.
@@ -75,6 +79,90 @@ public opaque record P256PublicKey(Bytes Point) {
     }
 }
 
+/// A key that shows a message is from someone who has it, and unchanged: HMAC-SHA-256, as most
+/// services sign their webhooks with. Whoever can check with it can sign with it too. The host
+/// names a key it holds with what it is for: `WEBHOOK_KEY = "crypto:hmac"`.
+public opaque record HmacKey(string Form, Secret<string> Key) {
+    /// The key's text, as it stands, is the key: at least 16 bytes. White space around it, such
+    /// as the line break after one read from a file, is no part of it.
+    public static async Result<HmacKey, CryptoError> Import(Secret<string> key) => await HmacKey.From("text", key);
+
+    /// The key is what the text writes in base64, of either kind. A `whsec_` before it, as
+    /// Standard Webhooks write one, is no part of it.
+    public static async Result<HmacKey, CryptoError> ImportBase64(Secret<string> key) => await HmacKey.From("base64", key);
+
+    /// The key is what the text writes in hex.
+    public static async Result<HmacKey, CryptoError> ImportHex(Secret<string> key) => await HmacKey.From("hex", key);
+
+    static async Result<HmacKey, CryptoError> From(string form, Secret<string> key) => match await HostCryptoKey("hmac", form, KeyParts(key)) {
+        Ok(_) => Ok(HmacKey(form, key)),
+        Err(e) => Err(KeyFailure(e)),
+    };
+
+    /// The tag of `message` under this key: 32 bytes.
+    public async Bytes Sign(Bytes message) => await HostCryptoTag(Form, KeyParts(Key), message);
+
+    /// Whether `tag` is this key's for `message`. How long it takes says nothing about where a
+    /// wrong one differs, which `==` on two texts would.
+    public async bool Verify(Bytes message, Bytes tag) => await HostCryptoTagged(Form, KeyParts(Key), message, tag);
+
+    /// `HmacKey(***)`.
+    public string ToString() => "HmacKey(***)";
+}
+
+/// A key that seals: AES-256-GCM. What it sealed can be read, and changed, only with the key.
+/// The host names a key it holds with what it is for: `NOTES_KEY = "crypto:seal"`. One key
+/// seals at most some four billion messages.
+public opaque record AeadKey(Secret<string> Key) {
+    /// A key of 32 bytes, in base64 of either kind or in hex: `openssl rand -base64 32` makes
+    /// one. A password isn't one.
+    public static async Result<AeadKey, CryptoError> Import(Secret<string> key) => match await HostCryptoKey("seal", "", KeyParts(key)) {
+        Ok(_) => Ok(AeadKey(key)),
+        Err(e) => Err(KeyFailure(e)),
+    };
+
+    /// `data`, sealed. `context` says what it is and whose, as in `$"note {id}"`: it isn't kept
+    /// secret or in what comes back, and `Open` has to be given the same, so that a sealed value
+    /// moved to somebody else's row doesn't open there. Each call draws a number of its own, so
+    /// sealing one thing twice gives two different values.
+    public async Bytes Seal(Bytes data, string context) uses Random => await HostCryptoSeal(KeyParts(Key), context, data);
+
+    /// What was sealed, if it was sealed with this key and this context and nobody changed it.
+    public async Result<Bytes, CryptoError> Open(Bytes sealed, string context) => match await HostCryptoOpen(KeyParts(Key), context, sealed) {
+        Some(data) => Ok(data),
+        None => Err(CryptoError.Rejected),
+    };
+
+    /// `AeadKey(***)`.
+    public string ToString() => "AeadKey(***)";
+}
+
+/// A key that signs, and whose public half anybody may check with: Ed25519. The host names a
+/// key it holds with what it is for: `RELEASE_KEY = "crypto:sign"`.
+public opaque record SigningKey(Secret<string> Key) {
+    /// A private key of 32 bytes, in base64 of either kind or in hex: `openssl rand -base64 32`
+    /// makes one.
+    public static async Result<SigningKey, CryptoError> Import(Secret<string> key) => match await HostCryptoKey("sign", "", KeyParts(key)) {
+        Ok(_) => Ok(SigningKey(key)),
+        Err(e) => Err(KeyFailure(e)),
+    };
+
+    /// This key's signature on `message`: 64 bytes.
+    public async Bytes Sign(Bytes message) => await HostCryptoSign(KeyParts(Key), message);
+
+    /// The half to give away, which checks what this one signs.
+    public async Ed25519PublicKey PublicKey() => Ed25519PublicKey(Host.Kept(await HostCryptoPublic(KeyParts(Key))));
+
+    /// `SigningKey(***)`.
+    public string ToString() => "SigningKey(***)";
+}
+
+// Whose a key is, and its name if the host holds it or its text if the program made it, as a
+// request's `Auth` hands one over.
+List<string> KeyParts(Secret<string> key) => if (key.Made is Some(text)) ["made", text] else ["held", key.Name];
+
+CryptoError KeyFailure(JsError e) => if (e.Name == "Refused") CryptoError.Refused(e.Message) else CryptoError.BadKey(e.Message);
+
 [Js("digest", module: "cairn:crypto")]
 async extern Bytes HostCryptoDigest(int bits, Bytes data);
 
@@ -88,3 +176,28 @@ async extern bool HostCryptoVerify(int algorithm, Bytes key, Bytes message, Byte
 // A P-256 key from a JWK (1) or a COSE key (2), as its uncompressed point.
 [Js("import", module: "cairn:crypto")]
 async extern Result<Bytes, JsError> HostCryptoImport(int format, Bytes key);
+
+// Whether a key is one for `use`, `hmac`, `seal` or `sign`, and may be used for it. `form` is
+// how an HMAC key's text is read.
+[Js("key", module: "cairn:crypto")]
+async extern Result<void, JsError> HostCryptoKey(string use, string form, List<string> key);
+
+[Js("tag", module: "cairn:crypto")]
+async extern Bytes HostCryptoTag(string form, List<string> key, Bytes message);
+
+[Js("tagged", module: "cairn:crypto")]
+async extern bool HostCryptoTagged(string form, List<string> key, Bytes message, Bytes tag);
+
+// The number a value is sealed with is the host's own, never `Std.Random`'s, which a test may
+// have replay: the same one twice would give the key away.
+[Js("seal", module: "cairn:crypto")]
+async extern Bytes HostCryptoSeal(List<string> key, string context, Bytes data) uses Random;
+
+[Js("open", module: "cairn:crypto")]
+async extern Bytes? HostCryptoOpen(List<string> key, string context, Bytes sealed);
+
+[Js("sign", module: "cairn:crypto")]
+async extern Bytes HostCryptoSign(List<string> key, Bytes message);
+
+[Js("public", module: "cairn:crypto")]
+async extern Bytes HostCryptoPublic(List<string> key);

@@ -766,7 +766,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<([bool; 26], [bool; ASKED_FOR.len()]), &'static str>>;
+    type Made = Mutex<HashMap<([bool; 27], [bool; ASKED_FOR.len()]), &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -790,6 +790,11 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     let http = llm || requests;
     // `Std.Crypto`'s hashes and checks (decision 0085).
     let crypto = own.iter().any(|m| m == "cairn:crypto");
+    // The keys of its that sign and seal (decision 0150).
+    let crypto_keys = crypto
+        && super::externs_lines(wasm)
+            .iter()
+            .any(|l| l.contains("\"module\":\"cairn:crypto\",\"js\":\"key\""));
     // `Std.Dom`'s page kit (decision 0085).
     let dom = own.iter().any(|m| m == "cairn:dom");
     // `Std.Mcp`'s half of the protocol (decision 0127).
@@ -830,7 +835,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         .unwrap_or_else(|e| e.into_inner())
         .entry((
             [
-                logs, host, json, http, requests, serve, bindings, crypto, dom, env, llm, steps,
+                logs, host, json, http, requests, serve, bindings, crypto, crypto_keys, dom, env, llm, steps,
                 db, streams, lends, mcp, offers, files, args, stdin, groups, yields, pieces, used,
                 views, limits,
             ],
@@ -939,7 +944,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
             if !env {
                 src = without_region(&src, "env", "const OWN_ENV = null;");
             }
-            if !env && !http {
+            if !env && !http && !crypto_keys {
                 // Nothing asks for a key, and no answer could hold one.
                 src = without_region(
                     &src,
@@ -949,6 +954,9 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                 for region in MODEL_KEY_REGIONS {
                     src = without_region(&src, region, "");
                 }
+            }
+            if !crypto_keys {
+                src = without_region(&src, "crypto-keys", "const cryptoKeys = () => ({});");
             }
             if !crypto {
                 src = without_region(&src, "crypto", "const OWN_CRYPTO = null;");
@@ -1421,6 +1429,10 @@ mod loader_tests {
         let digest = "{\"name\":\"Digest\",\"module\":\"cairn:crypto\",\"js\":\"digest\",\"params\":[],\"ret\":\"void\"}";
         assert!(!has(&requesting, "cryptoDigest"));
         assert!(has(&with(&bare, &[digest]), "cryptoDigest"));
+        // Its keys only with one that a program imports (decision 0150).
+        let key = "{\"name\":\"Key\",\"module\":\"cairn:crypto\",\"js\":\"key\",\"params\":[],\"ret\":\"void\"}";
+        assert!(!has(&with(&bare, &[digest]), "KEY_USES"));
+        assert!(has(&with(&bare, &[key]), "KEY_USES"));
         let find = "{\"name\":\"Find\",\"module\":\"cairn:dom\",\"js\":\"find\",\"params\":[],\"ret\":\"void\"}";
         assert!(!has(&requesting, "DOM_SCHEMES") && has(&with(&bare, &[find]), "DOM_SCHEMES"));
         // `Std.Env`'s with a binding of `cairn:env` (decision 0100).
@@ -1612,8 +1624,8 @@ mod loader_tests {
         let every = with(
             &all,
             &[
-                send, next, digest, find, get, ask, step, pieces, used, open, read, ticks, each,
-                &text, &args, &line, held,
+                send, next, digest, key, find, get, ask, step, pieces, used, open, read, ticks,
+                each, &text, &args, &line, held,
             ],
         );
         for part in ["llmKit", "options.asks", "hooks.asks", "[Replay("] {
@@ -1653,6 +1665,7 @@ mod loader_tests {
             "workerd",
             "serve",
             "crypto",
+            "crypto-keys",
             "dom",
             "env",
             "mcp",

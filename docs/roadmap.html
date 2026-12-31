@@ -844,6 +844,8 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
         <li><span class="new">NEW</span> Getting one: <code>cairn add</code>, <code>cairn update</code> and <code>cairn.lock</code>. Packages are source, kept on npm, held to a hash of what is in them. An update that asks for more is refused until you say yes, and a new version waits a week (built, decision 0147)</li>
         <li><span class="new">NEW</span> Giving one: <code>cairn publish</code> builds it, tests it and refuses a change that breaks somebody without a new major version. The same package works from TypeScript (built, decision 0148)</li>
         <li><span class="new">NEW</span> The server's memory: measured to the bottom, and still over its bar. Most of the difference is what the engine's own compilers needed for some milliseconds, which the process never gives back (decision 0149)</li>
+        <li><span class="new">NEW</span> Keys that sign and seal, and that the program can't read: a webhook checked, a note sealed. The host says what each is for (built, decision 0150)</li>
+        <li><span class="new">NEW</span> <code>cairn audit</code> says beside each known flaw whether your code calls the package that has it (built, decision 0151)</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phases 3 and 5</dd></div>

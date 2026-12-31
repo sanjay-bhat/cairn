@@ -4635,7 +4635,7 @@ const OWN_ENV = {
 // @end env
 
 // @region crypto: left out of a module that binds none of `cairn:crypto` (`loader_js_for`).
-// `Std.Crypto`'s part that holds no key (decisions 0036, 0075 and 0085), over the host's Web
+// `Std.Crypto` (decisions 0036, 0075, 0085 and 0150), over the host's Web
 // Cryptography. Bytes come in as copies and go back as new arrays. A host without an
 // algorithm says so, never answering `false` for it.
 // The host's functions as the loader found them, so that what a binding's JavaScript puts
@@ -4647,7 +4647,7 @@ const SUBTLE = (() => {
     const f = s[name];
     return (...args) => apply(f, s, args);
   };
-  return { __proto__: null, digest: take("digest"), sign: take("sign"), verify: take("verify"), importKey: take("importKey"), generateKey: take("generateKey") };
+  return { __proto__: null, digest: take("digest"), sign: take("sign"), verify: take("verify"), importKey: take("importKey"), generateKey: take("generateKey"), encrypt: take("encrypt"), decrypt: take("decrypt"), exportKey: take("exportKey") };
 })();
 const subtleOf = () => {
   if (!SUBTLE) throw new Error("this host has no Web Cryptography (`crypto.subtle`): in a browser, a page served over HTTPS has it");
@@ -4854,10 +4854,95 @@ const cryptoImport = async (format, key) => {
   }
   return point;
 };
+// @region crypto-keys: left out of a module that signs and seals nothing (`loader_js_for`).
+// Keys a program uses and never reads (decision 0150). One the host holds is for what the host
+// said, `crypto:hmac`, `crypto:seal` or `crypto:sign`: a password that is meant for one address
+// would otherwise be a key whose tags anybody could try passwords against.
+const KEY_USES = { __proto__: null, hmac: "make or check an HMAC", seal: "seal or open anything", sign: "sign anything" };
+const cryptoKeys = (hooks) => {
+  // The key's bytes, or an error whose words hold none of them, nor how many there are.
+  const bytesOf = (use, form, [whose, key]) => {
+    let text = key;
+    const it = whose === "held" ? `\`${key}\`` : "the key";
+    if (whose === "held") {
+      const rule = hooks.secrets.get(key);
+      text = secretText(hooks, key);
+      if (text === undefined) throw new Error(`this run has no secret \`${key}\``);
+      if (!rule.hosts.includes(`crypto:${use}`)) {
+        const e = new Error(`${it} is held for ${rule.hosts.map((h) => `\`${h}\``).join(", ")}, and not to ${KEY_USES[use]}: its host adds \`crypto:${use}\` to where it may go`);
+        e.name = "Refused";
+        throw e;
+      }
+    }
+    text = text.trim();
+    let bytes = null;
+    if (use === "hmac" && form === "text") bytes = new TextEncoder().encode(text);
+    else if (form === "hex" || (use !== "hmac" && text.length === 64)) bytes = /^(?:[0-9a-fA-F]{2})+$/.test(text) ? hex(text) : null;
+    else {
+      const plain = (use === "hmac" ? text.replace(/^whsec_/, "") : text).replace(/=$|==$/, "").replaceAll("-", "+").replaceAll("_", "/");
+      if (/^[A-Za-z0-9+/]+$/.test(plain) && plain.length % 4 !== 1) bytes = Uint8Array.from(atob(plain), (c) => c.charCodeAt(0));
+    }
+    if (use === "hmac") {
+      if (bytes === null) throw new Error(`${it} isn't written in ${form}`);
+      if (bytes.length < 16) throw new Error(`${it} is shorter than 16 bytes, so it could be guessed from one tag`);
+    } else if (bytes?.length !== 32) throw new Error(`${it} isn't 32 bytes in base64 or hex, as \`openssl rand -base64 32\` writes them`);
+    return bytes;
+  };
+  const imported = async (use, form, key, extractable = false) => {
+    const subtle = subtleOf();
+    const bytes = bytesOf(use, form, key);
+    try {
+      if (use === "hmac") return await subtle.importKey("raw", bytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+      if (use === "seal") return await subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
+      // An Ed25519 key as RFC 8410 writes one: these bytes, then the key's.
+      const pkcs8 = new Uint8Array(48);
+      pkcs8.set(hex("302e020100300506032b657004220420"));
+      pkcs8.set(bytes, 16);
+      return await subtle.importKey("pkcs8", pkcs8, "Ed25519", extractable, ["sign"]);
+    } catch (e) {
+      unsupported(e, { hmac: "HMAC", seal: "AES-GCM", sign: "Ed25519" }[use]);
+      throw e;
+    }
+  };
+  // What is sealed: a 1, which says how, the 12 bytes drawn for it, and the text with its tag.
+  // The 1 and the context are held to as the text is, so neither can be changed.
+  const sealing = (nonce, context) => ({ name: "AES-GCM", iv: nonce, additionalData: Uint8Array.of(1, ...new TextEncoder().encode(context)) });
+  const halved = (context) => /\p{Surrogate}/u.test(context);
+  return {
+    __proto__: null,
+    key: async (use, form, key) => void (await imported(use, form, key)),
+    tag: async (form, key, message) => new Uint8Array(await subtleOf().sign("HMAC", await imported("hmac", form, key), message)),
+    tagged: async (form, key, message, tag) => tag.length === 32 && (await subtleOf().verify("HMAC", await imported("hmac", form, key), tag, message)),
+    seal: async (key, context, data) => {
+      if (halved(context)) throw new Error("a context with half a character in it isn't text");
+      const nonce = getRandom(new Uint8Array(12));
+      const text = new Uint8Array(await subtleOf().encrypt(sealing(nonce, context), await imported("seal", "", key), data));
+      const out = new Uint8Array(13 + text.length);
+      out[0] = 1;
+      out.set(nonce, 1);
+      out.set(text, 13);
+      return out;
+    },
+    open: async (key, context, sealed) => {
+      const opener = await imported("seal", "", key);
+      if (sealed.length < 29 || sealed[0] !== 1 || halved(context)) return undefined;
+      try {
+        return new Uint8Array(await subtleOf().decrypt(sealing(sealed.slice(1, 13), context), opener, sealed.slice(13)));
+      } catch (e) {
+        unsupported(e, "AES-GCM");
+        if (e?.name === "OperationError") return undefined;
+        throw e;
+      }
+    },
+    sign: async (key, message) => new Uint8Array(await subtleOf().sign("Ed25519", await imported("sign", "", key), message)),
+    public: async (key) => b64url((await subtleOf().exportKey("jwk", await imported("sign", "", key, true))).x, "x"),
+  };
+};
+// @end crypto-keys
 const OWN_CRYPTO = {
   __proto__: null,
   needs: null,
-  exports: { __proto__: null, digest: cryptoDigest, equal: cryptoEqual, verify: cryptoVerify, import: cryptoImport },
+  exports: (hooks) => ({ __proto__: null, digest: cryptoDigest, equal: cryptoEqual, verify: cryptoVerify, import: cryptoImport, ...cryptoKeys(hooks) }),
 };
 // @end crypto
 

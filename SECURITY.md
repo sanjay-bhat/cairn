@@ -2,7 +2,18 @@
 
 ## Reporting a problem
 
-Report security problems privately through [GitHub's private vulnerability reporting](https://github.com/sanjay-bhat/cairn/security/advisories/new), not in a public issue. You'll get a reply within a week.
+Report security problems privately through [GitHub's private vulnerability reporting](https://github.com/sanjay-bhat/cairn/security/advisories/new), not in a public issue. You'll get a reply within 3 days.
+
+**How soon it is fixed.** From the day a problem is confirmed, a fixed release is out within:
+
+| How bad | For example | Fixed within |
+|---|---|---|
+| Critical | An ordinary program gets past its permissions, or reads a key | 7 days |
+| High | The same, but something unusual has to be true first; or a stranger can bring a server down | 14 days |
+| Medium | Something leaks or breaks, but gives nobody control | 45 days |
+| Low | Anything else | 90 days |
+
+Cairn is kept by one person. If a fix can't be ready in time, the notice goes out on the day it was due anyway, with what to do until the fix is there.
 
 **How you hear of one that was fixed:** each gets a [GitHub security advisory](https://github.com/sanjay-bhat/cairn/security/advisories) that says which versions have it, what somebody could do with it, and which release fixes it. It names `cairn-lang`, so once GitHub has reviewed it `npm audit` can say so too. The release's notes link to it. To be told, choose Watch, Custom, Security alerts on the repository's page.
 

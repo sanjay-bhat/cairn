@@ -1555,6 +1555,16 @@ Record: [0143](../decisions/0143-what-else-0-2-refuses.md).
 
 **Cost.** A bad version that asks for nothing new gets through. A project needs `cairn fetch` after a clone. A registry that wants a sign-in can't be used yet.
 
+### 0148: giving a package
+
+**Problem.** What goes wrong when somebody publishes is mostly a slip. The settings file goes out with the rest. A small fix breaks a thousand builds. It works at home, where the package is the program, and for nobody else.
+
+**Options.** `npm publish` with a page of advice, Cairn doing all of it with a token of its own, or Cairn doing what comes before and npm the sending. The author says how big a change is, or a file with the interface does, or the two sources are compared.
+
+**Chosen.** npm sends, and keeps the sign-in. Before that the package is checked as a stranger's program has it, tested, and compared with the version that is out, by what each declares `public`. A number that says less than what changed is refused. What goes out is a list, and nothing off the list goes.
+
+**Cost.** A function that keeps its shape and does something else gets through. A key pasted into a source file goes out with it. Every package carries about 20 KB of loader for TypeScript.
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

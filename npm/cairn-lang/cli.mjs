@@ -12,8 +12,8 @@ import { constants, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { databaseAlone, databaseOf, installed, lockOf, manifests, packageFolders, projectAbove, projectWhole, readManifest, reallyWithin, within } from "./project.mjs";
-import { answer, contents, folderOf, tidy } from "./registry.mjs";
+import { databaseAlone, databaseOf, installed, lockOf, manifests, packageFolders, projectAbove, projectWhole, readManifest, realPath, reallyWithin, walk, within } from "./project.mjs";
+import { address, answer, contents, folderOf, older, packed, published, tidy } from "./registry.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -33,9 +33,14 @@ for (const stream of [process.stdout, process.stderr])
 // someone what to run: a sentence about `cairn build` keeps its name for it.
 const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |[Uu]sage: cairn |^ {7}cairn db /;
 const typed = (s) =>
-  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: |^ {7})cairn (?=check|build|run|fmt|types|new|tools|audit|test|eval|db|add|update|remove|fetch|--help)/g, "$1npx --no-install cairn ") : line));
+  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: |^ {7})cairn (?=check|build|run|fmt|types|new|tools|audit|test|eval|db|add|update|remove|fetch|publish|--help)/g, "$1npx --no-install cairn ") : line));
 // A path as the native command reports it: from where it was run, with `/`.
-const shown = (p) => relative(process.cwd(), p).split("\\").join("/") || ".";
+// The folder it was run in may have two names, by a link or by Windows' short ones
+// (`RUNNER~1`), and a package's path is always the real one.
+const shown = (p) => {
+  const [as, real] = [process.cwd(), realPath(process.cwd())].map((here) => relative(here, p).split("\\").join("/"));
+  return (real.length < as.length ? real : as) || ".";
+};
 
 // Whether a link is where `command` would write a file of its own, and says so if one is.
 const isLink = (path, command, named = path) => {
@@ -382,6 +387,86 @@ async function packages(does, args) {
   }
 }
 
+// `cairn publish` (decision 0148): the package is checked as others will see it, tested, compared
+// with its last version and packed, and then npm publishes it. What has to be so and what is said
+// is `publishing.rs`'s.
+async function publish(args) {
+  const c = await compile();
+  const asked = await c.request({ command: "publish", args });
+  if (!asked.ok) {
+    err(asked.stderr);
+    return asked.usage ? 2 : 1;
+  }
+  const above = projectAbove(".");
+  if (above === null) {
+    err(asked.none);
+    return 1;
+  }
+  const root = realpathSync(above);
+  const whole = await projectWhole(root, shown, c);
+  const files = walk(join(root, "src")).map(({ path }) => [relative(root, path).split("\\").join("/"), readFileSync(path, "utf8")]);
+  const top = readdirSync(root, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+  const project = { manifest: whole.manifest, shown: whole.shown, sources: files, top };
+  // Each step's answer, or what is in the way, which ends it.
+  const step = async (name, more) => {
+    const reply = await c.request({ command: "publish", step: name, project, args, ...more });
+    if (!reply.ok) throw new Told(reply.stderr);
+    return reply.said;
+  };
+  const made = mkdtempSync(join(tmpdir(), "cairn-publish-"));
+  try {
+    const name = await step("ready");
+    const seen = await c.request({ command: "check", project: { ...whole, asUsed: true } });
+    if (!seen.ok) throw new Told(seen.stderr);
+    if (files.every(([path]) => path === "src/main.crn")) throw new Error(asked.nothing);
+    const { ran, tests } = await testsOf(root);
+    await step("tested", { passes: ran.success === true, stderr: ran.success ? "" : (ran.stderr ?? "") });
+    const there = await published(root, name);
+    const one = await step("before", { there });
+    const said = await step("compared", one ? { version: one.version, older: await older(root, one) } : {});
+    const { reply } = await ask("build", root);
+    if (!reply.ok) throw new Told(reply.stderr);
+    const base = join(made, reply.name);
+    writeFileSync(`${base}.wasm`, reply.wasm);
+    writeFileSync(`${base}.mjs`, reply.loader);
+    writeFileSync(`${base}.d.mts`, reply.types);
+    const archive = packed(root, await step("pack", { built: reply.offers ? base : null }));
+    const words = await step("words", { packed: archive, tests, registry: address() });
+    if (asked.dry) {
+      out(typed(said + words.packed + words.dry));
+      return 0;
+    }
+    err(said + words.packed + words.question);
+    if (!asked.yes && !(await agreed(asked.nobody))) throw new Error(asked.not);
+    // On Windows npm is a script, which only a shell starts. No word has anything in it that a
+    // shell reads: `asked` and `address` refuse it.
+    const npm = spawnSync("npm", words.npm, { cwd: root, stdio: "inherit", shell: process.platform === "win32" });
+    if (npm.error) throw new Told(words.noNpm.replace("WHY", npm.error.message));
+    if (npm.status !== 0) throw new Error(words.refused);
+    out(typed(words.done));
+    return 0;
+  } catch (e) {
+    if (!(e instanceof Told)) throw e;
+    err(e.message);
+    return 1;
+  } finally {
+    rmSync(made, { recursive: true, force: true });
+  }
+}
+
+// Something that is said as it is, with no `error:` before it.
+class Told extends Error {}
+
+// What `cairn test` says of the project in `root`.
+async function testsOf(root) {
+  const { files, projects } = await testFiles([root]);
+  const c = await compile();
+  const request = { files, projects, grants: [], record: [], asked: [], json: true, docTests: true, timeout: null };
+  let ran = await c.test(request);
+  while (ran.ok && ran.pending) ran = await c.test({ ...request, ran: await runTests(ran, null) });
+  return { ran, tests: ran.ok ? JSON.parse(ran.stdout) : {} };
+}
+
 const USAGE = `cairn, from npm: the Cairn compiler as WebAssembly
 
 Start each of these with \`npx --no-install\`: \`npx cairn\` alone could fetch another project's package.
@@ -401,6 +486,7 @@ cairn add <package>[@<version>]... [--allow <capability or JavaScript file>]... 
 cairn update [<package>[@<version>]]... [--allow <capability or JavaScript file>]... [--wait <days>]
 cairn remove <package>...
 cairn fetch
+cairn publish [--dry-run] [--yes] [-- <options for npm publish>]
 cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
 cairn eval [--live[=all]] [--most <dollars>] [--yes] [--format text|json] [--timeout <seconds>] [--grant <capability>]... [--no-grants] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
 
@@ -837,6 +923,7 @@ const commands = {
   update: (args) => packages("update", args),
   remove: (args) => packages("remove", args),
   fetch: (args) => packages("fetch", args),
+  publish,
 
   async fmt(args) {
     const usage = "Usage: cairn fmt [--check] <file.crn or folder>...";

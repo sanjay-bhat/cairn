@@ -18,6 +18,11 @@ pub struct Manifest {
     /// An older one refuses the project (decision 0104).
     pub cairn: Option<String>,
     pub namespace: Option<String>,
+    /// What a package says of itself where it is published (decision 0148): what it is for, its
+    /// licence, and where its source is.
+    pub description: Option<String>,
+    pub license: Option<String>,
+    pub repository: Option<String>,
     /// `[run]`'s `grant`: the capabilities `cairn run` gives the project's program.
     pub run_grant: Vec<String>,
     /// `[run.secrets]`: each secret a run may use, by the name of the environment variable
@@ -713,7 +718,18 @@ fn grant_list(table: &str, value: &str) -> Result<Vec<String>, String> {
 /// their own. Nothing else is let pass (decision 0106): a line that is ignored looks like one
 /// that is kept to, and a misspelt one grants or limits nothing without a word.
 const TABLES: &[(&str, &[&str])] = &[
-    ("package", &["name", "namespace", "version", "cairn"]),
+    (
+        "package",
+        &[
+            "name",
+            "namespace",
+            "version",
+            "cairn",
+            "description",
+            "license",
+            "repository",
+        ],
+    ),
     ("run", &["grant"]),
     ("run.secrets", &[]),
     ("test", &["grant"]),
@@ -815,6 +831,11 @@ fn cairn_version(v: &str) -> Option<[u32; 3]> {
         *slot = part.parse().ok().filter(|_| plain)?;
     }
     Some(out)
+}
+
+/// What the files made for the project `name` are called: `urls` for `@acme/urls`.
+pub fn file_name(name: &str) -> &str {
+    name.rsplit('/').next().unwrap_or(name)
 }
 
 /// Whether this Cairn is one that a package works with which needs `least` (`0.2`). A build of
@@ -1033,7 +1054,33 @@ fn manifest_for(text: &str, this: &str, reading: &mut Range<usize>) -> Result<Ma
                 }
                 m.version = Some(v);
             }
-            ("name" | "namespace" | "version", None) => {
+            ("description", Some(v)) => {
+                let long = v.chars().count() > 300;
+                if v.trim().is_empty()
+                    || long
+                    || v.contains(['\\', '"'])
+                    || v.contains(char::is_control)
+                {
+                    return Err("`description` in `[package]` is a line that says what the package is for: at most 300 characters, without `\\` or `\"`".into());
+                }
+                m.description = Some(v);
+            }
+            ("license", Some(v)) => {
+                let plain = |c: char| c.is_ascii_alphanumeric() || "-.+() ".contains(c);
+                if v.trim().is_empty() || !v.chars().all(plain) {
+                    return Err(format!("`license` in `[package]` is a licence by its short name, like \"MIT\" or \"Apache-2.0\" (https://spdx.org/licenses), not `{v}`"));
+                }
+                m.license = Some(v);
+            }
+            ("repository", Some(v)) => {
+                let plain = |c: char| c.is_ascii_alphanumeric() || "-._~/".contains(c);
+                let rest = v.strip_prefix("https://").unwrap_or("");
+                if !rest.contains('/') || !rest.chars().all(plain) {
+                    return Err(format!("`repository` in `[package]` is where the source is, like \"https://github.com/acme/slugs\", not `{v}`"));
+                }
+                m.repository = Some(v);
+            }
+            ("name" | "namespace" | "version" | "description" | "license" | "repository", None) => {
                 return Err(format!(
                     "`{}` in `[package]` must be text in double quotes, not `{value}`",
                     key.trim()
@@ -1475,7 +1522,7 @@ mod tests {
             ),
             ("[llm]", "a name of its own"),
             ("nmae = \"q\"", "did you mean `name`?"),
-            ("license = \"MIT\"", "it has `name`, `namespace`"),
+            ("author = \"me\"", "it has `name`, `namespace`"),
             ("version = 1", "text in double quotes"),
             ("name = \"q\"", "twice"),
             ("[package]", "twice"),

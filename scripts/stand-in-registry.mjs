@@ -1,5 +1,5 @@
 // A registry on this machine that answers as npm's does, for tests of `cairn add` and its like
-// (decision 0147). It holds what it is given and nothing else.
+// (decision 0147), and `cairn publish` (0148). It holds what it is given and nothing else.
 
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -50,6 +50,18 @@ export async function registry(all) {
     // No advisory about anything.
     if (path === "/-/npm/v1/security/advisories/bulk") return request.resume().on("end", () => response.writeHead(200, { "content-type": "application/json" }).end("{}"));
     asked.push(`${request.method} ${path}`);
+    // What `npm publish` sends: the archive is an attachment, in base64.
+    if (request.method === "PUT") {
+      const parts = [];
+      return request.on("data", (d) => parts.push(d)).on("end", () => {
+        const said = JSON.parse(Buffer.concat(parts));
+        const [version, meta] = Object.entries(said.versions)[0];
+        const archive = Buffer.from(Object.values(said._attachments)[0].data, "base64");
+        if (all.some((p) => p.name === said.name && p.version === version)) return response.writeHead(403, { "content-type": "application/json" }).end('{"error":"it is there already"}');
+        all.push({ name: said.name, version, days: 0, engines: meta.engines ?? null, archive, meta, access: said.access, token: request.headers.authorization });
+        response.writeHead(201, { "content-type": "application/json" }).end('{"ok":true}');
+      });
+    }
     const answer = (status, body, type) => response.writeHead(status, { "content-type": type }).end(body);
     const packed = path.match(/^\/((?:@[^/]+\/)?[^/]+)\/-\/[^/]+-(\d+\.\d+\.\d+)\.tgz$/);
     if (packed) {
@@ -74,5 +86,5 @@ export async function registry(all) {
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   origin = `http://127.0.0.1:${server.address().port}`;
-  return { origin, asked, close: () => server.close() };
+  return { origin, asked, all, close: () => server.close() };
 }

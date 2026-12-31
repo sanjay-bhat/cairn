@@ -6915,3 +6915,14 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **The oldest version that will do, not the newest.** With that there is nothing to solve. It took a page, where a solver would have been the largest part of the milestone.
 - **"It asks for `Nothing`."** The first package tried was reported as wanting a capability called that. `uses Nothing` is how a type says that it uses none.
 - **CI found three mistakes in the last push that a quick check here hadn't:** a test of the file host that lacked a table which the loader has now, an `await` missing in npm's `cairn eval`, and npm's command calling a circle of packages "a package that wasn't read".
+
+## 2026-12-30: a package is given away
+
+- **`cairn publish`** (0148). It builds the package as a program of somebody else's would, runs its tests, compares what it offers with the version that is out, packs it and asks. npm sends it.
+- **npm tells the world where on your disk an archive was.** The first package we published, to a registry on this machine, came back with `_resolved` and the whole path of the archive in the public record. For most people that path has their name in it. Handed a folder in place of an archive, npm leaves it out. A test looks for the path and the user's name in everything that is sent.
+- **A scope can have a registry of its own in npm's settings,** and it wins over the one a command names. So a package could have been compared with one registry and sent to another. npm is told the address for the scope as well now.
+- **What is offered is read from what is written, and nothing is checked.** The older version may be one that this Cairn wouldn't build. What was hard is which additions break somebody: another case of an enum, unless it says that it may grow, and a method that every type of an interface now has to have.
+- **The guide is followed by a test,** both ways, its files saved and its output compared ([packages.md](../packages.md)). It found two lines in the wrong order, and that a line for a folder has to go before `cairn add` can put the published one there.
+- **A built project's types said a file's name natively and the project's from npm.** Two published packages that should have been the same differed by that one line. Both say the project's now.
+- **Nothing in the list of commands is "not built yet" any more.** `publish` was the last one, so the code that said so is gone.
+- **CI on the last push:** npm's command on Windows showed a package's path from the short name of the folder it ran in (`RUNNER~1`), and the native one didn't. The shorter of the two ways to write it is the one that is shown.

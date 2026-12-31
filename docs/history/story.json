@@ -5682,6 +5682,30 @@
      "sources": [
       "decision:0147"
      ]
+    },
+    {
+     "id": "d0148-the-tray",
+     "title": "What goes in the parcel",
+     "scene": "fork",
+     "caption": "A folder is about to be published for everybody. There is a settings file in it that nobody thought of.",
+     "options": [
+      {
+       "label": "Send the folder, and list what stays"
+      },
+      {
+       "label": "Send what is on the list",
+       "chosen": true
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A file that nobody thought of is left at home."
+      }
+     ],
+     "sources": [
+      "decision:0148"
+     ]
     }
    ]
   },

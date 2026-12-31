@@ -54,6 +54,14 @@ A script that runs it at night should mind the 1. It is the only one who will.
 
 `cairn fetch` is the one for CI. It gets what `cairn.lock` names and never writes to it ([chapter 6](../spec/06-modules-and-packages.md#packages-from-the-registry)).
 
+## `cairn publish`
+
+- **0** when the package is out, or with `--dry-run` when it could be.
+- **1** when something is in the way: a line missing in `cairn.toml`, an error, a failed test, a version that is out already or that says less than what changed, no answer from the registry, a no to its question or nobody there to answer it, or npm refusing it. Nothing is out then.
+- **2** when it was asked wrongly.
+
+A script says `--yes` ([how](packages.md#8-from-ci)).
+
 ## `cairn test`
 
 Every test it could run has to pass, and every file has to build. A file's evals are built and not run, and it says how many there are. A test that allows itself what this run doesn't grant is counted as not run, and is no failure. A package's own tests are left alone unless its folder is named, which is said and not counted.

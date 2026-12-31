@@ -367,6 +367,30 @@ pub fn request(input: &str) -> Reply {
             wasm: Vec::new(),
         };
     }
+    // `cairn publish` (decision 0148), step by step: what the native command does with the
+    // same words, one after the other.
+    if command == "publish" {
+        use cairn_compiler::publishing;
+        if !req.has("project") {
+            return match publishing::asked(&strings(req.get("args"))) {
+                Ok(asked) => Reply {
+                    json: publishing::told(&asked).to_json(),
+                    wasm: Vec::new(),
+                },
+                Err(why) => refuse(why),
+            };
+        }
+        return match publishing::step(&req) {
+            Ok(said) => Reply {
+                json: json::obj([("ok", true.into()), ("said", said)]).to_json(),
+                wasm: Vec::new(),
+            },
+            Err(why) => fail(format!(
+                "error: {}\n",
+                cairn_compiler::broken::shown(why.trim_end())
+            )),
+        };
+    }
     // The npm packages a project's `[modules]` pins, for the JavaScript to read what npm
     // installed of each before it asks again with `pins: true` (decision 0068).
     if command == "pins" {
@@ -481,7 +505,10 @@ pub fn request(input: &str) -> Reply {
             Ok(l) => l,
             Err(why) => return broken(why),
         };
-        let paths: Vec<String> = layout.own().map(|m| m.path.clone()).collect();
+        // A package as whoever uses it has it (decision 0148) is the first of theirs.
+        let of = usize::from(p.get("asUsed").as_bool() == Some(true));
+        let paths = layout.members.iter().filter(|m| m.package == of);
+        let paths: Vec<String> = paths.map(|m| m.path.clone()).collect();
         // Each a name, where it is from, whether npm installed it, and the package's folder where
         // that isn't the project.
         let modules: Vec<String> = layout
@@ -610,7 +637,8 @@ pub fn request(input: &str) -> Reply {
     }
     if command == "check" {
         // A package's file that doesn't build is no file of this project's, and stops it.
-        for (path, diags) in db.broken_packages() {
+        let broken = db.broken_packages().into_iter();
+        for (path, diags) in broken.filter(|(path, _)| !reported.contains(path)) {
             errors += diags.len();
             let source = SourceFile::new(path.clone(), db.text(&path).to_string());
             for d in &diags {
@@ -702,12 +730,12 @@ pub fn request(input: &str) -> Reply {
     // Whoever asks knows what its system puts between the names of a path, which can't be told
     // from here: `name` is the file's own.
     let source = match (&name, req.get("file").get("name").as_str()) {
-        (Some(n), _) => n.clone(),
+        (Some(n), _) => cairn_compiler::manifest::file_name(n).to_string(),
         (None, Some(own)) => own.to_string(),
         (None, None) => paths[0].rsplit('/').next().unwrap_or(&paths[0]).to_string(),
     };
     let stem = match &name {
-        Some(n) => n.clone(),
+        Some(n) => cairn_compiler::manifest::file_name(n).to_string(),
         None => source.trim_end_matches(".crn").to_string(),
     };
     // The declarations beside a `.crn` file name that file, which in a project isn't what the
@@ -840,13 +868,14 @@ pub fn request(input: &str) -> Reply {
             }
             Reply {
                 json: format!(
-                    "{{\"ok\":true,\"stderr\":{},\"name\":{},\"runs\":{},\"loader\":{},\"types\":{},\"forImport\":{},\"arguments\":{}{granted}}}",
+                    "{{\"ok\":true,\"stderr\":{},\"name\":{},\"runs\":{},\"loader\":{},\"types\":{},\"forImport\":{},\"offers\":{},\"arguments\":{}{granted}}}",
                     json_str(&stderr),
                     json_str(&stem),
                     codegen::has_entry(&wasm),
                     json_str(&loader),
                     json_str(&types),
                     json_str(&codegen::for_import(&wasm)),
+                    codegen::for_import_any(&wasm),
                     json_str(&cairn_compiler::testing::run_arguments(&wasm))
                 ),
                 wasm,
@@ -1336,9 +1365,27 @@ fn layout_of(
         });
         each.collect::<Result<Vec<_>, Broken>>()
     };
-    let own = files(p);
-    let used = uses(p, manifest, shown)?;
+    let mut own = files(p);
+    let mut used = uses(p, manifest, shown)?;
     let mut packages = Vec::new();
+    // The package itself, and a program that uses it (decision 0148).
+    let user;
+    let mut manifest = manifest;
+    if p.get("asUsed").as_bool() == Some(true) {
+        user = cairn_compiler::publishing::user_of(manifest);
+        packages.push(Read {
+            folder: text(p, "folder"),
+            files: std::mem::take(&mut own),
+            uses: std::mem::take(&mut used),
+            shown: shown.to_string(),
+            manifest: cairn_compiler::manifest::read(&text(p, "manifest"), shown)?,
+        });
+        used.push(Used {
+            line: user.dependencies[0].clone(),
+            folder: text(p, "folder"),
+        });
+        manifest = &user;
+    }
     for one in p.get("packages").as_array() {
         let shown = text(one, "shown");
         // One from the registry is what the lock says, to the byte (decision 0147).

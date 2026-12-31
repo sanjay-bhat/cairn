@@ -23,6 +23,7 @@ mod lsp;
 mod mcp;
 mod packages_cmd;
 mod project;
+mod publish_cmd;
 mod snippet;
 mod sourcemap;
 mod stuck;
@@ -32,66 +33,52 @@ mod why;
 use cairn_compiler::VERSION;
 
 /// Every planned command and the phase that implements it.
-const COMMANDS: &[(&str, &str, u8)] = &[
+const COMMANDS: &[(&str, &str)] = &[
     (
         "check",
         "Check files for errors, and that they build, writing nothing",
-        1,
     ),
-    ("build", "Compile a program to WebAssembly", 1),
-    ("run", "Build and run a program", 1),
-    ("fmt", "Format source files (one style, no options)", 3),
-    ("fix", "Apply every fix the compiler is certain of", 4),
-    ("why", "Show the chains of calls that need a capability", 4),
+    ("build", "Compile a program to WebAssembly"),
+    ("run", "Build and run a program"),
+    ("fmt", "Format source files (one style, no options)"),
+    ("fix", "Apply every fix the compiler is certain of"),
+    ("why", "Show the chains of calls that need a capability"),
     (
         "new",
         "Make a project from a starter (`cairn new edge my-worker`)",
-        4,
     ),
     (
         "audit",
         "Check pinned npm packages against npm's advisories (from npm)",
-        4,
     ),
     (
         "init",
         "Write a project's notes for coding agents (`cairn init --agent`)",
-        4,
     ),
     (
         "tools",
         "Turn a server's tool list into Cairn declarations (`cairn tools tracker tools.json`)",
-        5,
     ),
     (
         "types",
         "Write the types TypeScript reads for a file's functions",
-        4,
     ),
     (
         "db",
         "Apply a project's migrations, copy its database, find its slow queries",
-        6,
     ),
-    ("test", "Run test blocks", 3),
-    ("lsp", "Run the language server, for editors", 3),
-    ("mcp", "Run the MCP server, for coding agents", 3),
+    ("test", "Run test blocks"),
+    ("lsp", "Run the language server, for editors"),
+    ("mcp", "Run the MCP server, for coding agents"),
     (
         "eval",
         "Run eval blocks against recorded or live model calls",
-        7,
     ),
-    ("add", "Add a package from npm's registry", 8),
-    ("update", "Take newer versions of a project's packages", 8),
-    ("remove", "Take a package out of a project", 8),
-    ("fetch", "Get the packages that `cairn.lock` lists", 8),
-    ("publish", "Publish a package to npm's registry", 8),
-];
-
-/// Commands that work today.
-const AVAILABLE: &[&str] = &[
-    "check", "build", "run", "test", "db", "fmt", "fix", "why", "new", "init", "audit", "tools",
-    "types", "lsp", "mcp", "eval", "add", "update", "remove", "fetch",
+    ("add", "Add a package from npm's registry"),
+    ("update", "Take newer versions of a project's packages"),
+    ("remove", "Take a package out of a project"),
+    ("fetch", "Get the packages that `cairn.lock` lists"),
+    ("publish", "Publish a package to npm's registry"),
 ];
 
 /// What a command printed and how it ended, so tests can check it without a process.
@@ -133,8 +120,8 @@ impl Outcome {
 
 fn usage() -> String {
     let mut out = format!("cairn {VERSION}\n\nUsage: cairn <command> [args]\n\nCommands:\n");
-    // Only what there is: v0.1 promises the commands listed here (docs/promises.md).
-    for (name, help, _) in COMMANDS.iter().filter(|c| AVAILABLE.contains(&c.0)) {
+    // v0.1 promises the commands listed here (docs/promises.md).
+    for (name, help) in COMMANDS {
         out.push_str(&format!("  {name:<8} {help}\n"));
     }
     out.push_str(
@@ -157,14 +144,13 @@ fn usage() -> String {
     for does in cairn_compiler::fetching::Does::ALL {
         out.push_str(&format!("{}\n", does.usage()));
     }
+    out.push_str(&format!("{}\n", cairn_compiler::publishing::USAGE));
     out
 }
 
 /// `cairn run --help`: that command's own lines, and what `run`'s options mean.
 fn usage_of(command: &str) -> Option<String> {
-    let (_, help, _) = COMMANDS
-        .iter()
-        .find(|(name, _, _)| *name == command && AVAILABLE.contains(name))?;
+    let (_, help) = COMMANDS.iter().find(|(name, _)| *name == command)?;
     let mut out = format!("cairn {command}: {help}\n\n");
     let start = format!("cairn {command} ");
     for line in usage().lines().filter(|l| l.starts_with(&start)) {
@@ -220,6 +206,7 @@ fn run(args: &[String]) -> Outcome {
             let does = Does::ALL.into_iter().find(|d| d.name() == name);
             packages_cmd::packages_command(does.unwrap_or(Does::Fetch), &args[1..])
         }
+        Some("publish") => publish_cmd::publish_command(&args[1..]),
         // Run from `main`, which hands it the real input and output; here there's only
         // what to say when it's asked for with something extra.
         Some("lsp") => Outcome::usage(
@@ -228,14 +215,9 @@ fn run(args: &[String]) -> Outcome {
         Some("mcp") => Outcome::usage(
             "error: `cairn mcp` takes only `--root <folder>` (the folder it may read files and run tests in; without it, the folder it was started in): a coding agent starts it and talks to it over standard input and output".into(),
         ),
-        Some(cmd) => match COMMANDS.iter().find(|(name, _, _)| *name == cmd) {
-            Some((name, _, phase)) => Outcome::usage(format!(
-                "error: `cairn {name}` isn't implemented yet. It arrives in Phase {phase} of the roadmap (docs/roadmap.html)."
-            )),
-            None => Outcome::usage(format!(
-                "error: unknown command `{cmd}`. Run `cairn --help` to see the commands."
-            )),
-        },
+        Some(cmd) => Outcome::usage(format!(
+            "error: unknown command `{cmd}`. Run `cairn --help` to see the commands."
+        )),
     }
 }
 
@@ -352,6 +334,15 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
     } else {
         w.round(&o, read)
     }
+}
+
+/// `cairn check` of files that somebody has found already.
+fn check_once(o: &CheckOptions) -> Outcome {
+    let mut w = Watcher::default();
+    if let Some(layout) = o.layout.clone() {
+        w.db.set_project(layout);
+    }
+    w.round(o, &|path| std::fs::read_to_string(path))
 }
 
 /// `cairn new <starter> <folder>`: a project from one of the starters (decisions 0049 and
@@ -784,7 +775,8 @@ impl Watcher {
             }
         }
         // A package's file that doesn't build is no file of this project's, and stops it.
-        for (path, diags) in self.db.broken_packages() {
+        let broken = self.db.broken_packages().into_iter();
+        for (path, diags) in broken.filter(|(path, _)| !o.files.contains(path)) {
             errors += diags.len();
             let source = SourceFile::new(path.clone(), self.db.text(&path).to_string());
             for d in &diags {
@@ -1599,7 +1591,14 @@ fn build_command(args: &[String]) -> Outcome {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
-    let wasm_path = match (&o.out, project::of_file(Path::new(&o.file))) {
+    let of = project::of_file(Path::new(&o.file));
+    // What the declarations say they are from: the project, or the file.
+    let mut o = o;
+    let source = match &of {
+        Ok(Some((found, _))) => found.name.clone(),
+        _ => o.file.clone(),
+    };
+    let wasm_path = match (&o.out, of) {
         (Some(p), _) => PathBuf::from(p),
         // A project's module goes in the project's folder, under the package's name.
         (None, Ok(Some((found, member)))) => {
@@ -1617,11 +1616,13 @@ fn build_command(args: &[String]) -> Outcome {
             for _ in 0..below {
                 dir.pop();
             }
-            dir.join(format!("{}.wasm", found.name))
+            let name = cairn_compiler::manifest::file_name(&found.name);
+            dir.join(format!("{name}.wasm"))
         }
         (None, _) => Path::new(&o.file).with_extension("wasm"),
     };
     let docs = docs_of(&o.file, &text);
+    o.file = source;
     match write_program(&wasm, &wasm_path, &o, &docs, &mut notes) {
         Ok(loader) => {
             let size = std::fs::metadata(&wasm_path).map_or(0, |m| m.len());
@@ -2433,11 +2434,10 @@ mod tests {
     }
 
     #[test]
-    fn help_lists_every_command_there_is_and_no_other() {
-        let help = run(&args(&[])).stdout;
-        for (name, _, _) in COMMANDS {
-            let listed = help.lines().any(|l| l.starts_with(&format!("  {name} ")));
-            assert_eq!(listed, AVAILABLE.contains(name), "`{name}`");
+    fn help_lists_only_commands_that_there_are() {
+        for (name, _) in COMMANDS {
+            let out = run(&args(&[name, "--no-such-option"]));
+            assert!(!out.stderr.contains("unknown command"), "`{name}`");
         }
     }
 
@@ -2515,7 +2515,7 @@ mod tests {
         let (good, bad) = (good.to_str().unwrap(), bad.to_str().unwrap());
         for (line, code) in [
             (vec!["nosuch"], 2),
-            (vec!["publish"], 2),
+            (vec!["publish", "slugs"], 2),
             (vec!["add"], 2),
             (vec!["add", "slugs@latest"], 2),
             (vec!["eval", "--yes"], 2),
@@ -2549,11 +2549,7 @@ mod tests {
     }
 
     #[test]
-    fn planned_command_names_its_phase() {
-        let out = run(&args(&["publish"]));
-        assert!(!out.success);
-        assert!(out.stderr.contains("Phase 8"), "{}", out.stderr);
-        // `cairn fmt` rewrites files, so it wants to be told which.
+    fn fmt_wants_to_be_told_which_files() {
         let out = run(&args(&["fmt"]));
         assert!(
             !out.success && out.stderr.contains("Usage: cairn fmt"),

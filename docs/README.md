@@ -11,6 +11,7 @@ In the order they are worth reading. Every page is on the website under <https:/
 | [A program that remembers](database.md) | A web service with a database, from an empty folder: tables, tests, changing a table, backups |
 | [Cairn for people who know TypeScript or C#](language.md) | The language in one page: what you would write, and what Cairn writes |
 | [Playground](https://cairnlang.ing/play/) | The compiler in your browser, with nothing to install |
+| [Packages](packages.md) | Write one, use it, publish it, change it without breaking anybody, and take somebody else's without trusting them |
 | [Sample programs](../examples/) | Whole programs, from hello world to a chat server, each with its tests |
 
 ## Look it up

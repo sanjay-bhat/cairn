@@ -338,6 +338,11 @@ pub fn left_out(wasm: &[u8]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Whether JavaScript can import anything of a program.
+pub fn for_import_any(wasm: &[u8]) -> bool {
+    exports_lines(wasm).len() > 1
+}
+
 /// What `cairn build` says of a program with nothing to run: what it is for, and which of
 /// its `public` functions JavaScript can't have.
 pub fn for_import(wasm: &[u8]) -> String {

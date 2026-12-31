@@ -132,7 +132,7 @@ fn write(asked: &Asked, root: &Path, w: &World, done: Done) -> Result<String, St
 
 /// Has Node call `function` of `registry.mjs` with the program's folder and `given`, and
 /// gives back what it answered.
-fn node(root: &Path, function: &str, given: &str) -> Result<String, String> {
+pub fn node(root: &Path, function: &str, given: &str) -> Result<String, String> {
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
     let needs = "This command needs Node.js 22 or later (https://nodejs.org), which asks npm's registry for it.";
     if let Some(problem) = node_problem(&node, needs) {
@@ -160,4 +160,14 @@ fn node(root: &Path, function: &str, given: &str) -> Result<String, String> {
         true => Ok(String::from_utf8_lossy(&done.stdout).into_owned()),
         false => Err(String::from_utf8_lossy(&done.stderr).into_owned()),
     }
+}
+
+/// The text of every file under a package's `src`, by its path from the folder.
+pub fn sources_of(root: &Path) -> std::io::Result<Vec<(String, String)>> {
+    let files = project::sources_in(root);
+    let each = files.into_iter().map(|at| {
+        let text = inside::read(root, &at)?;
+        Ok((project::relative(root, &at), text))
+    });
+    each.collect()
 }

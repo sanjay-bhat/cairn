@@ -161,7 +161,8 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 | **What a run did, and what it cost:** `cairn run --trace calls.jsonl` writes a line for each call of a model, a tool, the database, an address or a file, with nothing in it that anybody asked, was answered or saved ([how](spec/07-runtime.md#what-a-run-did)) | |
 | Tests, in the file with the code or beside it | |
 | **Evals:** a prompt scored over a file of examples, free in CI from recorded answers; asking the model again says what changed, and whether it is more than chance ([how](spec/05-ai.md#evals)). And tests in which the model has been taken over ([how](spec/05-ai.md#a-model-that-was-taken-over)) | Evals tried on one real model, Claude Haiku 5.5: 100 calls, just over a cent ([what it found](docs/decisions/0134-evals.md#how-we-know)) |
-| `async` and `await`, tasks that can't outlive their owner, streams | Later: packages (Phase 8) |
+| `async` and `await`, tasks that can't outlive their owner, streams | |
+| **Packages:** use a stranger's code without trusting the stranger. It may do what your line for it says, and nothing else, and an update that wants more has to ask ([how](docs/packages.md)) | None on npm yet: the first will be yours |
 | `uses` checked by the compiler; a host gives a program only what it granted, down to which hosts it may reach and which keys it may send without reading | |
 | HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | |
 | Calling JavaScript through checked `extern` bindings, TypeScript types, [`cairn-lang` on npm](https://www.npmjs.com/package/cairn-lang) and a Vite plugin | |

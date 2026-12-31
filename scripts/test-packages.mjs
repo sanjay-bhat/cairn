@@ -1,4 +1,5 @@
-// `cairn add`, `update`, `remove` and `fetch` (decision 0147), from a registry on this machine:
+// `cairn add`, `update`, `remove` and `fetch` (decision 0147) and `cairn publish` (0148), from and
+// to a registry on this machine:
 // what they write and say, natively and from npm, and what they refuse. The two commands do the
 // same work side by side and have to say the same.
 //
@@ -10,7 +11,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { unpacked } from "../npm/cairn-lang/registry.mjs";
@@ -80,6 +81,9 @@ async function shop(main, manifest = '[package]\nname = "shop"\n') {
     dirs: () => each((p) => p.dir),
     put: (path, body) => each((p) => p.put(path, body)),
     remove: (path) => each((p) => rmSync(join(p.dir, path), { recursive: true, force: true })),
+    // What npm needs to take somebody for signed in, in the project's own `.npmrc`.
+    signIn: (more = "") => each((p) => p.put(".npmrc", `//${new URL(p.npm.origin).host}/:_authToken=stand-in\n${more}`)),
+    sent: () => each((p) => p.npm.all.at(-1)),
     link: (path, to) => each((p) => symlinkSync(to, join(p.dir, path))),
     read: (path) => same(text(path), path),
     list: (path) => same(each((p) => (existsSync(join(p.dir, path)) ? readdirSync(join(p.dir, path)).sort().join(" ") : null)), path),
@@ -283,6 +287,177 @@ test("a package that is a folder may name one from the registry", async () => {
   has(await s.run("add getter@1.0.0"), "0 Added getter 1.0.0", "With it: slugs 1.0.0", "for `mine/cairn.toml`");
   assert.equal(await s.run("run"), "0 a-ba-b\n");
   s.close();
+});
+
+// A package of one's own, that npm may publish to the registry here.
+const MINE = '[package]\nname = "slugs"\nversion = "2.1.0"\ndescription = "Titles as web addresses"\nlicense = "MIT"\n';
+const SHOWN = `/// A title as an address has it.
+///
+/// \`\`\`cairn
+/// Assert.Equal(Slug("A B"), "a-b");
+/// \`\`\`
+${SLUG}`;
+async function maker(manifest = MINE, code = SHOWN) {
+  const s = await shop("Console.Print(1);\n", manifest);
+  s.put("src/a.crn", code);
+  s.signIn();
+  return s;
+}
+
+test("a package is checked, tested, packed and published, and then somebody uses it", async () => {
+  const s = await maker();
+  s.put("README.md", "# slugs\n");
+  s.put("LICENSE", "MIT\n");
+  for (const own of [".env", "notes.txt", "tests/a.crn", "data/customers.csv", "package.json"]) s.put(own, own === "package.json" ? '{"name":"mine","scripts":{"prepublishOnly":"exit 1"}}' : "");
+  const files = "LICENSE README.md cairn.toml dist/slugs.d.mts dist/slugs.mjs dist/slugs.wasm package.json src/a.crn".split(" ");
+  const dry = await s.run("publish --dry-run");
+  has(dry, "0 slugs 2.1.0, after 2.0.0.", "What it offers is as it was", "It asks for nothing", "Its tests pass: 1", `KB packed:\n${files.map((f) => `    ${f}\n`).join("")}Nothing was published`);
+  has(await s.run("publish"), "1 ", "for everybody to read", "nobody here to ask: `--yes`", "error: nothing was published");
+  assert.ok(!s.asked().includes("PUT"));
+  has(await s.run("publish --yes -- --tag=next"), "0 ", "slugs 2.1.0 is on REGISTRY", "`cairn add slugs@2.1.0` takes it now");
+  assert.ok(s.asked().endsWith("PUT /slugs"));
+  for (const { archive, meta, access } of s.sent()) {
+    assert.deepEqual([...unpacked(archive).keys()].sort(), files);
+    assert.equal(access, "public");
+    assert.deepEqual(meta.exports, { ".": { types: "./dist/slugs.d.mts", default: "./dist/slugs.mjs" } });
+    assert.deepEqual([meta.name, meta.version, meta.description, meta.license, meta.engines, meta.scripts], ["slugs", "2.1.0", "Titles as web addresses", "MIT", { cairn: ">=0.2" }, undefined]);
+    // Nobody reads there where on somebody's disk it was, or who they are.
+    for (const private_ of [scratch, userInfo().username, "_resolved", "_npmUser"]) assert.ok(!JSON.stringify(meta).includes(private_), private_);
+  }
+  has(await s.run("publish --yes"), "1 error: `slugs` 2.1.0 is out already", "The last is 2.1.0");
+  s.put("cairn.toml", '[package]\nname = "shop"\n');
+  s.remove("src/a.crn");
+  s.put("src/main.crn", 'using Slugs;\n\nConsole.Print(Slug("Hello World"));\n');
+  has(await s.run("add slugs@2.1.0"), "0 Added slugs 2.1.0");
+  assert.equal(await s.run("run"), "0 hello-world\n");
+  s.close();
+});
+
+test("what is in the way of publishing is said before anything is out", async () => {
+  const s = await maker('[package]\nname = "Slugs"\nnamespace = "Words"\n\n[dependencies]\nnear = { path = "../near" }\n');
+  has(await s.run("publish"), "1 error: cairn.toml isn't one that can be published:", "can't be a package's name on npm", "it has no version", "it doesn't say what it is for", "it has no licence", "`near` under `[dependencies]` is a folder of yours");
+  s.put("cairn.toml", MINE);
+  s.put("src/a.crn", SHOWN.replace("a-b", "a_b"));
+  has(await s.run("publish --yes"), "1 error: its tests don't pass", "`cairn test` says which");
+  s.put("src/a.crn", SHOWN.replace("public ", ""));
+  has(await s.run("publish --yes"), "1 error: `slugs` offers nothing");
+  s.remove("src/a.crn");
+  has(await s.run("publish --yes"), "1 error: it has no `.crn` files under `src/` but the program's own");
+  // Its own program may have any permission of its own; what others get is under its name.
+  s.put("src/a.crn", `public capability Pay.Send : Net;\n\n${SHOWN}`);
+  has(await s.run("publish --yes"), "1 ", "error[C0279]", "src/a.crn");
+  s.put("src/a.crn", SHOWN);
+  for (const [line, says] of [
+    ["publish slugs", "doesn't take `slugs`"],
+    ["publish -- --registry=http://x.test", "CAIRN_NPM_REGISTRY"],
+    ["publish -- a;b", "can't be handed to npm"],
+  ]) has(await s.run(line), "2 error: ", says);
+  assert.ok(!s.asked().includes("PUT"));
+  // npm's own refusal is npm's to say.
+  s.put(".npmrc", "");
+  has(await s.alone("native", "publish --yes"), "npm error code ENEEDAUTH", "error: npm didn't publish it, and says why above");
+  s.close();
+  const none = await shop("");
+  none.remove("cairn.toml");
+  has(await none.run("publish"), "1 error: there is no `cairn.toml` here");
+  none.close();
+});
+
+test("a new version's number says what it does to whoever uses it", async () => {
+  const s = await maker(MINE.replace("2.1.0", "2.0.1"));
+  const at = (version, code) => (s.put("cairn.toml", MINE.replace("2.1.0", version)), s.put("src/a.crn", code), s.run("publish --dry-run"));
+  has(await at("2.0.1", SHOWN), "0 slugs 2.0.1, after 2.0.0", "What it offers is as it was");
+  const more = `${SHOWN}\npublic string Title(string s) => s;\n`;
+  has(await at("2.0.1", more), "1 error: `slugs` 2.0.1 has to be 2.1.0 or later", "this is there to use now, and wasn't", "Title");
+  has(await at("2.1.0", more), "0 slugs 2.1.0", "New: ", "Title");
+  const other = SHOWN.replace("string s)", "string s, string by)");
+  has(await at("2.1.0", other.replace('Slug("A B")', 'Slug("A B", "")')), "1 error: `slugs` 2.1.0 has to be 3.0.0 or later", "this can break whoever uses it", "Slug");
+  has(await at("3.0.0", other.replace('Slug("A B")', 'Slug("A B", "")')), "0 slugs 3.0.0, after 2.0.0", "Changed: ");
+  // A fix of an old one is held to the one before it, not to the last.
+  has(await at("1.2.1", SHOWN), "0 slugs 1.2.1, after 1.2.0");
+  has(await at("2.1.0", `${GET}\n${SHOWN}`), "0 slugs 2.1.0", "It asks for Net (in Get)", "That is more than before: Net. Whoever updates has to say yes to it first");
+  s.close();
+});
+
+test("a package brings its JavaScript and what that imports, and no other", async () => {
+  const s = await maker('[package]\nname = "@acme/shapes"\nversion = "0.1.0"\ndescription = "Areas"\nlicense = "MIT"\nrepository = "https://github.com/acme/shapes"\n\n[modules]\nshapes = "./js/shapes.mjs"\n', '[Js("area", module: "shapes")]\npublic extern double Area(double r) uses Clock;\n');
+  s.put("js/shapes.mjs", 'import { square } from "./lib/square.mjs";\nexport const area = (r) => square(r) * 3;\n');
+  s.put("js/lib/square.mjs", "export const square = (r) => r * r;\n");
+  s.put("js/other.mjs", "");
+  // Whatever npm is told of the scope elsewhere, it goes where it was said to go.
+  s.signIn("@acme:registry=http://127.0.0.1:9/\n");
+  has(await s.run("publish --yes"), "0 ", "@acme/shapes 0.1.0, its first version", "It asks for Clock (in Area)", "It brings JavaScript, `./js/shapes.mjs`, which Cairn can hold to nothing", "It has no tests", "It has no README.md", "TypeScript can't use it");
+  for (const { archive, meta } of s.sent()) {
+    const names = [...unpacked(archive).keys()].sort();
+    assert.deepEqual(names, "cairn.toml js/lib/square.mjs js/shapes.mjs package.json src/a.crn".split(" "));
+    assert.match(meta.repository.url, /^git\+https:\/\/github\.com\/acme\/shapes/);
+  }
+  s.put("cairn.toml", '[package]\nname = "shop"\n');
+  s.remove("src/a.crn");
+  s.remove("js");
+  s.put("src/main.crn", "using Acme.Shapes;\nuses Clock;\n\nConsole.Print(Area(2.0));\n");
+  has(await s.run("add @acme/shapes@0.1.0 --allow Clock --allow ./js/shapes.mjs"), "0 Added @acme/shapes 0.1.0");
+  assert.equal(await s.run("run --grant Clock"), "0 12\n");
+  s.close();
+  const out = await maker(MINE + '\n[modules]\na = "./a.mjs"\n');
+  out.put("a.mjs", 'import "../elsewhere.mjs";\n');
+  has(await out.run("publish --yes"), "1 error: `a.mjs` imports `../elsewhere.mjs`, which isn't in the project");
+  out.put("a.mjs", 'import "./.secrets/key.mjs";\n');
+  out.put(".secrets/key.mjs", "");
+  has(await out.run("publish --yes"), "1 error: `a.mjs` imports `.secrets/key.mjs`, which is in a hidden folder");
+  out.close();
+});
+
+// The page that says how, followed as it is written: its files saved, its commands run, and what
+// they print held to what it says.
+test("docs/packages.md, followed to the end", async () => {
+  const page = readFileSync(join(root, "docs/packages.md"), "utf8");
+  for (const [way, [command, ...first]] of Object.entries(WAYS)) {
+    const dir = mkdtempSync(join(scratch, `page-${way}-`));
+    const npm = await registry([]);
+    const env = { ...process.env, CAIRN_NPM_REGISTRY: npm.origin };
+    const run = (words, at) =>
+      new Promise((done) => {
+        const child = spawn(command, [...first, ...words], { cwd: join(dir, at), env });
+        let said = "";
+        for (const s of [child.stdout, child.stderr]) s.setEncoding("utf8").on("data", (d) => (said += d));
+        child.on("close", (code) => done({ code, said }));
+      });
+    const put = (path, text, flag) => (mkdirSync(dirname(join(dir, path)), { recursive: true }), writeFileSync(join(dir, path), text, { flag }));
+    let printed = "";
+    let steps = 0;
+    for (const [, info, text] of page.matchAll(/^```\w+ ((?:file=|append=|run in=|output)\S*(?: in=\S+)?)\n([\s\S]*?)^```$/gm)) {
+      steps += 1;
+      const at = info.slice(info.indexOf("=") + 1);
+      if (info.startsWith("file=")) put(at, text);
+      else if (info.startsWith("append=")) {
+        // The version that the page has published by now, by `cairn publish`.
+        put("slugs/.npmrc", `//${new URL(npm.origin).host}/:_authToken=stand-in\n`);
+        assert.equal((await run(["publish", "--yes"], "slugs")).code, 0);
+        put(at, text, "a");
+      } else if (info === "output") assert.equal(...[printed, text].map((t) => t.replace(/\d+ KB/, "KB")), `${way}: what the page says it prints`);
+      else {
+        const { code, said } = await run(text.trim().split(" ").slice(1), at);
+        assert.equal(code, 0, `${way}: ${text}${said}`);
+        printed = said;
+      }
+    }
+    assert.equal(steps, 15, "how many blocks of the page are followed");
+    // Step 5, in words there.
+    const toml = readFileSync(join(dir, "slugs/cairn.toml"), "utf8");
+    const code = readFileSync(join(dir, "slugs/src/slugs.crn"), "utf8");
+    put("slugs/cairn.toml", toml.replace("0.1.0", "0.1.1"));
+    const more = await run(["publish", "--yes"], "slugs");
+    const news = /what is new: `` (New: .*?) ``/.exec(page)[1];
+    has(more.said, "slugs 0.1.1, after 0.1.0.", news);
+    put("slugs/cairn.toml", toml.replace("0.1.0", "0.1.2"));
+    put("slugs/src/slugs.crn", code.replace("Slug(string title) => Dashed(title.ToLower())", 'Slug(string title, string between) => Dashed(title.ToLower())').replace('Slug("Hello World")', 'Slug("Hello World", "")').replace("{Slug(part)}/{Slug(title)}", '{Slug(part, "")}/{Slug(title, "")}'));
+    has((await run(["publish", "--yes"], "slugs")).said, /```text\n(error: `slugs` 0\.1\.2[\s\S]*?)```/.exec(page)[1]);
+    // Step 7: the package as npm puts it there.
+    for (const [path, body] of unpacked(npm.all[0].archive)) put(`web/node_modules/slugs/${path}`, body);
+    assert.equal(execFileSync(process.execPath, ["main.mjs"], { cwd: join(dir, "web"), encoding: "utf8" }), "nine-lives-of-a-cat\n");
+    npm.close();
+  }
 });
 
 test("an archive can only hold a package's plain files", () => {

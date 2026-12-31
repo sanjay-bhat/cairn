@@ -164,6 +164,13 @@ pub fn relative(from: &Path, to: &Path) -> String {
     out.to_string_lossy().replace('\\', "/")
 }
 
+/// Every `.crn` file under the `src` of the project in `root`.
+pub fn sources_in(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    walk(&root.join("src"), &mut Vec::new(), &mut out);
+    out.into_iter().map(|(_, path)| path).collect()
+}
+
 /// Every `.crn` file under `dir`, with the folders between `dir` and it.
 fn walk(dir: &Path, folders: &mut Vec<String>, out: &mut Vec<(Vec<String>, PathBuf)>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -481,12 +488,22 @@ fn packages_of(
 /// The project whose `cairn.toml` is in `root`: its manifest, and its files in the order
 /// that numbers them, its packages' after its own.
 pub fn load(root: &Path) -> Result<Found, Broken> {
+    load_with(root, false)
+}
+
+/// The project as another that uses it as a package sees it (decision 0148): its own files are a
+/// package's, and the program is one that does nothing.
+pub fn load_as_used(root: &Path) -> Result<Found, Broken> {
+    load_with(root, true)
+}
+
+fn load_with(root: &Path, as_used: bool) -> Result<Found, Broken> {
     let root = std::fs::canonicalize(root).map_err(|e| {
         let shown = root.display().to_string();
         Broken::new(&shown, format!("can't read {shown}: {e}"))
     })?;
     let cwd = here(&root);
-    let (m, shown, found) = read_folder(&root, &cwd)?;
+    let (mut m, shown, mut found) = read_folder(&root, &cwd)?;
     // A project without packages has no lock, or one that says nothing of it.
     let lock = match m.dependencies.is_empty() {
         true => None,
@@ -500,7 +517,17 @@ pub fn load(root: &Path) -> Result<Found, Broken> {
         lock: lock.map(read).transpose()?,
         held: RefCell::default(),
     };
-    let uses = program.folders_of(&m, &root, &shown)?;
+    let uses = match as_used {
+        false => program.folders_of(&m, &root, &shown)?,
+        true => {
+            m = cairn_compiler::publishing::user_of(&m);
+            found.clear();
+            vec![Used {
+                line: m.dependencies[0].clone(),
+                folder: root.to_string_lossy().into_owned(),
+            }]
+        }
+    };
     let packages = packages_of(&program, &uses, &cwd)?;
     let lock = program.lock;
     let layout = cairn_compiler::manifest::layout(&m, found, &shown)?;

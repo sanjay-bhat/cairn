@@ -59,7 +59,7 @@ fn run(options: &Options, once: &mut super::test_cmd::Once) -> Result<(Results, 
 
 /// Whether the person at the terminal says yes. With nobody there it is no: a script that
 /// means it says `--yes`.
-fn agreed() -> bool {
+pub fn agreed() -> bool {
     if !std::io::stdin().is_terminal() {
         eprint!("{}", evals::NOBODY);
         return false;

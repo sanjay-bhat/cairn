@@ -210,9 +210,9 @@ struct Wanted {
 /// What a package's code asks for: each capability with the functions that use it, and its
 /// JavaScript.
 #[derive(Default)]
-struct Asks {
-    uses: BTreeMap<String, Vec<String>>,
-    modules: Vec<String>,
+pub(crate) struct Asks {
+    pub(crate) uses: BTreeMap<String, Vec<String>>,
+    pub(crate) modules: Vec<String>,
 }
 
 type Chosen = BTreeMap<String, Version>;
@@ -835,7 +835,7 @@ fn read_theirs(there: &Folder, name: &str, version: Version, by: &str) -> Result
 /// What a package's files say they use, whether or not anybody allows it. Read from each
 /// `uses`, so nothing has to be compiled, and nothing in a package can hide one: a function
 /// that uses more than it says doesn't compile.
-fn asks_of(there: &Folder, m: &Manifest, name: &str) -> Result<Asks, String> {
+pub(crate) fn asks_of(there: &Folder, m: &Manifest, name: &str) -> Result<Asks, String> {
     let mut asks = Asks::default();
     let mut own: BTreeMap<String, String> = BTreeMap::new();
     let mut found: Vec<(String, String)> = Vec::new();
@@ -933,7 +933,7 @@ fn as_line(one: &str) -> String {
 }
 
 /// `Net (in Charge, Refund and 3 more)`
-fn with_places(one: &str, asks: &Asks) -> String {
+pub(crate) fn with_places(one: &str, asks: &Asks) -> String {
     let Some(by) = asks.uses.get(one) else {
         return format!("the JavaScript `{one}`");
     };
@@ -948,7 +948,7 @@ fn with_places(one: &str, asks: &Asks) -> String {
     }
 }
 
-fn listed(all: &[&str]) -> String {
+pub(crate) fn listed(all: &[&str]) -> String {
     match all {
         [] => String::new(),
         [one] => one.to_string(),
@@ -1154,19 +1154,24 @@ fn take_out(text: &mut String, name: &str) {
 /// What the registry says, as `registry.mjs` has it: `{"slugs": [{"version": "1.0.0", ...}]}`.
 pub fn told(w: &mut World, versions: &Value) {
     for (name, all) in versions.as_obj().unwrap_or(&[]) {
-        let each = all.as_array().iter().filter_map(|p| {
-            let text = |k: &str| p.get(k).as_str().map(str::to_string);
-            Some(Published {
-                version: Version::read(p.get("version").as_str()?)?,
-                at: i64::from(p.get("at").as_u32()?),
-                integrity: text("integrity").unwrap_or_default(),
-                archive: text("archive").unwrap_or_default(),
-                needs: text("needs"),
-                deprecated: p.get("deprecated").as_bool() == Some(true),
-            })
-        });
-        w.registry.insert(name.clone(), each.collect());
+        w.registry.insert(name.clone(), published(all));
     }
+}
+
+/// The versions of one package.
+pub fn published(all: &Value) -> Vec<Published> {
+    let each = all.as_array().iter().filter_map(|p| {
+        let text = |k: &str| p.get(k).as_str().map(str::to_string);
+        Some(Published {
+            version: Version::read(p.get("version").as_str()?)?,
+            at: i64::from(p.get("at").as_u32()?),
+            integrity: text("integrity").unwrap_or_default(),
+            archive: text("archive").unwrap_or_default(),
+            needs: text("needs"),
+            deprecated: p.get("deprecated").as_bool() == Some(true),
+        })
+    });
+    each.collect()
 }
 
 /// What npm's command knows so far, which it sends whole with every request.

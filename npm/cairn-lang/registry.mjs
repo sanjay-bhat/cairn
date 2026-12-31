@@ -1,5 +1,5 @@
 // npm's registry, for `cairn add`, `update` and `fetch` (decision 0147): what versions a package
-// has, and an archive unpacked into a folder. What to ask for and what to make of it is the
+// has, and an archive unpacked into a folder; and an archive packed for `cairn publish` (0148). What to ask for and what to make of it is the
 // compiler's (`fetching.rs`); this reaches the network and the disk. The native command hands
 // this file to Node, and npm's `cairn` imports it.
 //
@@ -7,8 +7,8 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { dirname, join, posix } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 const FOLDER = join(".cairn", "packages");
 
@@ -161,7 +161,28 @@ const plain = (name) => name.replace(/[^\x20-\x7e]|`/g, "?").slice(0, 200);
 
 // Gets one archive, holds it to its hash and puts its files where a package of that name and
 // version goes. `root` is the program's folder.
-export async function get(root, { name, version, integrity, archive }) {
+export async function get(root, one) {
+  const { name, version } = one;
+  const files = await downloaded(one);
+  const to = join(root, FOLDER, `${name}@${version}`);
+  place(root, [".cairn", FOLDER, dirname(to.slice(root.length + 1))]);
+  const made = mkdtempSync(join(root, FOLDER, ".new-"));
+  try {
+    for (const [path, body] of files) {
+      const at = join(made, ...path.split("/"));
+      mkdirSync(dirname(at), { recursive: true });
+      writeFileSync(at, body, { flag: "wx" });
+    }
+    rmSync(to, { recursive: true, force: true });
+    mkdirSync(dirname(to), { recursive: true });
+    renameSync(made, to);
+  } finally {
+    rmSync(made, { recursive: true, force: true });
+  }
+}
+
+// The files of one archive, held to its hash.
+async function downloaded({ name, version, integrity, archive }) {
   const from = registry();
   const url = archive || `${from}/${inAddress(name).replace("%2F", "/")}/-/${name.split("/").pop()}-${version}.tgz`;
   // The answer that names the archive names its hash too, so another address would prove
@@ -178,30 +199,16 @@ export async function get(root, { name, version, integrity, archive }) {
     throw new Error(`the archive of \`${name}\` ${version} can't be used: ${e.message}`);
   }
   if (!files.has("cairn.toml")) throw new Error(`the archive of \`${name}\` ${version} has no \`cairn.toml\`, so it isn't a Cairn package`);
-  const to = join(root, FOLDER, `${name}@${version}`);
-  place(root, to);
-  const made = mkdtempSync(join(root, FOLDER, ".new-"));
-  try {
-    for (const [path, body] of files) {
-      const at = join(made, ...path.split("/"));
-      mkdirSync(dirname(at), { recursive: true });
-      writeFileSync(at, body, { flag: "wx" });
-    }
-    rmSync(to, { recursive: true, force: true });
-    mkdirSync(dirname(to), { recursive: true });
-    renameSync(made, to);
-  } finally {
-    rmSync(made, { recursive: true, force: true });
-  }
+  return files;
 }
 
-// Makes the folder the packages go in, and refuses one that leads somewhere else.
-function place(root, to) {
-  const inside = [".cairn", FOLDER, dirname(to.slice(root.length + 1))];
+// Makes the folders something of Cairn's own goes in, each in the one before, and refuses one
+// that leads somewhere else.
+function place(root, inside) {
   for (const part of inside) {
     const at = join(root, part);
     const there = lstatSync(at, { throwIfNoEntry: false });
-    if (there && !there.isDirectory()) throw new Error(`\`${part}\` is ${there.isSymbolicLink() ? "a link" : "a file"}, and packages go in a folder there`);
+    if (there && !there.isDirectory()) throw new Error(`\`${part}\` is ${there.isSymbolicLink() ? "a link" : "a file"}, and Cairn needs a folder there`);
     if (!there) mkdirSync(at);
   }
   // Fetched again wherever it is missing, so it is nobody's to commit.
@@ -277,4 +284,95 @@ export function contents(at) {
   };
   walk("");
   return { manifest, files, sources };
+}
+
+// The registry, as it is named to whoever publishes. Its address reaches npm as a word, through
+// a shell on Windows.
+export function address() {
+  const at = registry();
+  if (!/^https?:\/\/[A-Za-z0-9.:_~/-]+$/.test(at)) throw new Error("`CAIRN_NPM_REGISTRY` isn't an address that npm can be handed, like https://npm.example.com");
+  return at;
+}
+
+export const published = (_root, name) => versions(name);
+
+// What the last version of a package offers is in its `src`, and is read without a folder.
+export async function older(_root, one) {
+  const files = await downloaded(one);
+  const text = (path) => files.get(path).toString("utf8");
+  const code = [...files.keys()].filter((path) => path.startsWith("src/") && path.endsWith(".crn"));
+  return { manifest: text("cairn.toml"), sources: code.sort().map((path) => [path, text(path)]) };
+}
+
+// What a JavaScript file imports by a path, where that is written out: `from "./a.mjs"`,
+// `import "./a.mjs"`, `import("./a.mjs")` and `require("./a.cjs")`.
+const IMPORTS = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(["'])(\.{1,2}\/[^"'\n]+)\1/g;
+
+// What others get of a package, in a folder in the program's `.cairn/publish`. `files` and
+// `scripts` are paths in the project; what a script imports by a path comes with it. `built` is
+// `[path, where it is]`. Nothing else is in it, whatever lies in the project.
+//
+// npm is handed the folder and not an archive: of an archive it tells the registry where on this
+// machine it was, which has the person's name in it, for everybody to read.
+export function packed(root, { folder, files, scripts, built, package: json }) {
+  const real = realpathSync.native(root);
+  const own = (path, by) => {
+    const at = join(real, ...path.split("/"));
+    const there = lstatSync(at, { throwIfNoEntry: false });
+    const says = by ? `\`${by}\` imports \`${path}\`, which` : `\`${path}\``;
+    if (path.startsWith("../") || !there) throw new Error(`${says} isn't in the project`);
+    if (!there.isFile() || realpathSync.native(at) !== at) throw new Error(`${says} isn't a plain file in the project`);
+    if (path.split("/").some((p) => p.startsWith(".") || p === "node_modules")) throw new Error(`${says} is in a hidden folder or npm's, which no package brings`);
+    return readFileSync(at);
+  };
+  const all = new Map([["package.json", Buffer.from(json)]]);
+  for (const path of files) all.set(path, own(path));
+  const todo = scripts.map((path) => [posix.normalize(path)]);
+  for (let one = todo.pop(); one; one = todo.pop()) {
+    const [path, by] = one;
+    if (all.has(path)) continue;
+    const body = own(path, by);
+    all.set(path, body);
+    if (!/\.[cm]?[jt]s$/i.test(path)) continue;
+    for (const [, , said] of body.toString("utf8").matchAll(IMPORTS)) todo.push([posix.join(posix.dirname(path), said), path]);
+  }
+  for (const [path, from] of built) all.set(path, readFileSync(from));
+  const names = [...all.keys()].sort();
+  const odd = names.find((path) => !sound(path));
+  if (odd) throw new Error(`\`${plain(odd)}\` isn't a name that a package's file can have on every system: letters, digits, \`-\`, \`_\` and \`.\``);
+  const body = gzipSync(tar(names.map((path) => [`package/${path}`, all.get(path)])));
+  if (body.length > LIMITS.archive) throw new Error(`it is over ${LIMITS.archive >> 20} MB, and \`cairn add\` takes none that big`);
+  // As whoever adds it unpacks it.
+  const back = unpacked(body);
+  if (back.size !== all.size || names.some((path) => !back.get(path)?.equals(all.get(path)))) throw new Error("its archive doesn't unpack to what was packed");
+  place(root, [".cairn", dirname(folder)]);
+  const to = join(root, ...folder.split("/"));
+  rmSync(to, { recursive: true, force: true });
+  for (const [path, text] of all) {
+    const at = join(to, ...path.split("/"));
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, text, { flag: "wx" });
+  }
+  return { folder, files: names, size: body.length };
+}
+
+// A tar archive of `[path, body]`, with nothing in it of who made it or when: the same files make
+// the same archive.
+function tar(entries) {
+  const parts = [];
+  for (const [path, body] of entries) {
+    const head = Buffer.alloc(512);
+    // A name has 100 bytes, and the folders before it 155 more.
+    const cut = path.length <= 100 ? -1 : path.indexOf("/", path.length - 101);
+    if (path.length > 100 && (cut < 0 || cut > 155)) throw new Error(`\`${path}\` has too long a name`);
+    const put = (text, at) => head.write(text, at, "latin1");
+    put(path.slice(cut + 1), 0);
+    put("0000644\0" + "0000000\0" + "0000000\0", 100);
+    put(`${body.length.toString(8).padStart(11, "0")}\0` + "00000000000\0" + " ".repeat(8) + "0", 124);
+    put("ustar\0" + "00", 257);
+    if (cut > 0) put(path.slice(0, cut), 345);
+    put(`${head.reduce((a, b) => a + b, 0).toString(8).padStart(6, "0")}\0 `, 148);
+    parts.push(head, body, Buffer.alloc((512 - (body.length % 512)) % 512));
+  }
+  return Buffer.concat([...parts, Buffer.alloc(1024)]);
 }

@@ -112,7 +112,7 @@ public async string Run(string prompt, string model, int steps, bool outside) us
     let made = await Agent.Run<Answer>(prompt, tools: [GetOrder, ReadPage, Refund, Closes, Wrote, Close], system: "You help at a shop.", model: model, maxSteps: steps, outside: outside, approve: call => {
         asked.Add($"{call.Tool} {call.Arguments}");
         await Time.Sleep(Duration.Milliseconds(1L));
-        return !call.Arguments.Contains("666");
+        return !call.Arguments.Contains("\"id\":666");
     });
     return $"{made}; asked {asked}";
 }

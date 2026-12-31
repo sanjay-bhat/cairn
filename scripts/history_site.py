@@ -1196,6 +1196,9 @@ def write_history(data, out):
         here = "../" * depth
         if not path.startswith("history/"):
             here = home + "history/"  # the pages' stylesheet and scripts stay where they are
+        # Cloudflare takes `slugs@1.3.0` for somebody's address, and hides it from whoever reads the
+        # page without running its scripts, as an agent does. It leaves alone what is between these.
+        main = re.sub(r"(?<![\w.@/-])([a-z0-9][\w.-]*@\d+\.\d+\.\d+)(?![^<>]*>)", r"<!--email_off-->\1<!--/email_off-->", main)
         fill = {"title": esc(title), "description": esc(description), "path": path, "home": home, "here": here or "./",
                 "csp": CSP,  # nothing in it needs escaping, and quotes written as entities are harder to read
                 "main": main, "class": body_class,

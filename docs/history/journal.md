@@ -6959,3 +6959,8 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **One of the reviewers wrote a plain `cairn publish` into a script of its own,** against what it had been told. The machine's permission check refused the script before it ran, so nothing went out. It said so itself.
 - **Left for Phase 9:** a trace that says which package made a call. The budgets for one caller need the same thing, a run that knows on whose behalf it does something.
 - **GitHub's own scanner found what three reviews hadn't:** the reader that looks for imports in a package's JavaScript was made of patterns, and a file full of comments that never close had it look for the end again from each of them. It is read by hand now, once. Old and new agree on 431 files that people wrote.
+
+## 2026-12-31: v0.2.1 is out, and two small things it showed
+
+- **An unlucky port failed a test.** The approver in `tests/host/agents.crn` refused any call with "666" in it, and once the stand-in shop's address had it in its port, so every refund was refused. It looks at the order's number now.
+- **Cloudflare hid a package's version.** It took `slugs@1.3.0` on the new page about packages for somebody's address, and a reader that runs no scripts, as an agent doesn't, was shown "[email protected]". Versions are marked now as something to leave alone.

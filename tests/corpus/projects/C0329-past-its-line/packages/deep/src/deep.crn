@@ -1,0 +1,3 @@
+using Std.Http;
+
+public async bool Dig() uses Net => await Http.Get("https://elsewhere.example/") is Ok(_);

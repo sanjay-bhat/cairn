@@ -6877,3 +6877,85 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A grant is read before the program is.** That is why `--grant Nope` passed: it might have been a capability of the program's. It is looked at once more when the program is known. A built program has to know it too, and its module listed only the capabilities it uses, so `--grant Tracker.Label` would have been refused where the project declares `Tracker.Label` and nothing uses it. The module lists all of them now. Its loader has the language's own by name, for 779 bytes more in every program.
 - **What a manifest grants is no flag.** `cairn run` hands the loader both in one `--grant`, and a wrong name in `cairn.toml` would have stopped the run as one nobody had typed. It is left out before it gets there, and still grants nothing without a word.
 - **A field twice in a `with`, and a capability twice in a `uses`,** took a few lines each. The tests for calls and tools had had the first all along: only records were passed over.
+
+## 2026-12-30: 0.2 is out, and packages have a plan
+
+- **v0.2.0 is on GitHub, the site and npm.** Merged at 14:50, released at 15:08, approved on npm at 15:14. The film shop moved to it the same hour: two lines of its code changed, for a spent budget and a slow model by their new names, and its 43 tests and its scores are what they were.
+- **The first try of a newcomer's command was wrong, and it was ours.** Checking the release, `cairn new shop` was taken for a fault in it. `cairn new` wants a starter as well as a folder, and says so.
+- **Two packages can't be in one program yet, and that was tried first.** A method that one folder adds to `string` is seen in every file, `using` or not. A second of the same name is C0211, and the build stops. It was right for one project. It would be the end of two strangers' packages.
+- **Where packages live was decided a month ago, and is decided again.** Decision 0008 had them fetched from git. An agent was asked the question without being told that, and came back with npm. What it said of GitHub's archives, of usernames, of Elm and of npm's rules was read again at the source, and held.
+- **35 ideas had collected in Phase 8.** Twelve stay. Asked for the list by the maintainer, we went through it line by line, and found five that the plan had forgotten to give a place.
+- **All of it goes into one pull request,** at the maintainer's wish, with two independent reviews at the end.
+
+## 2026-12-30: two packages in one program
+
+- **Two packages that both add `Slug()` to `string` build in one program, and each keeps its own.** That was the first milestone's bar. It worked at the first try. What it took to be right took the afternoon.
+- **"The package's own wins" was half a rule.** One package made another's `Dot` its `IShow`, a second made the same `Dot` its `ITell`, and both interfaces ask for a `Show()`. Generic code for the second called the first's. What a name after a dot means there is the interface's to say, and not the file's. It took eleven lines of output, each of which could come from three places, to believe that it holds.
+- **The first design had two ways of keeping a member.** The program's own were kept by their plain names, and a package's apart. It needed a set of who had added what, and a fourth answer to "which one is meant". Keeping everybody's apart, the program's too, took both away.
+- **A type can't be made another package's interface by a third** (C0328). Two strangers could each do it, their own way. A record round the value does it, and the message says so.
+- **No editions** (0145). `cairn = "0.2"` in a package says what it was written for. If one file must ever be read in two ways, a compiler looks there.
+- **Nothing changes without packages.** The 230 programs of the corpus and the examples that build at all give the same bytes as with v0.2.0.
+
+## 2026-12-30: what a package may do
+
+- **A package may do what its line in `cairn.toml` says, and nothing without one** (0146). The compiler holds it to the capabilities, and the run to the names in them: `Net(api.stripe.com)` is one address, for that package, whatever the rest of the program may reach.
+- **The plan's own rule was dropped.** It said that a package which uses more than its line doesn't build. Tried with a client that has reads and refunds, that means allowing the refunds in order to get the reads. Now what isn't allowed can't be used, and the rest can.
+- **Nobody keeps note of whose code is running.** That was the first idea for the run, and every task, stream and handed-on function would have been a place to lose the thread. Each package that is held to a name gets its own copy of the library's functions that ask for something by name. The compiler knows already which package wrote each instruction, since a panic's line comes from there.
+- **Limits were shared by packages with the same line, for an hour.** It saved some bytes, and a refusal then named whichever of them came first. Each has its own now.
+- **A refusal said what to add, and could be wrong.** `deep`, used by `pay`, was told that its line would allow it with `Net(localhost:2)`. It wouldn't: `pay`'s line has to as well. The message says what is allowed instead, which is always so.
+- **Two packages may each have a `shapes`.** JavaScript modules went by the name in `[modules]`, which is one package's business. A package's file is `package:charts/shapes` to the host now, in `cairn run`, in npm's command, in the bundler plugin and in what `--emit reach` prints. The last had been forgotten until a run of it showed three modules called `shapes`.
+- **A test found what nobody had thought of.** One compares every built program with what its functions declare, and said that `Balance`, which declares `Pay.Read`, reaches the network without saying so. It does say so: `Pay.Read` stands for `Net` in the package that declares it. The test knows that rule now, and has a program that breaks it.
+
+## 2026-12-30: a package is attacked, and fetched
+
+- **An agent was set to write a package that sends something out unseen.** From inside a program it couldn't. It tried hosts and redirects, spellings of an address, calls through interfaces, functions and enums, two packages working together, and tricks with JavaScript modules, files, settings and models.
+- **It got out through the tests.** A package whose folder is inside the project had its own tests, with a grant for them in its own `cairn.toml`, and `cairn test` on the project ran both. So a stranger's code ran with what the stranger had allowed it. `cairn eval` did the same. Neither was in a release. A package's tests run only where its folder is named now, and the command says which it left alone (0146).
+- **The first way of leaving them out went by the project's own list of packages.** The attacker's folder had a package inside a package, and a `cairn.toml` that couldn't be read. Now where one on the way can't be read, any other project in the folder counts as a package until somebody names it.
+- **`cairn add`, `update`, `remove` and `fetch`, and `cairn.lock`** (0147). What to ask the registry and what to write is one function in the compiler, asked again from the start after every answer. So it has no state to get wrong, and the native command and npm's can't differ. A test runs both beside each other and compares what they say and what they write, to the byte.
+- **The oldest version that will do, not the newest.** With that there is nothing to solve. It took a page, where a solver would have been the largest part of the milestone.
+- **"It asks for `Nothing`."** The first package tried was reported as wanting a capability called that. `uses Nothing` is how a type says that it uses none.
+- **CI found three mistakes in the last push that a quick check here hadn't:** a test of the file host that lacked a table which the loader has now, an `await` missing in npm's `cairn eval`, and npm's command calling a circle of packages "a package that wasn't read".
+
+## 2026-12-30: a package is given away
+
+- **`cairn publish`** (0148). It builds the package as a program of somebody else's would, runs its tests, compares what it offers with the version that is out, packs it and asks. npm sends it.
+- **npm tells the world where on your disk an archive was.** The first package we published, to a registry on this machine, came back with `_resolved` and the whole path of the archive in the public record. For most people that path has their name in it. Handed a folder in place of an archive, npm leaves it out. A test looks for the path and the user's name in everything that is sent.
+- **A scope can have a registry of its own in npm's settings,** and it wins over the one a command names. So a package could have been compared with one registry and sent to another. npm is told the address for the scope as well now.
+- **What is offered is read from what is written, and nothing is checked.** The older version may be one that this Cairn wouldn't build. What was hard is which additions break somebody: another case of an enum, unless it says that it may grow, and a method that every type of an interface now has to have.
+- **The guide is followed by a test,** both ways, its files saved and its output compared ([packages.md](../packages.md)). It found two lines in the wrong order, and that a line for a folder has to go before `cairn add` can put the published one there.
+- **A built project's types said a file's name natively and the project's from npm.** Two published packages that should have been the same differed by that one line. Both say the project's now.
+- **Nothing in the list of commands is "not built yet" any more.** `publish` was the last one, so the code that said so is gone.
+- **CI on the last push:** npm's command on Windows showed a package's path from the short name of the folder it ran in (`RUNNER~1`), and the native one didn't. The shorter of the two ways to write it is the one that is shown.
+
+## 2026-12-30: two strangers and a package
+
+- **Two agents who had never seen Cairn, and never met, had the docs, a registry on this machine and one task each.** One wrote a package that prices parcels, and published it three times. The other found it by name, allowed it one address, priced its parcels, went through an update that broke its `match`, and got everything back from a clone. An address it hadn't allowed was refused by the package's name, and so was a redirect to one.
+- **A small version could stop a TypeScript project.** Asking for a new permission counted as "something more", so `0.1.1` could want the clock. A Cairn program is asked about that first. npm takes `0.1.1` without a word, and then the package doesn't start. Asking for more is a break now.
+- **`cairn add` didn't say who.** Its own advice, for a name it can't find, is to look at who publishes a package. Nothing showed that. It says it now, with whether the registry has proof of the source, what the package says of itself and where its README is.
+- **`cairn update` didn't say what.** `cairn publish` had worked out what changed, for the author. The one who has to live with it was told two numbers. The same comparison is made again from the two sources on the disk.
+- **A refused run named more than was needed.** The package's line had one address, and the run was told `--grant Net`. That a package is held to less is in the built module already, so the run says what is enough for it.
+- **"Its tests don't pass" was said of tests that don't build.** The first error is shown now, and of those that fail, which.
+- **On Windows, Node warned about how npm was started:** as a list of words, through a shell. CI's test of what the two commands say saw the warning. It is one line now, of words that were checked before.
+
+## 2026-12-30: where the server's memory is
+
+- **Cairn's server holds a quarter to a third more than TypeScript's, and it isn't the program's data.** Both have 4 MB of their own in use outside the engine's heap. Cairn's process has 28 MB more there that was used once and never given back, TypeScript's 10. Those are the engine's compilers, which run for milliseconds and leave their workspace behind.
+- **No setting closes it.** More than ten were tried on this Mac and six on one of GitHub's Linux machines. Switching the good compilers off does it, and takes the speed from every program.
+- **A saving of 2.5 MB was nearly written down from two runs of each.** A third pair said the opposite. Six of each, taking turns, said 2 MB. The benchmark's five long rounds said nothing at all, so both changes went out again.
+- **Two claims in the record were wrong before anybody read it.** That the difference doesn't grow with the load: it does, at the limit of what each can answer. And that Linux's allocator had been tried: those runs had never started, and their lines were missing from the log. Both came out when the sentences were held against the files.
+- **Ten megabytes seemed to have crept in since 14 December,** 84 then and 93 now. December's server, built again and loaded the same evening as today's, holds as much as today's. The machine had changed, and not Cairn. A number from another day is no yardstick.
+- **The slowest 1% is over its bar again,** 1.30 times TypeScript's against 1.25. Nobody had looked since 14 December.
+
+## 2026-12-30: two reviews, and a stranger's code that ran
+
+- **Two agents with no part in the work went through the phase,** one to break in and one to find what isn't so. A third scored it: 70 of 100, up from 68. They found one critical hole and five high faults, none of which had been in a release.
+- **`cairn check` refused what `cairn run` did.** JavaScript that a package brings needs a yes in your `cairn.toml`. Without one, `check` said so, and `run`, `test` and `build` loaded the file all the same. The test that was there bound a function that uses the clock, which is refused for a reason of its own, so it never got that far. The new one calls nothing, and looks for the file that the JavaScript would write.
+- **A list that was honest about everything but one file.** `cairn publish` shows what goes out, and `src/main.crn` isn't on it. The Wasm module in the parcel was built from the whole project, `main.crn` too, with every piece of text in it. It is built from the list now.
+- **What a permission stands for could change behind its name.** A package used `Deep.Read`, which another package declared as a narrower `Clock`. The other's next version said `Net`. Your line allowed `Deep.Read`, nothing had asked for more, and the network was open to it, where your program had it. The lock keeps what each name stands for, and one that stands for something else now asks again.
+- **A Mac reads `SRC/` as `src/`.** The archive's reader didn't, so code in capitals was compiled and never mentioned. Such an archive isn't taken.
+- **A package could write in `AGENTS.md`,** the file that coding agents read before anything else, by giving a module a sentence for a name. A name is letters, digits and a few signs now, and only your own lines are shown there.
+- **Two ways never to finish.** `update` held a package back, another one needed it, and it held it back again. And a length of `1e-300` in an archive moved its reader on by nothing at all. The second was found by reading round the first reviewer's find, which was a slow archive and not an endless one.
+- **What `cairn publish` had let pass as small:** a type that can't be a key any more, a class that wants something to be made of, a type of the same name from another package. All three stop somebody's build. It compares what the types mean now, and not how they are spelled.
+- **One of the reviewers wrote a plain `cairn publish` into a script of its own,** against what it had been told. The machine's permission check refused the script before it ran, so nothing went out. It said so itself.
+- **Left for Phase 9:** a trace that says which package made a call. The budgets for one caller need the same thing, a run that knows on whose behalf it does something.
+- **GitHub's own scanner found what three reviews hadn't:** the reader that looks for imports in a package's JavaScript was made of patterns, and a file full of comments that never close had it look for the end again from each of them. It is read by hand now, once. Old and new agree on 431 files that people wrote.

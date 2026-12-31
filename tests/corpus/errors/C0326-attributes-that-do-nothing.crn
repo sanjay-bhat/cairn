@@ -28,6 +28,14 @@ int Now() => 1;
 int Twice(int n) => n * 2;
 enum Side { [Js("left")] Left, Right }
 
+// `[MayGrow]` is an enum's, and is for whoever uses the package from another.
+[MayGrow]
+public record Grown(int Id);
+[MayGrow]
+enum Ours { One, Two }
+[MayGrow("later")]
+public enum Theirs { One, Two }
+
 // Only the first of two was read.
 [Deprecated("use `Named`"), Deprecated("use `Reasons`")]
 int Old() => 1;

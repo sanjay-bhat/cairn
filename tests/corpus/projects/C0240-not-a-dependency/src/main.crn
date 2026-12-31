@@ -1,0 +1,5 @@
+using Words;
+
+Console.Print(Slugs.Slug("A b"));
+Console.Print("A b".Plain());
+Console.Print(Words.Count());

@@ -1,0 +1,11 @@
+using Shapes;
+
+Console.Print(Dot(1).Twice());
+Console.Print(Dot(1).Secret());
+Console.Print(Hidden(1));
+Console.Print(Shapes.Hidden(1));
+let c = Counter();
+let d = Counter.From();
+Console.Print(d.Now());
+let i = Inner(1);
+Console.Print("a".Loud());

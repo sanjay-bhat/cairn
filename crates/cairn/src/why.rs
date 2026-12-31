@@ -11,7 +11,7 @@ use crate::json::{obj, Value};
 use crate::{CheckOptions, Outcome};
 use cairn_compiler::db::Database;
 use cairn_compiler::reach::{
-    capabilities, chain_json, chain_text, item_sites, roots, sites_in, Reader,
+    capabilities, chain_json, chain_text, item_sites, roots, sites_in, Declared, Reader,
 };
 use cairn_compiler::syntax::ast::TopDecl;
 use cairn_compiler::syntax::walk;
@@ -142,6 +142,7 @@ pub fn why_command(args: &[String]) -> Outcome {
                     ("kind", n.holder.kind.into()),
                     ("file", n.holder.path.as_str().into()),
                     ("line", n.holder.line.into()),
+                    ("uses", n.capability.as_str().into()),
                     (
                         "module",
                         n.module.as_deref().map_or(Value::Null, Value::from),
@@ -301,6 +302,12 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
             _ => caps.push((need.capability.clone(), Value::Arr(vec![entry]))),
         }
     }
+    // What each of the project's own capabilities, and its packages', is narrower than.
+    let declared = Declared::of(&loaded.db, &loaded.files);
+    let narrower: Vec<(String, Value)> = caps
+        .iter()
+        .filter_map(|(c, _)| Some((c.clone(), declared.parent(c)?.into())))
+        .collect();
     let mut r = Reader::new(&loaded.db);
     let mut sites = Vec::new();
     let mut holes = Vec::new();
@@ -341,12 +348,13 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
             crate::project::interface_text(found, &[], false, true, &|p| found.read(p).ok()).ok()
         })
         .unwrap_or_default();
-    // The JavaScript modules the project lists: each can do whatever the host can (decision
-    // 0068), so the pull-request summary shows a new one, and a new version of one.
+    // The JavaScript modules the project lists, and its packages' own files: each can do
+    // whatever the host can (decision 0068), so the pull-request summary shows a new one, and
+    // a new version of one.
     let modules: Vec<Value> = found
         .iter()
-        .flat_map(|f| f.modules.iter())
-        .map(|(name, from)| match from {
+        .flat_map(crate::project::handed)
+        .map(|(name, from, _)| match from {
             cairn_compiler::manifest::Source::Npm(p) => obj([
                 ("name", name.as_str().into()),
                 ("npm", p.npm.as_str().into()),
@@ -378,17 +386,24 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
             ])
         })
         .collect();
+    let packages: Vec<Value> = (found.iter())
+        .flat_map(crate::project::in_use)
+        .map(|p| p.to_json())
+        .collect();
     // What the program logs and what crosses its edge, so a pull request that changes
     // either says so (decision 0087).
     let logs = logs_table(&loaded).map_or(Value::Null, Value::from);
     let wire = cairn_compiler::reach::wire(&loaded.db, &loaded.files, &loaded.tests);
     let v = obj([
         ("capabilities", Value::Obj(caps)),
+        ("narrower", Value::Obj(narrower)),
         ("sites", sites.into()),
         ("holes", holes.into()),
         ("interface", interface.into()),
         ("modules", modules.into()),
         ("npm", pinned.into()),
+        // The packages (decision 0147): each one's version, and what it is allowed.
+        ("packages", packages.into()),
         ("logs", logs),
         ("wire", wire),
         // The ledger (decision 0074, J-3): each public or `[Tool]` declaration that rests

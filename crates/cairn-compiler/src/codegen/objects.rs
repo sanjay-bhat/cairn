@@ -33,6 +33,7 @@
 
 use super::runtime::Import;
 use super::{scalar_valtype, type_feature, Body, FnGen, FuncKey, Gen, Label, Sig, R};
+use crate::check::packages::{Apart, Meant};
 use crate::check::symbols::{CaseSig, DefKind, FnSig, ParamSig, Resolver, Symbols, TypeDef};
 use crate::check::ty::Ty;
 use crate::check::{std_ns, stdlib};
@@ -216,12 +217,6 @@ pub(super) struct Members<'a> {
 }
 
 impl<'a> Members<'a> {
-    pub(super) fn of(items: &'a [Item]) -> Members<'a> {
-        let mut out = Members::default();
-        out.extend(items, None);
-        out
-    }
-
     /// `of` is the type, where it is one the checker has: what its members go by there.
     fn extend(&mut self, items: &'a [Item], of: Option<&TypeDef>) {
         for it in items {
@@ -263,11 +258,20 @@ impl<'a> Members<'a> {
 /// What a member declared as `id` in the type `of` goes by: one of the library's makes way for
 /// the program's of the same name (`TypeDef::own`).
 fn called<'a>(of: Option<&TypeDef>, id: &'a Ident) -> Cow<'a, str> {
-    match of {
-        Some(def) => std_ns::theirs(def, &id.name, id.span),
-        None => Cow::Borrowed(&id.name),
+    let Some(def) = of else {
+        return Cow::Borrowed(&id.name);
+    };
+    // What a package added is kept by a name that says whose it is (decision 0145).
+    let added = def.apart.added.get(&id.name);
+    match added.and_then(|all| all.iter().find(|a| a.span == id.span)) {
+        Some(a) => Cow::Owned(a.stored.clone()),
+        None => std_ns::theirs(def, &id.name, id.span),
     }
 }
+
+/// Between the name of an interface's default and the interface, where a type has two of that
+/// name from two packages and this isn't the first's.
+const AS: &str = " as ";
 
 const TAG: FieldType = FieldType {
     element_type: StorageType::Val(ValType::I32),
@@ -454,12 +458,15 @@ impl<'a> Gen<'a> {
         let Some(i) = syms.std_ext_at.get(&x.target.span) else {
             return;
         };
-        let ty = &syms.std_ext[*i].0;
+        let (ty, def) = &syms.std_ext[*i];
+        let of = Some(def);
         match self.ext_ids.get(ty) {
-            Some(&i) => self.ext_asts[i].1.extend(&x.members, None),
+            Some(&i) => self.ext_asts[i].1.extend(&x.members, of),
             None => {
                 self.ext_ids.insert(ty.clone(), self.ext_asts.len());
-                self.ext_asts.push((ty.clone(), Members::of(&x.members)));
+                let mut members = Members::default();
+                members.extend(&x.members, of);
+                self.ext_asts.push((ty.clone(), members));
             }
         }
     }
@@ -506,15 +513,16 @@ impl<'a> Gen<'a> {
         }
         // And what `extend` blocks add to types the program didn't declare.
         for (ty, members) in self.ext_asts.clone() {
+            let def = syms.ext(&ty);
             for m in members.items {
                 let member = match &m.kind {
                     ItemKind::Function(f) if !self.seeds(f.name.span) => continue,
                     ItemKind::Function(f) if f.generics.is_empty() && f.body.is_some() => {
-                        Member::Method(ty.clone(), f.name.name.clone(), Vec::new())
+                        Member::Method(ty.clone(), called(def, &f.name).into_owned(), Vec::new())
                     }
                     ItemKind::Property(p) if !self.seeds(p.name.span) => continue,
                     ItemKind::Property(p) if !m.is_static => {
-                        Member::Prop(ty.clone(), p.name.name.clone())
+                        Member::Prop(ty.clone(), called(def, &p.name).into_owned())
                     }
                     _ => continue,
                 };
@@ -828,6 +836,7 @@ impl<'a> Gen<'a> {
             opaque: false,
             places: Default::default(),
             own: Default::default(),
+            apart: Default::default(),
         };
         let made = match t {
             Ty::Option(v) => Some(builtin("Option", vec![("Some", Some(v)), ("None", None)])),
@@ -867,6 +876,7 @@ impl<'a> Gen<'a> {
                 .iter_mut()
                 .for_each(|(_, t)| *t = t.subst(&subst));
             d.implements.iter_mut().for_each(|t| *t = t.subst(&subst));
+            (d.apart.by.iter_mut()).for_each(|(t, _)| *t = t.subst(&subst));
             for m in &mut d.methods {
                 params(&mut m.params);
                 m.ret = m.ret.subst(&subst);
@@ -918,11 +928,103 @@ impl<'a> Gen<'a> {
 
     /// What the member `name` of `t` goes by for code written at `at`: the library's own code
     /// means the library's, where the program gave the type one of the same name.
+    ///
+    /// Where there are packages it is what the file at `at` sees by that name (decision 0145):
+    /// `Symbols::seen_from` gave the checker the same.
     pub(super) fn member_name<'n>(&self, t: &Ty, name: &'n str, at: Span) -> Cow<'n, str> {
-        match self.def_of(t) {
-            Some(def) => std_ns::theirs(&def, name, at),
-            None => Cow::Borrowed(name),
+        let Some(sight) = self.sight(at) else {
+            return match self.def_of(t) {
+                Some(def) => std_ns::theirs(&def, name, at),
+                None => Cow::Borrowed(name),
+            };
+        };
+        if let Some(added) = self.syms.ext(t) {
+            return match added.meant(name, sight, Some(t)) {
+                Meant::Added(a, _) => Cow::Owned(a.stored.clone()),
+                _ => Cow::Borrowed(name),
+            };
         }
+        let Some(def) = self.def_of(t) else {
+            return Cow::Borrowed(name);
+        };
+        match def.meant(name, sight, None) {
+            Meant::Added(a, _) => Cow::Owned(a.stored.clone()),
+            Meant::Nothing if def.kind != DefKind::Interface => {
+                let shut = |i: &Ty| {
+                    let by = def.apart.by.iter().find(|(b, _)| b == i);
+                    by.is_some_and(|(_, by)| !self.names.is_some_and(|n| n.opens(sight, *by)))
+                };
+                let mut seen = def.implements.iter().filter(|i| !shut(i));
+                let given = seen.find_map(|i| self.given_by(t, i, name, at));
+                given.map_or(Cow::Borrowed(name), Cow::Owned)
+            }
+            _ => Cow::Borrowed(name),
+        }
+    }
+
+    /// What the file at `at` sees of what packages add to types, if there are any and the file
+    /// isn't the library's.
+    fn sight(&self, at: Span) -> Option<&'a crate::project::Sight> {
+        let names = self.names.filter(|n| n.has_packages())?;
+        names.sight(at).filter(|_| !std_ns::is_std(at))
+    }
+
+    /// What `t`'s member `name` goes by, where it is the default in `iface`, one of its
+    /// interfaces, that a file at `at` means. The first interface that has one gives a type its
+    /// member by the plain name, and another's says whose it is.
+    fn given_by(&self, t: &Ty, iface: &Ty, name: &str, at: Span) -> Option<String> {
+        let named = self.member_name(iface, name, at).into_owned();
+        let has = |i: &Ty| self.function_in(i, &named) || self.property_in(i, &named).is_some();
+        if !has(iface) {
+            return None;
+        }
+        let first = self.def_of(t)?.implements.iter().find(|i| has(i)).cloned();
+        Some(match first.as_ref() == Some(iface) {
+            true => named,
+            false => format!("{named}{AS}{iface}"),
+        })
+    }
+
+    fn function_in(&self, iface: &Ty, name: &str) -> bool {
+        (self.own_decl(iface, name)).is_some_and(|(_, f)| f.body.is_some())
+    }
+
+    /// What the member `name` of the interface `iface` goes by in `t`, which implements it:
+    /// what the package that says so means by that name, or the interface's own default.
+    pub(super) fn implementing(&self, t: &Ty, iface: &Ty, name: &str) -> (String, Option<Span>) {
+        let as_written = (name.to_string(), None);
+        let Some(names) = self.names.filter(|n| n.has_packages()) else {
+            return as_written;
+        };
+        let Some(def) = self.def_of(t).filter(|d| d.kind != DefKind::Interface) else {
+            return as_written;
+        };
+        let by = def.apart.by.iter().find(|(i, _)| i == iface);
+        let at = by.map_or(def.span, |(_, at)| *at);
+        let Some(sight) = names.sight(at).filter(|_| !std_ns::is_std(at)) else {
+            return (self.member_name(t, name, at).into_owned(), Some(at));
+        };
+        let own = match def.meant(name, sight, None) {
+            Meant::Added(a, _) => a.stored.clone(),
+            Meant::Own => name.to_string(),
+            // The default, by the name the interface's own files say it.
+            _ => {
+                let theirs = self.def_of(iface).map_or(at, |i| i.span);
+                let given = self.given_by(t, iface, name, theirs);
+                given.unwrap_or_else(|| name.to_string())
+            }
+        };
+        (own, Some(at))
+    }
+
+    /// The interface that a name says its member is from (`given_by`), and its name there.
+    fn said_from<'n>(&self, t: &Ty, name: &'n str) -> (&'n str, Option<Ty>) {
+        let Some((plain, of)) = name.split_once(AS) else {
+            return (name, None);
+        };
+        let def = self.def_of(t);
+        let from = def.and_then(|d| d.implements.iter().find(|i| i.to_string() == of).cloned());
+        (plain, from)
     }
 
     /// The library's member `name` of its own type `t`, for a call the compiler writes itself.
@@ -934,7 +1036,11 @@ impl<'a> Gen<'a> {
     /// Whether `name`, written at `at` after a value of `t` or after the type, is the
     /// program's member and not the field or case the library's type has by that name.
     pub(super) fn hidden(&self, t: &Ty, name: &str, at: Span) -> bool {
-        !std_ns::is_std(at) && self.def_of(t).is_some_and(|d| d.own.contains(name))
+        let def = self.def_of(t);
+        match self.sight(at) {
+            None => !std_ns::is_std(at) && def.is_some_and(|d| d.own.contains(name)),
+            Some(s) => def.is_some_and(|d| matches!(d.meant(name, s, None), Meant::Added(..))),
+        }
     }
 
     /// A record's or class's field: its position in the struct and its type.
@@ -948,6 +1054,9 @@ impl<'a> Gen<'a> {
     }
 
     pub(super) fn property_of(&self, t: &Ty, name: &str) -> Option<Ty> {
+        if let (plain, Some(iface)) = self.said_from(t, name) {
+            return self.property_of(&iface, plain);
+        }
         if let Some(added) = self.syms.ext(t) {
             let (_, t) = added.property(name)?;
             return Some(t.clone());
@@ -983,6 +1092,9 @@ impl<'a> Gen<'a> {
     /// The interface whose default gives `t` the property `name`, if `t` doesn't declare
     /// it itself.
     fn property_default_from(&self, t: &Ty, name: &str) -> Option<Ty> {
+        if let (_, Some(iface)) = self.said_from(t, name) {
+            return Some(iface);
+        }
         if self.property_in(t, name).is_some() {
             return None;
         }
@@ -996,6 +1108,9 @@ impl<'a> Gen<'a> {
     /// The interface whose default body gives `t` the method `name`, if `t` doesn't
     /// declare it itself.
     fn default_from(&self, t: &Ty, name: &str) -> Option<Ty> {
+        if let (_, Some(iface)) = self.said_from(t, name) {
+            return Some(iface);
+        }
         let def = self.def_of(t)?;
         if def.kind == DefKind::Interface || def.method(name).is_some() {
             return None;
@@ -1021,20 +1136,21 @@ impl<'a> Gen<'a> {
             return Some(m.clone());
         }
         let iface = self.def_of(&self.default_from(t, name)?)?;
-        iface.method(name).cloned()
+        iface.method(self.said_from(t, name).0).cloned()
     }
 
     /// The `From` by which `?` turns a `failed` into a `wanted`, as the checker found it
     /// (`Checker::error_from`: the two must agree).
-    pub(super) fn error_from(&self, failed: &Ty, wanted: &Ty) -> Option<Member> {
+    pub(super) fn error_from(&self, failed: &Ty, wanted: &Ty, at: Span) -> Option<Member> {
         let Ty::Named(_, args) = wanted else {
             return None;
         };
         if !args.is_empty() {
             return None;
         }
-        let from = self.method_sig(wanted, "From")?;
-        let (_, decl) = self.method_decl(wanted, "From")?;
+        let named = self.member_name(wanted, "From", at);
+        let from = self.method_sig(wanted, &named)?;
+        let (_, decl) = self.method_decl(wanted, &named)?;
         (from.is_static
             && !from.is_async
             && decl.body.is_some()
@@ -1042,7 +1158,7 @@ impl<'a> Gen<'a> {
             && from.params.len() == 1
             && from.params[0].ty == *failed
             && from.ret == *wanted)
-            .then(|| Member::Method(wanted.clone(), "From".to_string(), Vec::new()))
+            .then(|| Member::Method(wanted.clone(), named.into_owned(), Vec::new()))
     }
 
     /// The method as written in the type's (or interface's) own declaration.
@@ -1055,13 +1171,14 @@ impl<'a> Gen<'a> {
 
     fn method_decl(&self, t: &Ty, name: &str) -> Option<(&'a Item, &'a FnDecl)> {
         self.own_decl(t, name)
-            .or_else(|| self.own_decl(&self.default_from(t, name)?, name))
+            .or_else(|| self.own_decl(&self.default_from(t, name)?, self.said_from(t, name).0))
     }
 
     /// The default that an interface of `t` gives parameter `k` of its method `name`: the same
     /// in each that gives one, which the checker holds a type to (C0229).
     fn interface_default(&self, t: &Ty, name: &str, k: usize) -> Option<&'a Expr> {
         let own;
+        let name = self.said_from(t, name).0;
         let implements = match self.syms.ext(t) {
             Some(added) => &added.implements,
             None => {
@@ -1234,10 +1351,11 @@ impl<'a> Gen<'a> {
         // The interface whose default body this is, if the type doesn't declare the method.
         let from = from.or_else(|| self.default_from(t, name));
         let home = from.as_ref().unwrap_or(t);
-        let (item, decl) = self.own_decl(home, name)?;
+        let there = self.said_from(t, name).0;
+        let (item, decl) = self.own_decl(home, there)?;
         let sig = match self.syms.ext(home) {
-            Some(added) => added.method(name)?.clone(),
-            None => self.def_of(home)?.method(name)?.clone(),
+            Some(added) => added.method(there)?.clone(),
+            None => self.def_of(home)?.method(there)?.clone(),
         };
         // What every generic parameter in the body stands for: the method's own, the
         // type's, and for a default body the interface's.
@@ -1264,6 +1382,7 @@ impl<'a> Gen<'a> {
         g.producer_of(maker, produces, body);
         g.owner = Some(t.clone());
         g.subst = subst;
+        g.bounds = sig.bounds.clone();
         g.home = from.clone();
         let mut first = Vec::new();
         if !item.is_static {
@@ -1271,7 +1390,7 @@ impl<'a> Gen<'a> {
             g.this = Some(0);
         }
         let s = g.function(decl, &params, &ret, first).ok()?;
-        Some(g.finish(s, format!("{t}.{name}")))
+        Some(g.finish(s, format!("{t}.{}", Apart::shown(there))))
     }
 
     /// An `async Stream<T>` function's body, which its stream's producer runs.
@@ -1320,6 +1439,8 @@ impl<'a> Gen<'a> {
         let mut g = FnGen::new(self, ret.clone(), false);
         g.producer_of(maker, produces, body);
         g.subst = subst;
+        let sig = g.m.syms.funcs.get(&decl.name.name);
+        g.bounds = sig.map(|s| s.bounds.clone()).unwrap_or_default();
         let s = g.function(decl, &params, &ret, Vec::new()).ok()?;
         Some(g.finish(s, name))
     }
@@ -1488,12 +1609,16 @@ impl<'a> Gen<'a> {
         if let Some(prop) = name.strip_prefix(GETTER) {
             // The object's own: a stored field, or a property it declares. Otherwise this
             // interface's default (another interface may have one of the same name).
-            let hidden = g.m.def_of(t).is_some_and(|d| d.own.contains(prop));
+            let (goes, by) = g.m.implementing(t, iface, prop);
+            let hidden = match by {
+                Some(at) => g.m.hidden(t, prop, at),
+                None => g.m.def_of(t).is_some_and(|d| d.own.contains(prop)),
+            };
             if let Some((field, _)) = g.m.field_of(t, prop).filter(|_| !hidden) {
                 g.field_get(t, field);
             } else {
-                let key = match g.m.property_in(t, prop) {
-                    Some(_) => Member::Prop(t.clone(), prop.to_string()),
+                let key = match g.m.property_in(t, &goes) {
+                    Some(_) => Member::Prop(t.clone(), goes),
                     None => Member::PropFrom(t.clone(), iface.clone(), prop.to_string()),
                 };
                 let key = g.m.member_key(key);
@@ -1509,17 +1634,15 @@ impl<'a> Gen<'a> {
         }
         // The type's own method, or else this interface's default body (another interface
         // of the type may have a default with the same name).
+        let (goes, _) = g.m.implementing(t, iface, name);
         let own =
             g.m.def_of(t)?
                 .methods
                 .iter()
-                .find(|x| x.name == name)
+                .find(|x| x.name == goes)
                 .cloned();
         let (key, ret) = match own {
-            Some(sig) => (
-                Member::Method(t.clone(), name.to_string(), Vec::new()),
-                sig.ret,
-            ),
+            Some(sig) => (Member::Method(t.clone(), goes, Vec::new()), sig.ret),
             None => (
                 Member::Default(t.clone(), iface.clone(), name.to_string()),
                 m.ret.clone(),
@@ -1545,10 +1668,11 @@ impl<'a> Gen<'a> {
     fn prop_body(&mut self, t: &Ty, name: &str, from: Option<Ty>) -> Option<Body> {
         let from = from.or_else(|| self.property_default_from(t, name));
         let home = from.as_ref().unwrap_or(t);
-        let (item, decl) = self.property_in(home, name)?;
+        let there = self.said_from(t, name).0;
+        let (item, decl) = self.property_in(home, there)?;
         let (_, ty) = match self.syms.ext(home) {
-            Some(added) => added.property(name)?.clone(),
-            None => self.def_of(home)?.property(name)?.clone(),
+            Some(added) => added.property(there)?.clone(),
+            None => self.def_of(home)?.property(there)?.clone(),
         };
         // A default body is written in the interface's terms: `T` is what this type gave it.
         let mut subst = self.subst_of(t);
@@ -1574,7 +1698,8 @@ impl<'a> Gen<'a> {
         }
         g.expr_as(&decl.body, &ty).ok()?;
         g.emit(I::End);
-        Some(g.finish((vec![this], results), format!("{t}.{name}")))
+        let shown = format!("{t}.{}", Apart::shown(there));
+        Some(g.finish((vec![this], results), shown))
     }
 
     fn ctor_body(&mut self, t: &Ty) -> Option<Body> {
@@ -1971,18 +2096,59 @@ impl FnGen<'_, '_> {
             return None;
         }
         let owner = self.owner.as_ref()?;
-        let name = self.m.member_name(owner, name, Span::at(self.at));
+        let (name, _) = self.goes(None, owner, name, Span::at(self.at));
         let ty = self.m.property_of(owner, &name)?;
-        Some((owner.clone(), name.into_owned(), ty))
+        Some((owner.clone(), name, ty))
+    }
+
+    /// What the member `name` of `t`, written at `at` after `base` or on its own, goes by, and
+    /// whether it is in the place of a field or a case of that name.
+    ///
+    /// Code that knows a value only as one of an interface's (`where T : IShow`, a default's
+    /// `this`) means what the interface does by a name, whatever else the type has by it from
+    /// another package (decision 0145).
+    pub(super) fn goes(&self, base: Option<&Expr>, t: &Ty, name: &str, at: Span) -> (String, bool) {
+        if let Some(iface) = self.known_as(base, t, name, at) {
+            let there = self.m.member_name(&iface, name, at).into_owned();
+            let (goes, by) = self.m.implementing(t, &iface, &there);
+            return (goes, by.is_some_and(|by| self.m.hidden(t, name, by)));
+        }
+        let goes = self.m.member_name(t, name, at).into_owned();
+        (goes, self.m.hidden(t, name, at))
+    }
+
+    /// The interface by which code knows `base`, a `t`, if it knows no more, for a member
+    /// `name` of it. Only asked where there are packages.
+    fn known_as(&self, base: Option<&Expr>, t: &Ty, name: &str, at: Span) -> Option<Ty> {
+        self.m.names.filter(|n| n.has_packages())?;
+        if self.m.is_interface(t) {
+            return None;
+        }
+        let this = base.is_none_or(|b| matches!(b.kind, ExprKind::This));
+        if this && self.owner.as_ref() == Some(t) {
+            return self.home.clone();
+        }
+        let Ty::Param(p) = self.m.types.at(base?.span) else {
+            return None;
+        };
+        let bounds = self.bounds.iter().filter(|(q, _)| *q == p);
+        let mut bounds = bounds
+            .flat_map(|(_, all)| all)
+            .map(|b| b.subst(&self.subst));
+        bounds.find(|i| {
+            let there = self.m.member_name(i, name, at);
+            self.m.property_of(i, &there).is_some() || self.m.method_sig(i, &there).is_some()
+        })
     }
 
     /// Whether `name`, written after a value of `t`, is what an `extend` block of the
     /// program's gave that type, one the language has. Where the type has one by that name
     /// itself, the checker says which was meant (`Types::is_own`).
     pub(super) fn added(&self, t: &Ty, name: &Ident) -> bool {
+        let goes = self.m.member_name(t, &name.name, name.span);
         let gives = |d: &TypeDef| {
-            d.property(&name.name).is_some()
-                || (d.methods.iter()).any(|m| m.name == name.name && !m.is_static)
+            d.property(&goes).is_some()
+                || (d.methods.iter()).any(|m| m.name == *goes && !m.is_static)
         };
         self.m.syms.ext(t).is_some_and(gives)
             && (!stdlib::has_member(t, &name.name) || self.m.types.is_own(name.span))
@@ -2005,12 +2171,14 @@ impl FnGen<'_, '_> {
     pub(super) fn member_value(&mut self, base: &Expr, name: &Ident, span: Span) -> R<Option<Ty>> {
         let bt = self.ty(base);
         if let Ty::TypeName(tn) = &bt {
+            let bare = |tn: &String| Ty::Named(tn.clone(), Vec::new());
             let Some(def) = self.m.syms.types.get(tn) else {
                 return Ok(None);
             };
-            let theirs = std_ns::is_std(name.span) || !def.own.contains(&name.name);
+            let theirs = !self.m.hidden(&bare(tn), &name.name, name.span);
             let Some(k) = def.case_at(&name.name).filter(|_| theirs) else {
-                if def.method(&name.name).is_some() {
+                let goes = self.m.member_name(&bare(tn), &name.name, name.span);
+                if def.method(&goes).is_some() {
                     return self.unsupported("a method used as a value", 2, span);
                 }
                 return Ok(None);
@@ -2026,7 +2194,8 @@ impl FnGen<'_, '_> {
             return self.case_value(&owner, k, None, span).map(Some);
         }
         let field = self.m.field_of(&bt, &name.name);
-        if let Some((field, ty)) = field.filter(|_| !self.m.hidden(&bt, &name.name, name.span)) {
+        let (goes, hidden) = self.goes(Some(base), &bt, &name.name, name.span);
+        if let Some((field, ty)) = field.filter(|_| !hidden) {
             if self.expr_as(base, &bt)? == Ty::Never {
                 return Ok(Some(Ty::Never));
             }
@@ -2038,7 +2207,7 @@ impl FnGen<'_, '_> {
             return Ok(None);
         }
         let name = &Ident {
-            name: (self.m.member_name(&bt, &name.name, name.span)).into_owned(),
+            name: goes,
             span: name.span,
         };
         if let Some(ty) = self.m.property_of(&bt, &name.name) {
@@ -2076,11 +2245,12 @@ impl FnGen<'_, '_> {
         }
         // `order.Total`, `3.Twice`, `int.Zero` with no call: a method, wanted as a function.
         let added = match &base.kind {
-            ExprKind::Name(b) if self.lookup(&b.name).is_none() => self
-                .m
-                .syms
-                .ext_named(&b.name)
-                .is_some_and(|(_, d)| d.method(&name.name).is_some()),
+            ExprKind::Name(b) if self.lookup(&b.name).is_none() => {
+                self.m.syms.ext_named(&b.name).is_some_and(|(t, d)| {
+                    let goes = self.m.member_name(t, &name.name, name.span);
+                    d.method(&goes).is_some()
+                })
+            }
             _ => false,
         };
         if added || self.m.method_sig(&bt, &name.name).is_some() {
@@ -2660,7 +2830,7 @@ impl FnGen<'_, '_> {
         }
         // One error type turned into another by the function's own `From` (chapter 2).
         let convert = match (&t, &ret) {
-            (Ty::Result(_, e), Ty::Result(_, f)) if e != f => self.m.error_from(e, f),
+            (Ty::Result(_, e), Ty::Result(_, f)) if e != f => self.m.error_from(e, f, span),
             _ => None,
         };
         let ok = match (&t, &ret) {

@@ -736,6 +736,10 @@ export function bindExterns(module, modules, hooks) {
         out[`js:${from}`][name] = () => hooks.panic(why);
         continue;
       }
+      // @region limits-bind: left out where no package is held to a name (`loader_js_for`).
+      // A package's own way in, which goes no further than its line (decision 0146).
+      if (x.limit !== undefined) m = made[`${from}#${x.limit}`] ??= HOLDS[from](m, limitOf(module, x.limit), hooks);
+      // @end limits-bind
       if (m === undefined || m === null || (typeof m !== "object" && typeof m !== "function")) {
         missing.push(`the module \`${from}\``);
         continue;
@@ -2131,6 +2135,11 @@ const netPolicy = (hooks) => {
 // Whether a request may go to `at`, or why not: `"named"` when a grant names that very host,
 // which the host has vouched for wherever its name leads, and `"public"` otherwise.
 const netAllows = (policy, at) => {
+  // @region limits-net: left out with the limits region.
+  if (policy.held !== undefined && !held(policy.held, "Net", (host) => netFits(netRule(host), at))) {
+    throw httpFail("Refused", heldBack(policy.held, "reach", at.port === "" ? at.hostname : at.host, "Net"));
+  }
+  // @end limits-net
   if (policy.rules.some((r) => !r.under && netFits(r, at))) return "named";
   const place = at.port === "" ? at.hostname : at.host;
   if (!policy.open && !policy.rules.some((r) => netFits(r, at))) {
@@ -3124,8 +3133,7 @@ const OWN_HTTP = {
   __proto__: null,
   needs: "Net",
   exports: (hooks) => {
-    const policy = netPolicy(hooks);
-    return {
+    const over = (policy) => ({
       __proto__: null,
       send: told(policy, (...given) => httpSend(policy, ...given)),
       stream: told(policy, (...given) => httpStream(policy, ...given)),
@@ -3136,7 +3144,14 @@ const OWN_HTTP = {
           signal.addEventListener("abort", () => httpClose(id), { once: true });
         }),
       text: told(policy, (id, signal) => httpRead(id, true, signal)),
-    };
+    });
+    const policy = netPolicy(hooks);
+    const own = over(policy);
+    // @region limits-http: left out with the limits region.
+    // Every hop of a request is held to it, so it is told to what sends one.
+    own[HELD] = (limit) => over({ ...policy, held: limit });
+    // @end limits-http
+    return own;
   },
 };
 // @end http-program
@@ -5141,6 +5156,45 @@ const OWN_DOM = {
 // The loader's own modules, which the standard library's namespaces bind (decision 0078):
 // each is handed over only to a program granted the capability it needs, if it needs one.
 const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE, "cairn:crypto": OWN_CRYPTO, "cairn:dom": OWN_DOM, "cairn:env": OWN_ENV };
+
+// @region limits: left out of a module in which no package is held to a name (`loader_js_for`).
+// What a package may do is its line in the project's `cairn.toml` (decision 0146). The compiler
+// holds it to the capabilities there. What the line names one for, as `Net(api.stripe.com)`
+// does, is known only here, so the package's code has functions of its own, which are these,
+// beside the run's grants and never in place of them.
+const HELD = Symbol("held");
+// A package's limit: its name, and what its line allows it.
+const limitOf = (module, number) => {
+  const lines = sectionLines(module, "cairn.limits").map((l) => l.split(" ")).filter((l) => l[0] === `${number}`);
+  return { who: lines[0][1], may: lines.map((l) => l.slice(2).join(" ")) };
+};
+// Whether it allows `capability` for what `fits` says yes to: `Fs` for any folder does, and
+// `Fs(./data)` for that one.
+const held = (limit, capability, fits) =>
+  limit.may.some((m) => {
+    const [, is, named] = /^([\w.]+)(?:\(([^]*)\))?$/.exec(m);
+    return (is === capability || capability.startsWith(`${is}.`)) && (named === undefined || fits(named));
+  });
+// It says what is allowed, not what would: a package that another uses is held to both lines.
+const heldBack = (limit, how, what, family) => {
+  const has = limit.may.filter((m) => m.split(/[.(]/)[0] === family).map((m) => `\`${m}\``);
+  return `the package \`${limit.who}\` may not ${how} \`${what}\`: \`cairn.toml\` allows it ${has.join(", ") || `no \`${family}\``}`;
+};
+// Each of the loader's modules that is asked for something by name, as a package has it.
+const HOLDS = {
+  __proto__: null,
+  "cairn:http": (m, limit) => m[HELD](limit),
+  "cairn:env": (m, limit) => {
+    const asks = (f) => (name) => {
+      if (held(limit, "Env", (n) => n === name)) return f(name);
+      const e = new Error(heldBack(limit, "ask for", name, "Env"));
+      e.name = "Refused";
+      throw e;
+    };
+    return { ...m, get: asks(m.get), secret: asks(m.secret) };
+  },
+};
+// @end limits
 
 // @join llm: `llm.mjs`, which is a file of its own (`whole_loader`).
 

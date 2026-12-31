@@ -1,0 +1,15 @@
+error[C0211]: only the package that has `Dot` says what its `CompareTo` does
+  --> src/main.crn:4:16
+   |
+ 4 |     public int CompareTo(Dot other) => this.X - other.X;
+   |                ^^^^^^^^^ the language calls it by itself
+   = note: an `extend` block can't replace what every value has: give it another name, and call that
+
+error[C0211]: only the package that has `Dot` says what its `ToString` does
+  --> packages/show/src/show.crn:4:19
+   |
+ 4 |     public string ToString() => "a dot";
+   |                   ^^^^^^^^ the language calls it by itself
+   = note: an `extend` block can't replace what every value has: give it another name, and call that
+
+Checked 1 file: 2 errors.

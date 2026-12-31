@@ -1,0 +1,1 @@
+error[C0315]: packages/one/cairn.toml: the package `one` has `namespace = "System"`, and a package that others use has the namespace its name gives, `One`, so that no two have one: take the line out, or give the package the name

@@ -297,6 +297,7 @@ fn a_projects_types_keep_their_comments() {
         path: path.into(),
         namespace: namespace.into(),
         role,
+        package: 0,
     };
     db.set_project(crate::project::Layout {
         root: "Acme".into(),

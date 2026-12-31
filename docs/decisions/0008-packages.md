@@ -1,6 +1,6 @@
 # 0008: Packages come from git as source; no registry for v0.1
 
-- Status: accepted
+- Status: accepted; where packages live, git here, is npm since [0144](0144-phase-8-plan.md)
 - Date: 2026-11-28
 
 ## Decision

@@ -766,7 +766,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<([bool; 25], [bool; ASKED_FOR.len()]), &'static str>>;
+    type Made = Mutex<HashMap<([bool; 26], [bool; ASKED_FOR.len()]), &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -818,6 +818,8 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     // Tasks waited for together, and streams: a module that has none asks for none of it.
     let groups = imports_with_prefix(wasm, "group_");
     let yields = imports_with_prefix(wasm, "stream_");
+    // Packages held to what their lines name (decision 0146).
+    let limits = bound("\"limit\":");
     // Buffers, which a host may look at where they are.
     let views = exports_any(wasm, &["cairn.buffer_ptr", "cairn.bytes_new"]);
     // Functions of the loader's that few programs call, each left out where nothing does.
@@ -830,7 +832,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
             [
                 logs, host, json, http, requests, serve, bindings, crypto, dom, env, llm, steps,
                 db, streams, lends, mcp, offers, files, args, stdin, groups, yields, pieces, used,
-                views,
+                views, limits,
             ],
             asked,
         ))
@@ -884,6 +886,9 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                 }
             }
             for region in KEPT_REGIONS.iter().filter(|_| !db && !files) {
+                src = without_region(&src, region, "");
+            }
+            for region in LIMITS_REGIONS.iter().filter(|_| !limits) {
                 src = without_region(&src, region, "");
             }
             for region in ARGS_REGIONS.iter().filter(|_| !args) {
@@ -1134,6 +1139,19 @@ const HTTP_REGIONS: [(&str, &str); 7] = [
 /// The regions no program's loader has: how a test's model answers from a recording
 /// (decision 0115), and how a test gets a database (decision 0113) and files (decision 0132)
 /// of its own.
+/// What holds a package to the hosts, the settings, the models and the folders that its line in
+/// `cairn.toml` names (decision 0146): each beside what it holds, and most programs have none.
+const LIMITS_REGIONS: [&str; 8] = [
+    "limits",
+    "limits-bind",
+    "limits-net",
+    "limits-http",
+    "limits-llm",
+    "limits-files",
+    "limits-place",
+    "limits-where",
+];
+
 const TEST_REGIONS: [&str; 15] = [
     "db-seen",
     "evals",
@@ -1577,6 +1595,15 @@ mod loader_tests {
                 );
             }
         }
+        // What holds a package to its line goes with a binding of its own (decision 0146).
+        let held = "{\"name\":\"Send#1\",\"module\":\"cairn:http\",\"js\":\"send\",\"params\":[],\"ret\":\"void\",\"limit\":1}";
+        for part in ["const HOLDS =", "HOLDS[from]", "policy.held", "own[HELD]"] {
+            assert!(has(&with(&bare, &[send, held]), part), "{part}");
+            assert!(!has(&requesting, part), "{part}");
+        }
+        for part in ["HOLDS", "HELD", "heldBack", "limitOf"] {
+            assert!(!has(&with(&bare, &[ask, step, open, get]), part), "{part}");
+        }
         // A program that uses every part has the whole loader, but for what is a test's.
         let asked = super::ASKED_FOR.map(|(_, names)| names[0]);
         let calls = ["host_now_nanos", "json_read", "group_next", "stream_next"];
@@ -1586,7 +1613,7 @@ mod loader_tests {
             &all,
             &[
                 send, next, digest, find, get, ask, step, pieces, used, open, read, ticks, each,
-                &text, &args, &line,
+                &text, &args, &line, held,
             ],
         );
         for part in ["llmKit", "options.asks", "hooks.asks", "[Replay("] {
@@ -1635,6 +1662,7 @@ mod loader_tests {
         ]
         .iter()
         .chain(&FILES_REGIONS)
+        .chain(&LIMITS_REGIONS)
         .chain(&ARGS_REGIONS)
         .chain(&STDIN_REGIONS)
         .chain(&LLM_REGIONS)

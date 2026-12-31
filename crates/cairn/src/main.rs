@@ -21,7 +21,9 @@ mod inside;
 pub use cairn_compiler::{dts, json};
 mod lsp;
 mod mcp;
+mod packages_cmd;
 mod project;
+mod publish_cmd;
 mod snippet;
 mod sourcemap;
 mod stuck;
@@ -31,63 +33,52 @@ mod why;
 use cairn_compiler::VERSION;
 
 /// Every planned command and the phase that implements it.
-const COMMANDS: &[(&str, &str, u8)] = &[
+const COMMANDS: &[(&str, &str)] = &[
     (
         "check",
         "Check files for errors, and that they build, writing nothing",
-        1,
     ),
-    ("build", "Compile a program to WebAssembly", 1),
-    ("run", "Build and run a program", 1),
-    ("fmt", "Format source files (one style, no options)", 3),
-    ("fix", "Apply every fix the compiler is certain of", 4),
-    ("why", "Show the chains of calls that need a capability", 4),
+    ("build", "Compile a program to WebAssembly"),
+    ("run", "Build and run a program"),
+    ("fmt", "Format source files (one style, no options)"),
+    ("fix", "Apply every fix the compiler is certain of"),
+    ("why", "Show the chains of calls that need a capability"),
     (
         "new",
         "Make a project from a starter (`cairn new edge my-worker`)",
-        4,
     ),
     (
         "audit",
         "Check pinned npm packages against npm's advisories (from npm)",
-        4,
     ),
     (
         "init",
         "Write a project's notes for coding agents (`cairn init --agent`)",
-        4,
     ),
     (
         "tools",
         "Turn a server's tool list into Cairn declarations (`cairn tools tracker tools.json`)",
-        5,
     ),
     (
         "types",
         "Write the types TypeScript reads for a file's functions",
-        4,
     ),
     (
         "db",
         "Apply a project's migrations, copy its database, find its slow queries",
-        6,
     ),
-    ("test", "Run test blocks", 3),
-    ("lsp", "Run the language server, for editors", 3),
-    ("mcp", "Run the MCP server, for coding agents", 3),
+    ("test", "Run test blocks"),
+    ("lsp", "Run the language server, for editors"),
+    ("mcp", "Run the MCP server, for coding agents"),
     (
         "eval",
         "Run eval blocks against recorded or live model calls",
-        7,
     ),
-    ("add", "Add a dependency from git", 8),
-    ("publish", "Publish a package (git tag, or --npm)", 8),
-];
-
-/// Commands that work today.
-const AVAILABLE: &[&str] = &[
-    "check", "build", "run", "test", "db", "fmt", "fix", "why", "new", "init", "audit", "tools",
-    "types", "lsp", "mcp", "eval",
+    ("add", "Add a package from npm's registry"),
+    ("update", "Take newer versions of a project's packages"),
+    ("remove", "Take a package out of a project"),
+    ("fetch", "Get the packages that `cairn.lock` lists"),
+    ("publish", "Publish a package to npm's registry"),
 ];
 
 /// What a command printed and how it ended, so tests can check it without a process.
@@ -129,8 +120,8 @@ impl Outcome {
 
 fn usage() -> String {
     let mut out = format!("cairn {VERSION}\n\nUsage: cairn <command> [args]\n\nCommands:\n");
-    // Only what there is: v0.1 promises the commands listed here (docs/promises.md).
-    for (name, help, _) in COMMANDS.iter().filter(|c| AVAILABLE.contains(&c.0)) {
+    // v0.1 promises the commands listed here (docs/promises.md).
+    for (name, help) in COMMANDS {
         out.push_str(&format!("  {name:<8} {help}\n"));
     }
     out.push_str(
@@ -150,14 +141,16 @@ fn usage() -> String {
     out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
     out.push_str("cairn types [--check] <file.crn>\n");
     out.push_str("cairn tools <server> <tools.json or -> [-o <file.crn or ->]\n");
+    for does in cairn_compiler::fetching::Does::ALL {
+        out.push_str(&format!("{}\n", does.usage()));
+    }
+    out.push_str(&format!("{}\n", cairn_compiler::publishing::USAGE));
     out
 }
 
 /// `cairn run --help`: that command's own lines, and what `run`'s options mean.
 fn usage_of(command: &str) -> Option<String> {
-    let (_, help, _) = COMMANDS
-        .iter()
-        .find(|(name, _, _)| *name == command && AVAILABLE.contains(name))?;
+    let (_, help) = COMMANDS.iter().find(|(name, _)| *name == command)?;
     let mut out = format!("cairn {command}: {help}\n\n");
     let start = format!("cairn {command} ");
     for line in usage().lines().filter(|l| l.starts_with(&start)) {
@@ -171,6 +164,9 @@ fn usage_of(command: &str) -> Option<String> {
     }
     if command == "eval" {
         out.push_str(&format!("\n{}", include_str!("eval_help.txt")));
+    }
+    if command == "add" || command == "update" {
+        out.push_str(&format!("\n{}", include_str!("add_help.txt")));
     }
     Some(out)
 }
@@ -199,15 +195,22 @@ fn run(args: &[String]) -> Outcome {
         Some("why") => why::why_command(&args[1..]),
         Some("new") => new_command(&args[1..]),
         Some("init") => init::init_command(&args[1..]),
-        // It asks npm's registry, and this command makes no network request of its own (Rust's
-        // standard library has no HTTPS): the npm command does it.
+        // It asks npm's registry about npm's packages, which is what the npm command is for: this
+        // one makes no request of its own (Rust's standard library has no HTTPS), and has Node
+        // make those of `cairn add`.
         Some("audit") => Outcome {
-            stderr: "error: `cairn audit` asks npm's registry about the npm packages `cairn.toml` pins, and this command reaches no network: run `npx --no-install cairn audit` where `cairn-lang`, from a release, is installed\n".into(),
+            stderr: "error: `cairn audit` asks npm's registry about the npm packages `cairn.toml` pins, which the npm command does: run `npx --no-install cairn audit` where `cairn-lang`, from a release, is installed\n".into(),
             code: Some(2),
             ..Outcome::default()
         },
         Some("types") => types_command(&args[1..]),
         Some("tools") => tools_command(&args[1..]),
+        Some(name @ ("add" | "update" | "remove" | "fetch")) => {
+            use cairn_compiler::fetching::Does;
+            let does = Does::ALL.into_iter().find(|d| d.name() == name);
+            packages_cmd::packages_command(does.unwrap_or(Does::Fetch), &args[1..])
+        }
+        Some("publish") => publish_cmd::publish_command(&args[1..]),
         // Run from `main`, which hands it the real input and output; here there's only
         // what to say when it's asked for with something extra.
         Some("lsp") => Outcome::usage(
@@ -216,14 +219,9 @@ fn run(args: &[String]) -> Outcome {
         Some("mcp") => Outcome::usage(
             "error: `cairn mcp` takes only `--root <folder>` (the folder it may read files and run tests in; without it, the folder it was started in): a coding agent starts it and talks to it over standard input and output".into(),
         ),
-        Some(cmd) => match COMMANDS.iter().find(|(name, _, _)| *name == cmd) {
-            Some((name, _, phase)) => Outcome::usage(format!(
-                "error: `cairn {name}` isn't implemented yet. It arrives in Phase {phase} of the roadmap (docs/roadmap.html)."
-            )),
-            None => Outcome::usage(format!(
-                "error: unknown command `{cmd}`. Run `cairn --help` to see the commands."
-            )),
-        },
+        Some(cmd) => Outcome::usage(format!(
+            "error: unknown command `{cmd}`. Run `cairn --help` to see the commands."
+        )),
     }
 }
 
@@ -340,6 +338,15 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
     } else {
         w.round(&o, read)
     }
+}
+
+/// `cairn check` of files that somebody has found already.
+fn check_once(o: &CheckOptions) -> Outcome {
+    let mut w = Watcher::default();
+    if let Some(layout) = o.layout.clone() {
+        w.db.set_project(layout);
+    }
+    w.round(o, &|path| std::fs::read_to_string(path))
 }
 
 /// `cairn new <starter> <folder>`: a project from one of the starters (decisions 0049 and
@@ -569,7 +576,7 @@ impl CheckOptions {
             let root = project::root_above(dir)
                 .ok_or_else(|| format!("there is no `cairn.toml` in or above {}", dir.display()))?;
             let found = project::load(&root).map_err(Unread::Project)?;
-            for m in &found.layout.members {
+            for m in found.layout.own() {
                 if !o.files.contains(&m.path) {
                     o.files.push(m.path.clone());
                 }
@@ -581,7 +588,9 @@ impl CheckOptions {
             Ok::<(), Unread>(())
         };
         if given.is_empty() && project::root_above(Path::new(".")).is_some() {
-            return whole(self, Path::new("."), &mut roots);
+            whole(self, Path::new("."), &mut roots)?;
+            self.read_too();
+            return Ok(());
         }
         // A folder that is no project's, or no path in one: the files in it, each a program
         // of its own, as `cairn test` takes them.
@@ -616,19 +625,18 @@ impl CheckOptions {
                 "these paths are in more than one project: check one project at a time".into(),
             );
         }
-        // The project's other files are read too, and not reported on.
-        if let Some(layout) = &self.layout {
-            if self.files.is_empty() {
-                return Err(EMPTY_PROJECT.into());
-            }
-            self.also = layout
-                .members
-                .iter()
-                .map(|m| m.path.clone())
-                .filter(|p| !self.files.contains(p))
-                .collect();
+        if self.layout.is_some() && self.files.is_empty() {
+            return Err(EMPTY_PROJECT.into());
         }
+        self.read_too();
         Ok(())
+    }
+
+    /// The project's other files and its packages' are read too, and not reported on.
+    fn read_too(&mut self) {
+        let every = self.layout.iter().flat_map(|l| &l.members);
+        let also = every.map(|m| m.path.clone());
+        self.also = also.filter(|p| !self.files.contains(p)).collect();
     }
 }
 
@@ -770,6 +778,20 @@ impl Watcher {
                 }
             }
         }
+        // A package's file that doesn't build is no file of this project's, and stops it.
+        let broken = self.db.broken_packages().into_iter();
+        for (path, diags) in broken.filter(|(path, _)| !o.files.contains(path)) {
+            errors += diags.len();
+            let source = SourceFile::new(path.clone(), self.db.text(&path).to_string());
+            for d in &diags {
+                if o.json {
+                    json_items.push(d.to_json(&source));
+                } else {
+                    out.stderr.push_str(&d.render(&source));
+                    out.stderr.push('\n');
+                }
+            }
+        }
         out.success = errors == 0;
         let n = o.files.len();
         if o.json {
@@ -870,6 +892,8 @@ struct BuildOptions {
     trace: Option<String>,
     /// `cairn run -- data --all`: what the program is handed, its `args` (decision 0132).
     own: Vec<String>,
+    /// What `cairn publish` sends: the project without its program.
+    offered: bool,
 }
 
 /// `--grant=Net` as `--grant Net`, for the options that take a value: the npm command reads
@@ -1005,7 +1029,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             .and_then(|root| Ok(project::load(&root)?));
         return match found {
             Ok(found) => {
-                let members = &found.layout.members;
+                let members: Vec<_> = found.layout.own().collect();
                 let entry = members
                     .iter()
                     .find(|m| m.role == cairn_compiler::project::Role::Entry)
@@ -1088,7 +1112,7 @@ fn compile_project_counting(
     match built {
         Ok(wasm) => {
             // Warnings don't stop a build, and are still worth reading.
-            for m in &found.layout.members {
+            for m in found.layout.own() {
                 if m.role != cairn_compiler::project::Role::Test {
                     shown(notes, &m.path, &db.diagnostics(&m.path));
                 }
@@ -1114,7 +1138,20 @@ fn compile(path: &str, text: &str, release: bool, notes: &mut String) -> Result<
     compile_counting(path, text, release, false, notes)
 }
 
-/// The same, counting the program's steps when `steps` says to (decision 0093).
+/// What `cairn build` was asked to build.
+fn compile_of(o: &BuildOptions, text: &str, notes: &mut String) -> Result<Vec<u8>, String> {
+    if o.offered {
+        let found =
+            project::of_file(Path::new(&o.file)).map_err(|why| format!("error: {why}\n"))?;
+        if let Some((mut found, _)) = found {
+            found.layout = found.layout.without_program();
+            return compile_project_counting(&found, o.release, o.steps.is_some(), notes);
+        }
+    }
+    compile_counting(&o.file, text, o.release, o.steps.is_some(), notes)
+}
+
+/// `compile`, counting the program's steps when `steps` says to (decision 0093).
 fn compile_counting(
     path: &str,
     text: &str,
@@ -1160,15 +1197,15 @@ fn compile_counting(
 }
 
 /// The `///` comments of the program `path` belongs to, for its TypeScript declarations.
-fn docs_of(path: &str, text: &str) -> dts::Docs {
+fn docs_of(path: &str, text: &str, offered: bool) -> dts::Docs {
     let mut db = Database::new();
     match project::of_file(Path::new(path)) {
-        Ok(Some((found, _))) => {
+        Ok(Some((mut found, _))) => {
+            if offered {
+                found.layout = found.layout.without_program();
+            }
             for m in &found.layout.members {
-                db.set_file(
-                    &m.path,
-                    std::fs::read_to_string(&m.path).unwrap_or_default(),
-                );
+                db.set_file(&m.path, found.read(&m.path).unwrap_or_default());
             }
             db.set_project(found.layout);
         }
@@ -1542,7 +1579,12 @@ fn types_command(args: &[String]) -> Outcome {
     let source = Path::new(file.as_str())
         .file_name()
         .map_or((*file).clone(), |f| f.to_string_lossy().into_owned());
-    let written = dts::declarations(&wasm, &source, dts::Shape::Import, &docs_of(file, &text));
+    let written = dts::declarations(
+        &wasm,
+        &source,
+        dts::Shape::Import,
+        &docs_of(file, &text, false),
+    );
     let path = format!("{file}.d.ts");
     if check {
         return match std::fs::read_to_string(&path) {
@@ -1563,20 +1605,33 @@ fn types_command(args: &[String]) -> Outcome {
 
 /// `cairn build`: compile a program to `<name>.wasm` plus a loader, `<name>.mjs`.
 fn build_command(args: &[String]) -> Outcome {
-    let o = match build_options(args, true) {
+    build_of(args, false)
+}
+
+/// `cairn build`, or the build of what a project offers (`offered`), for `cairn publish`: its
+/// program, `src/main.crn`, stays at home, and so does all that is written in it.
+pub(crate) fn build_of(args: &[String], offered: bool) -> Outcome {
+    let mut o = match build_options(args, true) {
         Ok(o) => o,
         Err(out) => return out,
     };
+    o.offered = offered;
     let text = match std::fs::read_to_string(&o.file) {
         Ok(t) => t,
         Err(e) => return Outcome::fail(format!("error: can't read {}: {e}", o.file)),
     };
     let mut notes = String::new();
-    let wasm = match compile_counting(&o.file, &text, o.release, o.steps.is_some(), &mut notes) {
+    let wasm = match compile_of(&o, &text, &mut notes) {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
-    let wasm_path = match (&o.out, project::of_file(Path::new(&o.file))) {
+    let of = project::of_file(Path::new(&o.file));
+    // What the declarations say they are from: the project, or the file.
+    let source = match &of {
+        Ok(Some((found, _))) => found.name.clone(),
+        _ => o.file.clone(),
+    };
+    let wasm_path = match (&o.out, of) {
         (Some(p), _) => PathBuf::from(p),
         // A project's module goes in the project's folder, under the package's name.
         (None, Ok(Some((found, member)))) => {
@@ -1594,11 +1649,13 @@ fn build_command(args: &[String]) -> Outcome {
             for _ in 0..below {
                 dir.pop();
             }
-            dir.join(format!("{}.wasm", found.name))
+            let name = cairn_compiler::manifest::file_name(&found.name);
+            dir.join(format!("{name}.wasm"))
         }
         (None, _) => Path::new(&o.file).with_extension("wasm"),
     };
-    let docs = docs_of(&o.file, &text);
+    let docs = docs_of(&o.file, &text, offered);
+    o.file = source;
     match write_program(&wasm, &wasm_path, &o, &docs, &mut notes) {
         Ok(loader) => {
             let size = std::fs::metadata(&wasm_path).map_or(0, |m| m.len());
@@ -1637,7 +1694,7 @@ pub(crate) fn listed(names: &[String]) -> String {
 }
 
 /// What `cairn run` says of a program that declares capabilities this run doesn't grant.
-fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> String {
+fn not_granted(wasm: &[u8], missing: &[String], file: &str, manifest: Option<&[String]>) -> String {
     let it = if missing.len() == 1 { "it" } else { "them" };
     let list = cairn_compiler::testing::as_granted(missing);
     let mut out = format!(
@@ -1655,6 +1712,16 @@ fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> S
             "help: or for every run, in the project's `cairn.toml`:\n      [run]\n      grant = [{}]\n",
             quoted.join(", ")
         ));
+    }
+    let parents = codegen::declared_parents(wasm);
+    let about: Vec<&str> = (missing.iter())
+        .map(|m| parents.parent(m).unwrap_or(m))
+        .map(|m| m.split('.').next().unwrap_or(m))
+        .collect();
+    for (of, said) in codegen::limits::enough(wasm) {
+        if of.iter().any(|c| about.contains(&c.as_str())) {
+            out.push_str(&said);
+        }
     }
     if missing.iter().any(|m| m == "Env") {
         out.push_str(cairn_compiler::testing::ENV_HELP);
@@ -1795,8 +1862,8 @@ fn run_command(args: &[String]) -> Outcome {
             granted.extend(found.run_grant.iter().filter(is_one).cloned());
             secrets.extend(found.run_secrets.iter().cloned());
             models.extend(found.models.iter().cloned());
+            modules_from = Some((found.root.clone(), project::handed(&found)));
             database = found.database.map(|d| (d, found.root.clone()));
-            modules_from = Some((found.root.clone(), found.modules.clone()));
             Some(found.run_grant)
         }
         _ => None,
@@ -1804,10 +1871,7 @@ fn run_command(args: &[String]) -> Outcome {
     let named = codegen::extern_modules(&wasm);
     use cairn_compiler::manifest::Source;
     let listed: Vec<(String, Source, PathBuf)> = match &modules_from {
-        Some((root, list)) => list
-            .iter()
-            .map(|(n, from)| (n.clone(), from.clone(), root.clone()))
-            .collect(),
+        Some((_, list)) => list.clone(),
         None => {
             let here = std::env::current_dir().unwrap_or_default();
             o.modules
@@ -1857,12 +1921,17 @@ fn run_command(args: &[String]) -> Outcome {
                 ))
             }
         };
-        // A project's module is a file of the project, and can't lead out of it.
-        if let Some((root, _)) = &modules_from {
-            let root = std::fs::canonicalize(root).unwrap_or(root.clone());
+        // A project's module is a file of the project, and can't lead out of it, and nor can a
+        // package's out of the package.
+        if modules_from.is_some() {
+            let root = std::fs::canonicalize(base).unwrap_or(base.clone());
             if !real.starts_with(&root) {
                 return Outcome::fail(format!(
-                    "{notes}error: the module `{name}` is outside the project, at {}\n",
+                    "{notes}error: the module `{name}` is outside the {}, at {}\n",
+                    match name.starts_with("package:") {
+                        true => "package",
+                        false => "project",
+                    },
                     real.display()
                 ));
             }
@@ -1882,7 +1951,7 @@ fn run_command(args: &[String]) -> Outcome {
         .collect();
     if !missing.is_empty() {
         return Outcome {
-            stderr: notes + &not_granted(&missing, &o.file, manifest.as_deref()),
+            stderr: notes + &not_granted(&wasm, &missing, &o.file, manifest.as_deref()),
             success: false,
             code: Some(2),
             ..Outcome::default()
@@ -2408,11 +2477,10 @@ mod tests {
     }
 
     #[test]
-    fn help_lists_every_command_there_is_and_no_other() {
-        let help = run(&args(&[])).stdout;
-        for (name, _, _) in COMMANDS {
-            let listed = help.lines().any(|l| l.starts_with(&format!("  {name} ")));
-            assert_eq!(listed, AVAILABLE.contains(name), "`{name}`");
+    fn help_lists_only_commands_that_there_are() {
+        for (name, _) in COMMANDS {
+            let out = run(&args(&[name, "--no-such-option"]));
+            assert!(!out.stderr.contains("unknown command"), "`{name}`");
         }
     }
 
@@ -2490,7 +2558,9 @@ mod tests {
         let (good, bad) = (good.to_str().unwrap(), bad.to_str().unwrap());
         for (line, code) in [
             (vec!["nosuch"], 2),
-            (vec!["add", "x"], 2),
+            (vec!["publish", "slugs"], 2),
+            (vec!["add"], 2),
+            (vec!["add", "slugs@latest"], 2),
             (vec!["eval", "--yes"], 2),
             (vec!["check", "--bogus", good], 2),
             (vec!["check", "--format", "xml", good], 2),
@@ -2522,11 +2592,7 @@ mod tests {
     }
 
     #[test]
-    fn planned_command_names_its_phase() {
-        let out = run(&args(&["publish"]));
-        assert!(!out.success);
-        assert!(out.stderr.contains("Phase 8"), "{}", out.stderr);
-        // `cairn fmt` rewrites files, so it wants to be told which.
+    fn fmt_wants_to_be_told_which_files() {
         let out = run(&args(&["fmt"]));
         assert!(
             !out.success && out.stderr.contains("Usage: cairn fmt"),
@@ -3452,6 +3518,29 @@ mod tests {
             "{}",
             llm.stdout
         );
+        // What says a narrower one needs it as well: one of the library's (`Fs.Read` is some of
+        // `Fs`), and one that the project declares, whose own name says nothing of `Net`.
+        write("src/send.crn", "public capability Mail.Send : Net;\npublic capability Mail.Bulk : Mail.Send;\n\npublic int Send() uses Mail.Send => 1;\npublic int Many() uses Mail.Bulk => 1;\npublic int Look() uses Env.Read => 1;\n");
+        let net = run(&args(&["why", "Net", &d])).stdout;
+        assert!(
+            net.starts_with("Net is declared by 5 declarations:"),
+            "{net}"
+        );
+        assert!(net.contains("uses Mail.Send, a narrower Net\n"), "{net}");
+        assert!(net.contains("uses Mail.Bulk, a narrower Net\n"), "{net}");
+        let mail = run(&args(&["why", "Mail.Send", &d])).stdout;
+        assert!(
+            mail.starts_with("Mail.Send is declared by 2 declarations:"),
+            "{mail}"
+        );
+        let env = run(&args(&["why", "Env", &d])).stdout;
+        assert!(env.contains("uses Env.Read, a narrower Env\n"), "{env}");
+        let reach = run(&args(&["check", "--emit", "reach", &d])).stdout;
+        assert!(
+            reach.contains("\"narrower\":{\"Mail.Send\":\"Net\",\"Mail.Bulk\":\"Mail.Send\"}"),
+            "{reach}"
+        );
+        std::fs::remove_file(dir.join("src/send.crn")).unwrap();
         let none = run(&args(&["why", "Fs", &d]));
         assert!(
             none.stdout.starts_with("Nothing here declares `uses Fs`"),

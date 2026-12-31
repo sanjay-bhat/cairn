@@ -1,0 +1,5 @@
+[package]
+name = "show"
+
+[dependencies]
+shapes = { path = "../shapes" }

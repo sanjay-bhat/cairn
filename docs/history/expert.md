@@ -1515,6 +1515,66 @@ Record: [0142](../decisions/0142-a-method-two-interfaces-write.md).
 
 Record: [0143](../decisions/0143-what-else-0-2-refuses.md).
 
+### 0144: packages, kept on npm and allowed nothing
+
+**Problem.** Phase 8 had collected 35 ideas and no order. And a method that one folder adds to `string` was seen in every file, so two packages that both add `Slug()` would stop a build that nobody could mend.
+
+**Options.** For where packages live: a git tag, as 0008 had it; npm's registry, holding source; a registry of our own. For what one may do: what its code says it uses, or nothing until the project's line for it says so.
+
+**Chosen.** npm, and nothing. An agent that wasn't told of 0008 argued against git: a tag moves, and a renamed account's old name is anybody's. Elm's packages broke on GitHub twice. Cairn fetches a package itself, chooses its version, and runs nothing in it. The rules come before the commands: `using` for a stranger's methods, one version of a package, a week's wait for a new one.
+
+**Cost.** An author needs an npm account. Twelve of the 35 ideas stay, and the plan says where each of the others went. A package that may do nothing can still loop, stop the program, or lie.
+
+### 0145: two packages in one program
+
+**Problem.** Each package adds what it likes to `string`, and may make another's type its interface. With two strangers' in one program, whose is meant?
+
+**Options.** The first one read; an error wherever two meet; or what a file says it uses, as C# and Rust have it. For later changes: editions, or none.
+
+**Chosen.** A package's additions are seen where a file says `using`. A file's own package wins, then the type, then what it opened, and two of those are an error at the call and not before. Through an interface, the block that made it one is meant. Only whoever has the type or the interface may join them. `[MayGrow]` lets an enum get another case. No editions: `cairn = "0.2"` in a package already says what it was written for.
+
+**Cost.** A package's `public` method can make a name unclear for somebody who opens two. They're told where. A value of a stranger's type goes into a record of your own before it can be another stranger's interface.
+
+### 0146: what a package may do
+
+**Problem.** `uses Net` holds a program, and everything in it has `Net`. A host's name in a grant is checked when a request is made, and by then nobody knows whose request it is.
+
+**Options.** Refuse to build a package that uses more than its line allows, or refuse only to use that part. At run: keep note of whose code is running; a module for each package; or copies of the library's functions for each package that is held to a name.
+
+**Chosen.** The part that isn't allowed can't be used, and the rest can: you can take a client's reads and leave its refunds. A package may name permissions of its own for that. The run uses copies. Who is asking is settled by where the call is written, so a task, a stream or a function that was handed on can't lose it. JavaScript is allowed by its name, by the program and nobody else.
+
+**Cost.** 7 KB for a package that makes requests, reads settings and reads files, and 2 KB of loader, for whoever holds one to a name. What you hand a package, it has: your own function still runs as yours.
+
+### 0147: getting a package
+
+**Problem.** Whoever takes "the newest that fits" takes a stolen one within hours of its publishing. A lockfile holds the archive, and the build reads the folder. No package manager we read about says that an update wants something new.
+
+**Options.** The newest that everybody's ranges allow, with a solver, or the oldest that everybody can work with, without one. npm fetches, or Cairn does. A version that asks for more is taken with a remark, or refused.
+
+**Chosen.** The oldest, as Go does it. Cairn fetches from npm's registry itself, runs nothing of it, and takes only what is a week old. `cairn.lock` has a hash of the unpacked files and what each package's code asks for, which the compiler works out. A version that asks for more is refused by name, until you say that name back.
+
+**Cost.** A bad version that asks for nothing new gets through. A project needs `cairn fetch` after a clone. A registry that wants a sign-in can't be used yet.
+
+### 0148: giving a package
+
+**Problem.** What goes wrong when somebody publishes is mostly a slip. The settings file goes out with the rest. A small fix breaks a thousand builds. It works at home, where the package is the program, and for nobody else.
+
+**Options.** `npm publish` with a page of advice, Cairn doing all of it with a token of its own, or Cairn doing what comes before and npm the sending. The author says how big a change is, or a file with the interface does, or the two sources are compared.
+
+**Chosen.** npm sends, and keeps the sign-in. Before that the package is checked as a stranger's program has it, tested, and compared with the version that is out, by what each declares `public` and what each asks for. A number that says less than what changed is refused. What goes out is a list, and nothing off the list goes.
+
+**Cost.** A function that keeps its shape and does something else gets through. A key pasted into a source file goes out with it. Every package carries about 20 KB of loader for TypeScript.
+
+### 0149: the server's memory
+
+**Problem.** A server in Cairn holds a quarter to a third more memory at its peak than the same one in TypeScript. The bar is no more. It had been put off to this phase, with nobody knowing where the memory was.
+
+**Options.** Lower the bar. Switch the engine's good compilers off, which gets there and slows every program. Move the JSON reader and the log's record into the module, for a gain nobody could name. Or say what it is, and leave the miss on the page.
+
+**Chosen.** The last. The program's own data is the same size in both. The difference is what the engine's compilers took while they made the program fast, and what the allocator then kept. No setting closes it alone.
+
+**Cost.** Two bars missed in public, the time's as well. The only two changes that seemed to help were taken out again, because the full benchmark saw nothing of them.
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

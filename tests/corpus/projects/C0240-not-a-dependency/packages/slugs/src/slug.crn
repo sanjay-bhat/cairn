@@ -1,0 +1,3 @@
+using Words;
+
+public string Slug(string s) => s.Plain().Replace(" ", "-");

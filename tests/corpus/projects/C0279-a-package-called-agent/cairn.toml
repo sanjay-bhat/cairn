@@ -1,0 +1,5 @@
+[package]
+name = "shop"
+
+[dependencies]
+agent = { path = "packages/agent", uses = ["Agent.Go"] }

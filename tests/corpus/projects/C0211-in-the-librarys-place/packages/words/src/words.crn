@@ -1,0 +1,5 @@
+extend string {
+    public int Length() => 0;
+    string Trim() => this;
+    public string Trimmed() => this.Trim();
+}

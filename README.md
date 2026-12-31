@@ -91,7 +91,7 @@ That is the same package on macOS, Linux and Windows, on Intel and ARM: it is We
 **As one native command:** grab `cairn` for macOS, Linux or Windows from [Releases](https://github.com/sanjay-bhat/cairn/releases) ([how to check the download](SECURITY.md#checking-a-download)), or build it. The downloads are for macOS 11 or later (Apple silicon and Intel), Linux on x64 with glibc, and Windows on x64; anywhere else, use npm or build it. Apple hasn't been asked to notarise the Mac one, so a Mac may refuse a copy that came through a browser: `xattr -d com.apple.quarantine cairn` lets it run, once you have checked it. `cairn run` and `cairn test` need Node too.
 
 ```bash
-cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.2.0 cairn
+cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.2.1 cairn
 ```
 
 The tag is the release to build (without one you get whatever `main` holds that minute), and `--locked` builds it with the dependencies it was tested with.
@@ -161,7 +161,8 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 | **What a run did, and what it cost:** `cairn run --trace calls.jsonl` writes a line for each call of a model, a tool, the database, an address or a file, with nothing in it that anybody asked, was answered or saved ([how](spec/07-runtime.md#what-a-run-did)) | |
 | Tests, in the file with the code or beside it | |
 | **Evals:** a prompt scored over a file of examples, free in CI from recorded answers; asking the model again says what changed, and whether it is more than chance ([how](spec/05-ai.md#evals)). And tests in which the model has been taken over ([how](spec/05-ai.md#a-model-that-was-taken-over)) | Evals tried on one real model, Claude Haiku 5.5: 100 calls, just over a cent ([what it found](docs/decisions/0134-evals.md#how-we-know)) |
-| `async` and `await`, tasks that can't outlive their owner, streams | Later: packages (Phase 8) |
+| `async` and `await`, tasks that can't outlive their owner, streams | |
+| **Packages:** use a stranger's code without trusting the stranger. It may do what your line for it says, and nothing else, and an update that wants more has to ask ([how](docs/packages.md)) | None on npm yet: the first will be yours |
 | `uses` checked by the compiler; a host gives a program only what it granted, down to which hosts it may reach and which keys it may send without reading | |
 | HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | |
 | Calling JavaScript through checked `extern` bindings, TypeScript types, [`cairn-lang` on npm](https://www.npmjs.com/package/cairn-lang) and a Vite plugin | |
@@ -183,6 +184,9 @@ Today a program reaches only what its host grants: the network with `Net`, a ser
 | `cairn db migrate` | What would change in the project's database, changing nothing. `--apply` copies it first and does all of it or none |
 | `cairn db backup` | A copy of the database, safe to make while the program is saving to it |
 | `cairn db plans` | The queries that read a whole table to find a few rows, and the index that ends it |
+| `cairn add <package>` | A stranger's code, allowed to do nothing until your line for it says so. `update`, `remove` and `fetch` do what they say, and `update` leaves out a version that suddenly wants the network ([how](docs/packages.md)) |
+| `cairn publish` | Your own package, on npm. It won't let you call a breaking change a small one |
+| `cairn eval` | Your program's questions to a model, scored against the answers you wanted |
 | `cairn fmt` | One style, no options, no arguments about tabs |
 | `cairn fix` | Applies every fix the compiler is certain of, across a project; leaves the guesses to you |
 | `cairn why Net` | The chains of calls behind a capability: what declares it, and everything that reaches it. `cairn why todo` does the same for unfinished code |
@@ -205,15 +209,15 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 4 | Runs everywhere ✅ | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
 | 5 | Permissions, code mode and v0.1 ✅ | A newcomer with only the public docs (a fresh agent, decision 0098) installs Cairn from npm, sees a model's program beyond its grant refused before any of it runs, and replays a run |
 | 6 | The database, then the AI standard library ✅ | A tool-using agent with typed output in 50 lines |
-| **7** | **Files, traces, evals and a real application** ✅ ← now, with `0.2` after it | CI runs evals offline from recordings |
-| 8 | Packages | A Cairn library installs from npm into a TypeScript project |
+| 7 | Files, traces, evals and a real application, then `0.2` ✅ | CI runs evals offline from recordings |
+| **8** | **Packages** ✅ ← now | You use a stranger's package, and it can do nothing that you didn't allow |
 | 9 | Dolmen, the framework for AI services and agents | A real application written in Cairn runs on it, and a route that doesn't say who may call it doesn't compile |
 
 **And 1.0?** When two weeks have gone by without a release that breaks anybody's program. `0.2` broke everything that had to break, in one go, right after Phase 7. Before 1.0 comes `0.3`, after Dolmen has shown what else is wrong. No date, on purpose: [the road to 1.0](docs/road-to-1.0.md) says where it stands. Apps for phones and TVs come after it ([decision 0138](docs/decisions/0138-the-road-to-1-0.md)).
 
 A notebook, a UI framework, WebGPU and a table type used to follow Phase 9. They left the plan ([decision 0130](docs/decisions/0130-phase-9-is-dolmen.md)), and the roadmap says what would bring each one back.
 
-The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made, [docs/phase-6.md](docs/phase-6.md) how the database and the AI library were, and [docs/phase-7.md](docs/phase-7.md) where the work stands.
+The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made, [docs/phase-6.md](docs/phase-6.md) how the database and the AI library were, and [docs/phase-8.md](docs/phase-8.md) where the work stands.
 
 ## Built by an AI, on a short leash
 

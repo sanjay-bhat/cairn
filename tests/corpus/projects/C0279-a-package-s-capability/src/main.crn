@@ -1,0 +1,3 @@
+using Pay;
+
+Console.Print(Total(2));

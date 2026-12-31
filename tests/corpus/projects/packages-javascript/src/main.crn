@@ -1,0 +1,10 @@
+// Three modules of one name, each its owner's.
+[Js("area", module: "shapes")]
+extern string Area(int n) uses Clock;
+
+uses Clock, Ffi;
+
+Console.Print(Area(1));
+Console.Print(One.Area(2));
+Console.Print(One.Side(3));
+Console.Print(Two.Area(4));

@@ -516,7 +516,7 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
       // What is set aside is far more than most questions cost, so one that doesn't fit yet
       // waits for those that are out.
       while (most !== null && dollars + aside > most && unsettled.n > 0) await new Promise((done) => unsettled.told.push(done));
-      if (most !== null && dollars + aside > most) fail(`this run may cost ${recDollars(most)}, and one more question could take it past that: ${recDollars(dollars)} is spent or set aside`);
+      if (most !== null && dollars + aside > most) fail(`this run may cost ${recDollars(most)}, and one more question could take it past that: ${recDollars(dollars)} is spent or set aside, and it could cost ${recDollars(aside)}`);
       dollars += aside;
       // `tokens` and `cost` are what is known of it, and `whole` says whether that is all.
       const sent = { n: ++sends, done: false, tokens: 0, cost: null, whole: false, held: aside, kept: false };

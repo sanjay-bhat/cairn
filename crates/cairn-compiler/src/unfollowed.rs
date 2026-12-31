@@ -131,7 +131,7 @@ pub(crate) fn compare(wasm: &[u8], parts: &[Part], syms: &Symbols) -> Compared {
             }
             for need in imports.get(&at).map_or(Vec::new(), |i| needs(i, syms)) {
                 let mut allowed = uses.iter().map(String::as_str).chain(named.iter().copied());
-                if !allowed.any(|u| syms.capabilities.covers(u, &need)) {
+                if !allowed.any(|u| syms.capabilities.comes_to(u, &need)) {
                     let to = &imports[&at];
                     out.undeclared.push(format!(
                         "{what} reaches `{to}` and doesn't declare `{need}`"
@@ -350,6 +350,23 @@ mod tests {
             kept: &analysis.state,
         };
         compare(&wasm, &[part], &analysis.syms).undeclared
+    }
+
+    /// One that stands for `Clock` where it is declared (decision 0146), and for nothing else.
+    #[test]
+    fn a_capability_of_the_files_own_stands_for_its_parent() {
+        let own = "using Std.Time;\ncapability Old.Watch : Clock;\nInstant Read() uses Old.Watch => Time.Now();\nvoid Main() uses Old.Watch { Console.Print(Read() > Read()); }\n";
+        assert_eq!(undeclared(own, false), Vec::<String>::new());
+        assert_eq!(
+            undeclared(own, true).len(),
+            2,
+            "{:?}",
+            undeclared(own, true)
+        );
+        let other = own.replace("Watch : Clock", "Watch : Random");
+        let file = crate::syntax::parse_file(&other).0;
+        let said = crate::check::analyze(&file, &other).diags;
+        assert!(said.iter().any(|d| d.code == "C0261"), "{said:?}");
     }
 
     const CLOCK: &str = r#"

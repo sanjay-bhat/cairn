@@ -1,0 +1,9 @@
+error[C0203]: `string` has no member `Slug`
+  --> src/main.crn:1:21
+   |
+ 1 | Console.Print("a b".Slug());
+   |                     ^^^^ in a namespace this file doesn't open
+   = note: the namespace `Slugs` has a `Slug`
+help: add `using Slugs;`
+
+Checked 1 file: 1 error.

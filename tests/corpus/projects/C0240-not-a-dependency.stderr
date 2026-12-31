@@ -1,0 +1,21 @@
+error[C0240]: `Words` is in the package `words`, which this one doesn't use
+  --> src/main.crn:1:1
+   |
+ 1 | using Words;
+   | ^^^^^^^^^^^^ not in this package's `[dependencies]`
+   = note: a package can name only what its own `cairn.toml` names: add `words` under `[dependencies]` there
+
+error[C0203]: `string` has no member `Plain`
+  --> src/main.crn:4:21
+   |
+ 4 | Console.Print("A b".Plain());
+   |                     ^^^^^ not in the standard library
+
+error[C0240]: `Count` is in the package `words`, which this one doesn't use
+  --> src/main.crn:5:15
+   |
+ 5 | Console.Print(Words.Count());
+   |               ^^^^^^^^^^^ not in this package's `[dependencies]`
+   = note: a package can name only what its own `cairn.toml` names: add `words` under `[dependencies]` there
+
+Checked 1 file: 3 errors.

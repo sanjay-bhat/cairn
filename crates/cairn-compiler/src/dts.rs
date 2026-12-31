@@ -36,13 +36,12 @@ pub struct Docs {
 }
 
 impl Docs {
-    /// Those of every file `db` holds but a project's tests.
+    /// Those of every file `db` holds but a project's tests and its packages.
     pub fn of(db: &Database) -> Docs {
         let mut docs = Docs::default();
         let files: Vec<(String, String)> = match db.layout() {
             Some(l) => l
-                .members
-                .iter()
+                .own()
                 .filter(|m| m.role != Role::Test)
                 .map(|m| (m.path.clone(), m.namespace.clone()))
                 .collect(),

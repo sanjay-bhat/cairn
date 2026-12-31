@@ -1,0 +1,22 @@
+error[C0246]: the capability `Pay.Inside` is its package's own
+  --> src/orders/orders.crn:2:26
+   |
+ 2 | public int Orders() uses Pay.Inside => 3;
+   |                          ^^^^^^^^^^ not `public`
+   = note: a package offers others a capability by declaring it `public`
+
+error[C0279]: `Stripe.Read` isn't under the name of its package, `Pay`
+  --> packages/pay/src/pay.crn:2:19
+   |
+ 2 | public capability Stripe.Read : Net;
+   |                   ^^^^^^^^^^^ somebody else's name
+   = note: a capability that a package declares starts with the package's namespace, as in `capability Pay.Read : Net;`, so that no two packages have the same
+
+error[C0247]: `Hidden` is `public` and uses `Pay.Inside`, which isn't
+  --> packages/pay/src/pay.crn:9:26
+   |
+ 9 | public int Hidden() uses Pay.Inside => 1;
+   |                          ^^^^^^^^^^ the package's own
+   = note: whoever calls `Hidden` declares what it uses, and can't name this: write `public capability Pay.Inside : ...;`
+
+Checked 2 files: 3 errors.

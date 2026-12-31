@@ -330,6 +330,67 @@ pub fn request(input: &str) -> Reply {
             wasm: Vec::new(),
         };
     }
+    // The packages whose tests `cairn test` left alone, as both commands say it.
+    if command == "notRun" {
+        let by = req.get("by").as_str().unwrap_or("cairn test");
+        let said = cairn_compiler::testing::left_alone(&strings(req.get("left")), by);
+        return Reply {
+            json: format!("{{\"ok\":true,\"said\":{}}}", json_str(&said)),
+            wasm: Vec::new(),
+        };
+    }
+    // `cairn add`, `update`, `remove` and `fetch` (decision 0147): what to ask npm's registry
+    // for, or what to write. The first request has no project, and is told whether the words
+    // are right.
+    if command == "packages" {
+        use cairn_compiler::fetching;
+        let does = req.get("does").as_str().unwrap_or("");
+        let Some(does) = fetching::Does::ALL.into_iter().find(|d| d.name() == does) else {
+            return fail(format!("error: `{does}` isn't a command\n"));
+        };
+        let asked = match fetching::asked(does, &strings(req.get("args"))) {
+            Ok(asked) => asked,
+            Err(why) => return refuse(why),
+        };
+        let said = match req.has("project") {
+            false => json::obj([("none", fetching::no_project(does).into())]),
+            true => match fetching::step(&asked, &fetching::world(req.get("project"))) {
+                Ok(step) => step.reply(),
+                Err(why) => {
+                    let why = cairn_compiler::broken::shown(why.trim_end());
+                    return fail(format!("error: {why}\n"));
+                }
+            },
+        };
+        return Reply {
+            json: json::obj([("ok", true.into()), ("said", said)]).to_json(),
+            wasm: Vec::new(),
+        };
+    }
+    // `cairn publish` (decision 0148), step by step: what the native command does with the
+    // same words, one after the other.
+    if command == "publish" {
+        use cairn_compiler::publishing;
+        if !req.has("project") {
+            return match publishing::asked(&strings(req.get("args"))) {
+                Ok(asked) => Reply {
+                    json: publishing::told(&asked).to_json(),
+                    wasm: Vec::new(),
+                },
+                Err(why) => refuse(why),
+            };
+        }
+        return match publishing::step(&req) {
+            Ok(said) => Reply {
+                json: json::obj([("ok", true.into()), ("said", said)]).to_json(),
+                wasm: Vec::new(),
+            },
+            Err(why) => fail(format!(
+                "error: {}\n",
+                cairn_compiler::broken::shown(why.trim_end())
+            )),
+        };
+    }
     // The npm packages a project's `[modules]` pins, for the JavaScript to read what npm
     // installed of each before it asks again with `pins: true` (decision 0068).
     if command == "pins" {
@@ -377,8 +438,23 @@ pub fn request(input: &str) -> Reply {
                     .collect();
             tree = format!(",\"tree\":[{}]", all.join(","));
         }
+        // Cairn's own packages are the lock's (decision 0147).
+        if req.get("audit").as_bool() == Some(true) {
+            let lock = match program_lock(p) {
+                Ok(lock) => lock.unwrap_or_default(),
+                Err(why) => return fail(format!("error: {why}\n")),
+            };
+            let all: Vec<String> = (lock.packages.iter())
+                .map(|l| format!("[{},\"{}\"]", json_str(&l.name), l.version))
+                .collect();
+            tree.push_str(&format!(",\"locked\":[{}]", all.join(",")));
+        }
         return Reply {
-            json: format!("{{\"ok\":true,\"npm\":[{}]{tree}}}", names.join(",")),
+            json: format!(
+                "{{\"ok\":true,\"npm\":[{}],\"packages\":[{}]{tree}}}",
+                names.join(","),
+                places(&manifest, p).join(",")
+            ),
             wasm: Vec::new(),
         };
     }
@@ -422,33 +498,34 @@ pub fn request(input: &str) -> Reply {
             Ok(m) => m,
             Err(why) => return broken(why),
         };
-        let mut found = Vec::new();
-        for f in p.get("files").as_array() {
-            let path = f.get("path").as_str().unwrap_or("").to_string();
-            db.set_file(&path, f.get("text").as_str().unwrap_or(""));
-            found.push(cairn_compiler::manifest::Found {
-                folders: f
-                    .get("folders")
-                    .as_array()
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect(),
-                path,
-                folder: f.get("folder").as_str().unwrap_or("").to_string(),
-                test: f.get("test").as_bool() == Some(true),
-            });
-        }
-        let layout =
-            match cairn_compiler::manifest::layout(&manifest, found, &shown).and_then(|l| {
-                cairn_compiler::manifest::with_database(l, &manifest, || {
-                    migrations(p.get("migrations"))
-                })
-            }) {
-                Ok(l) => l,
-                Err(why) => return broken(why),
-            };
-        let paths: Vec<String> = layout.members.iter().map(|m| m.path.clone()).collect();
+        let mut keep = |path: &str, text: &str| {
+            db.set_file(path, text);
+        };
+        let layout = match layout_of(p, &manifest, &shown, &mut keep) {
+            Ok(l) => l,
+            Err(why) => return broken(why),
+        };
+        // A package as whoever uses it has it (decision 0148) is the first of theirs.
+        let of = usize::from(p.get("asUsed").as_bool() == Some(true));
+        let paths = layout.members.iter().filter(|m| m.package == of);
+        let paths: Vec<String> = paths.map(|m| m.path.clone()).collect();
+        // Each a name, where it is from, whether npm installed it, and the package's folder where
+        // that isn't the project.
+        let modules: Vec<String> = layout
+            .handed()
+            .iter()
+            .map(|(n, f, folder)| {
+                let npm = matches!(f, cairn_compiler::manifest::Source::Npm(_));
+                let folder = folder
+                    .as_ref()
+                    .map_or(String::new(), |f| format!(",{}", json_str(f)));
+                format!(
+                    "[{},{},{npm}{folder}]",
+                    json_str(n),
+                    json_str(f.specifier())
+                )
+            })
+            .collect();
         db.set_project(layout);
         // What npm installed, held to the pins, where the command needs the modules.
         if req.get("pins").as_bool() == Some(true) {
@@ -462,14 +539,6 @@ pub fn request(input: &str) -> Reply {
             }
         }
         let list = |l: &[String]| l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
-        let modules: Vec<String> = manifest
-            .modules
-            .iter()
-            .map(|(n, f)| {
-                let npm = matches!(f, cairn_compiler::manifest::Source::Npm(_));
-                format!("[{},{},{npm}]", json_str(n), json_str(f.specifier()))
-            })
-            .collect();
         run_grant = manifest.run_grant.clone();
         granted = format!(
             ",\"secrets\":[{}],\"models\":[{}],\"test\":[{}],\"modules\":[{}],\"database\":{},\"seconds\":{}",
@@ -567,6 +636,17 @@ pub fn request(input: &str) -> Reply {
         }
     }
     if command == "check" {
+        // A package's file that doesn't build is no file of this project's, and stops it.
+        let broken = db.broken_packages().into_iter();
+        for (path, diags) in broken.filter(|(path, _)| !reported.contains(path)) {
+            errors += diags.len();
+            let source = SourceFile::new(path.clone(), db.text(&path).to_string());
+            for d in &diags {
+                stderr.push_str(&d.render(&source));
+                stderr.push('\n');
+                items.push(d.to_json(&source));
+            }
+        }
         // `--format json`, as the native command writes it.
         let report = format!(
             "{{\"checked\":{},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]}}\n",
@@ -611,7 +691,7 @@ pub fn request(input: &str) -> Reply {
             };
             match built {
                 Ok(w) => {
-                    let members = db.layout().map_or(&[][..], |l| &l.members);
+                    let members = db.layout().into_iter().flat_map(|l| l.own());
                     for m in members {
                         if m.role != cairn_compiler::project::Role::Test {
                             let source =
@@ -650,12 +730,12 @@ pub fn request(input: &str) -> Reply {
     // Whoever asks knows what its system puts between the names of a path, which can't be told
     // from here: `name` is the file's own.
     let source = match (&name, req.get("file").get("name").as_str()) {
-        (Some(n), _) => n.clone(),
+        (Some(n), _) => cairn_compiler::manifest::file_name(n).to_string(),
         (None, Some(own)) => own.to_string(),
         (None, None) => paths[0].rsplit('/').next().unwrap_or(&paths[0]).to_string(),
     };
     let stem = match &name {
-        Some(n) => n.clone(),
+        Some(n) => cairn_compiler::manifest::file_name(n).to_string(),
         None => source.trim_end_matches(".crn").to_string(),
     };
     // The declarations beside a `.crn` file name that file, which in a project isn't what the
@@ -723,8 +803,17 @@ pub fn request(input: &str) -> Reply {
             run_grant.retain(|g| parents.knows(g.split('(').next().unwrap_or(g)));
             granted.push_str(&format!(",\"run\":[{}]", quoted(run_grant)));
             granted.push_str(&format!(
-                ",\"uses\":[{}],\"parents\":[{}],\"binds\":[{}],\"files\":{}",
+                ",\"uses\":[{}],\"enough\":{},\"parents\":[{}],\"binds\":[{}],\"files\":{}",
                 quoted(codegen::declared_uses(&wasm)),
+                Value::Arr(
+                    (codegen::limits::enough(&wasm).into_iter())
+                        .map(|(about, said)| {
+                            let about = about.into_iter().map(Value::from).collect();
+                            Value::Arr(vec![Value::Arr(about), said.into()])
+                        })
+                        .collect()
+                )
+                .to_json(),
                 quoted(codegen::parents_lines(&wasm)),
                 quoted(codegen::extern_modules(&wasm)),
                 codegen::uses_files(&wasm),
@@ -786,15 +875,21 @@ pub fn request(input: &str) -> Reply {
                     granted.push_str(&format!(",\"refused\":{}", json_str(&why)));
                 }
             }
+            // Which functions JavaScript isn't given, each with why.
+            let left = codegen::left_out(&wasm).into_iter();
+            let left = left.map(|(name, why)| Value::Arr(vec![name.into(), why.into()]));
+            let left = Value::Arr(left.collect());
             Reply {
                 json: format!(
-                    "{{\"ok\":true,\"stderr\":{},\"name\":{},\"runs\":{},\"loader\":{},\"types\":{},\"forImport\":{},\"arguments\":{}{granted}}}",
+                    "{{\"ok\":true,\"stderr\":{},\"name\":{},\"runs\":{},\"loader\":{},\"types\":{},\"forImport\":{},\"offers\":{},\"left\":{},\"arguments\":{}{granted}}}",
                     json_str(&stderr),
                     json_str(&stem),
                     codegen::has_entry(&wasm),
                     json_str(&loader),
                     json_str(&types),
                     json_str(&codegen::for_import(&wasm)),
+                    codegen::for_import_any(&wasm),
+                    left.to_json(),
                     json_str(&cairn_compiler::testing::run_arguments(&wasm))
                 ),
                 wasm,
@@ -950,27 +1045,13 @@ pub fn test_request(input: &str) -> Reply {
             continue;
         }
         let shown = p.get("shown").as_str().unwrap_or("cairn.toml").to_string();
-        let found: Vec<cairn_compiler::manifest::Found> = p
-            .get("files")
-            .as_array()
-            .iter()
-            .map(|f| {
-                let (path, text) = text_of(f);
-                texts.insert(path.clone(), text);
-                cairn_compiler::manifest::Found {
-                    folders: strings(f.get("folders")),
-                    path,
-                    folder: f.get("folder").as_str().unwrap_or("").to_string(),
-                    test: f.get("test").as_bool() == Some(true),
-                }
-            })
-            .collect();
+        let mut keep = |path: &str, text: &str| {
+            texts.insert(path.to_string(), text.to_string());
+        };
         laid.push(
             cairn_compiler::manifest::read(p.get("manifest").as_str().unwrap_or(""), &shown)
                 .and_then(|m| {
-                    let l = cairn_compiler::manifest::layout(&m, found, &shown)?;
-                    let given = || migrations(p.get("migrations"));
-                    let l = cairn_compiler::manifest::with_database(l, &m, given)?;
+                    let l = layout_of(p, &m, &shown, &mut keep)?;
                     Ok((m, l))
                 })
                 .map_err(String::from),
@@ -1257,7 +1338,153 @@ pub extern "C" fn cairn_out_len(slot: u32) -> usize {
     OUT.with(|o| o.borrow()[(slot as usize).min(1)].len())
 }
 
-/// The strings of a request's list, or none.
+/// The project that `p` holds, as `project.mjs` read it, with its packages: `keep` is given
+/// every file's path and text.
+fn layout_of(
+    p: &cairn_compiler::json::Value,
+    manifest: &cairn_compiler::manifest::Manifest,
+    shown: &str,
+    keep: &mut dyn FnMut(&str, &str),
+) -> Result<cairn_compiler::project::Layout, Broken> {
+    use cairn_compiler::json::Value;
+    use cairn_compiler::lock;
+    use cairn_compiler::packages::{join, leads, Read, Used};
+    let text = |v: &Value, k: &str| v.get(k).as_str().unwrap_or("").to_string();
+    let mut files = |p: &Value| -> Vec<cairn_compiler::manifest::Found> {
+        let found = p.get("files").as_array().iter().map(|f| {
+            let path = text(f, "path");
+            keep(&path, f.get("text").as_str().unwrap_or(""));
+            cairn_compiler::manifest::Found {
+                folders: strings(f.get("folders")),
+                path,
+                folder: text(f, "folder"),
+                test: f.get("test").as_bool() == Some(true),
+            }
+        });
+        found.collect()
+    };
+    let lock = program_lock(p)?;
+    let uses = |p: &Value, m: &cairn_compiler::manifest::Manifest, shown: &str| {
+        let at = p.get("uses").as_array();
+        let each = m.dependencies.iter().enumerate();
+        let each = each.map(|(i, d)| {
+            let at = at.get(i).and_then(Value::as_str).map(str::to_string);
+            match lock::leads(d, lock.as_ref(), shown, p.has("fetched"))? {
+                lock::Leads::Path(_) => leads(d, at, &text(p, "folder"), shown),
+                lock::Leads::Fetched(locked) => Ok(Used {
+                    line: d.clone(),
+                    folder: at.ok_or_else(|| lock::not_here(locked))?,
+                }),
+            }
+        });
+        each.collect::<Result<Vec<_>, Broken>>()
+    };
+    let mut own = files(p);
+    let mut used = uses(p, manifest, shown)?;
+    let mut packages = Vec::new();
+    // The package itself, and a program that uses it (decision 0148).
+    let user;
+    let mut manifest = manifest;
+    if p.get("asUsed").as_bool() == Some(true) {
+        user = cairn_compiler::publishing::user_of(manifest);
+        packages.push(Read {
+            folder: text(p, "folder"),
+            files: std::mem::take(&mut own),
+            uses: std::mem::take(&mut used),
+            shown: shown.to_string(),
+            manifest: cairn_compiler::manifest::read(&text(p, "manifest"), shown)?,
+        });
+        used.push(Used {
+            line: user.dependencies[0].clone(),
+            folder: text(p, "folder"),
+        });
+        manifest = &user;
+    }
+    let mut code = Vec::new();
+    for one in p.get("packages").as_array() {
+        let shown = text(one, "shown");
+        // One from the registry is what the lock says, to the byte (decision 0147).
+        let fetched = one.get("fetched");
+        if let Some(locked) = lock.as_ref().and_then(|l| l.get(&text(fetched, "name"))) {
+            lock::holds(locked, &pairs(fetched.get("files")))?;
+            let folder = shown.trim_end_matches("cairn.toml");
+            let sources = one.get("files").as_array().iter().map(|f| {
+                let path = text(f, "path");
+                let path = path.strip_prefix(folder).unwrap_or(&path).to_string();
+                (path, text(f, "text"))
+            });
+            let there = cairn_compiler::fetching::Folder {
+                manifest: text(one, "manifest"),
+                files: Vec::new(),
+                sources: sources.filter(|(p, _)| p.starts_with("src/")).collect(),
+            };
+            code.push((locked.name.clone(), there));
+        }
+        let manifest = cairn_compiler::manifest::read(&text(one, "manifest"), &shown)?;
+        packages.push(Read {
+            folder: text(one, "folder"),
+            files: files(one),
+            uses: uses(one, &manifest, &shown)?,
+            shown,
+            manifest,
+        });
+    }
+    if let Some(lock) = &lock {
+        let held = cairn_compiler::fetching::as_its_code_says(lock, &code);
+        held.map_err(|why| Broken::new(lock::FILE, why))?;
+    }
+    let layout = cairn_compiler::manifest::layout(manifest, own, shown)?;
+    let layout = match p.get("offered").as_bool() == Some(true) {
+        true => layout.without_program(),
+        false => layout,
+    };
+    let layout = cairn_compiler::manifest::with_database(layout, manifest, || {
+        migrations(p.get("migrations"))
+    })?;
+    join(layout, &used, shown, packages)
+}
+
+/// The lock of the project that `p` holds, if it has one (decision 0147).
+fn program_lock(
+    p: &cairn_compiler::json::Value,
+) -> Result<Option<cairn_compiler::lock::Lock>, Broken> {
+    let read = |text: &str| {
+        cairn_compiler::lock::Lock::read(text)
+            .map_err(|why| Broken::new(cairn_compiler::lock::FILE, format!("cairn.lock: {why}")))
+    };
+    p.get("cairnLock").as_str().map(read).transpose()
+}
+
+/// Where each line of `[dependencies]` leads, for the JavaScript to read what is there: a path
+/// from the manifest's folder, or the name and version of a package that was fetched. `null` is
+/// one that the lock can't place, which is said when the program is built.
+fn places(
+    manifest: &cairn_compiler::manifest::Manifest,
+    p: &cairn_compiler::json::Value,
+) -> Vec<String> {
+    use cairn_compiler::lock::{leads, Leads};
+    let lock = program_lock(p).ok().flatten();
+    let fetched = p.get("fetched").as_bool() == Some(true);
+    let each = manifest.dependencies.iter();
+    each.map(|d| match leads(d, lock.as_ref(), "", fetched) {
+        Ok(Leads::Path(path)) => format!("{{\"path\":{}}}", json_str(path)),
+        Ok(Leads::Fetched(l)) => format!(
+            "{{\"name\":{},\"version\":\"{}\"}}",
+            json_str(&l.name),
+            l.version
+        ),
+        Err(_) => "null".into(),
+    })
+    .collect()
+}
+
+/// The pairs of strings in a request's list.
+fn pairs(v: &cairn_compiler::json::Value) -> Vec<(String, String)> {
+    let each = v.as_array().iter().map(strings);
+    each.filter_map(|p| Some((p.first()?.clone(), p.get(1)?.clone())))
+        .collect()
+}
+
 /// The files of a project's `db` folder, as the npm command read them (`project.mjs`).
 fn migrations(given: &cairn_compiler::json::Value) -> Result<Vec<(String, String)>, Broken> {
     let text =
@@ -1269,6 +1496,7 @@ fn migrations(given: &cairn_compiler::json::Value) -> Result<Vec<(String, String
         .collect())
 }
 
+/// The strings of a request's list, or none.
 fn strings(v: &cairn_compiler::json::Value) -> Vec<String> {
     v.as_array()
         .iter()

@@ -606,7 +606,7 @@ Everything below comes after the first release, in the order people ask for it. 
 
 ### Phase 8: Packages
 
-**Goal:** people can share Cairn libraries, and see what each one is allowed to do before using it.
+**Goal:** you can use a stranger's code without trusting the stranger.
 
 **Why it matters:** a library is code you didn't write. Its permissions should be in plain sight, and an upgrade shouldn't be able to add one quietly.
 
@@ -614,15 +614,17 @@ Everything below comes after the first release, in the order people ask for it. 
 
 | # | Step | In plain words |
 |---|---|---|
-| 8.1 | `cairn add github.com/you/lib@v1.2` | Packages come straight from git, like Go; no package registry to run ([decision 0008](decisions/0008-packages.md)) |
-| 8.2 | A lockfile that records permissions | If an upgrade suddenly wants `Net`, it fails until you approve it |
-| 8.3 | `cairn publish --npm` | Publish a Cairn library so TypeScript projects can install it from npm |
-| 8.4 | Builds cached by content hash | Don't rebuild what hasn't changed |
-| 8.5 | Publish `cairn-lang` on crates.io | npm comes in Phase 5 |
+| 8.1 | The rules for two packages in one program | Two strangers add the same method to `string`. Whose is meant? Settled before anybody can publish one |
+| 8.2 | What a package may do | Nothing, unless your `cairn.toml` says so |
+| 8.3 | `cairn add`, `cairn update`, `cairn.lock` | Packages are source, kept on npm ([decision 0144](decisions/0144-phase-8-plan.md)). If an update suddenly wants `Net`, it is refused until you approve it ([decision 0147](decisions/0147-getting-a-package.md)) |
+| 8.4 | `cairn publish` | Share one, and find out before anybody else does that you broke it |
+| 8.5 | The server's memory | No more than TypeScript's |
 
-**Done when:** a Cairn package installs from git with its permissions in the lockfile, and a Cairn library installs from npm into a TypeScript project.
+**Done when:** two fresh agents who never meet can publish a package and use it, from the docs alone, and a package that tries to send something out unseen can't.
 
 **You'll learn:** dependency management, supply-chain security, and how to ship software to the public.
+
+[The plan](phase-8.md) has the milestones and how far each is, and what used to be on this list and isn't.
 
 ---
 

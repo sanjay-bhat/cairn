@@ -18,6 +18,11 @@ pub struct Manifest {
     /// An older one refuses the project (decision 0104).
     pub cairn: Option<String>,
     pub namespace: Option<String>,
+    /// What a package says of itself where it is published (decision 0148): what it is for, its
+    /// licence, and where its source is.
+    pub description: Option<String>,
+    pub license: Option<String>,
+    pub repository: Option<String>,
     /// `[run]`'s `grant`: the capabilities `cairn run` gives the project's program.
     pub run_grant: Vec<String>,
     /// `[run.secrets]`: each secret a run may use, by the name of the environment variable
@@ -38,10 +43,19 @@ pub struct Manifest {
     pub database: Option<Database>,
     /// `[llm.<name>]`: the models its programs ask, by name (decision 0114).
     pub models: Vec<Model>,
+    /// `[dependencies]`: the packages it uses (decision 0145).
+    pub dependencies: Vec<crate::packages::Dependency>,
+}
+
+impl Manifest {
+    /// Its root namespace: the one it says, or the one its name gives.
+    pub fn root(&self) -> String {
+        (self.namespace.clone()).unwrap_or_else(|| crate::packages::namespace_of(&self.name))
+    }
 }
 
 /// Where a module of `[modules]` comes from.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     /// A file of the project, written from its folder: `"./js/shapes.mjs"`.
     File(String),
@@ -50,7 +64,7 @@ pub enum Source {
     Npm(Pin),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Pin {
     pub npm: String,
     pub version: String,
@@ -704,11 +718,23 @@ fn grant_list(table: &str, value: &str) -> Result<Vec<String>, String> {
 /// their own. Nothing else is let pass (decision 0106): a line that is ignored looks like one
 /// that is kept to, and a misspelt one grants or limits nothing without a word.
 const TABLES: &[(&str, &[&str])] = &[
-    ("package", &["name", "namespace", "version", "cairn"]),
+    (
+        "package",
+        &[
+            "name",
+            "namespace",
+            "version",
+            "cairn",
+            "description",
+            "license",
+            "repository",
+        ],
+    ),
     ("run", &["grant"]),
     ("run.secrets", &[]),
     ("test", &["grant"]),
     ("modules", &[]),
+    ("dependencies", &[]),
     ("log", &["release", "crumbs"]),
     ("database", services::DATABASE_KEYS),
 ];
@@ -716,7 +742,6 @@ const TABLES: &[(&str, &[&str])] = &[
 /// What the design has and no Cairn reads yet, with what there is instead.
 const NOT_YET: &[(&str, &str)] = &[
     ("package.uses", "`uses` in `[package]` isn't read yet, so it would limit nothing: take it out. What a program may do is its own `uses` lines, and what `[run]`'s `grant` gives it"),
-    ("dependencies", "`[dependencies]` isn't read yet: Cairn has no packages of its own. Take it out; a JavaScript module goes under `[modules]`"),
     ("llm", "a model has a name of its own: write `[llm.fast]`, and ask it with `model: \"fast\"`"),
 ];
 
@@ -780,13 +805,30 @@ pub fn read(text: &str, shown: &str) -> Result<Manifest, Broken> {
         .map_err(|why| Broken::at(shown, text, line, format!("{shown}: {why}")))
 }
 
+/// A line without its comment: a `#` in quotes begins none (`"Slugs for C# people"`).
+pub(crate) fn uncommented(line: &str) -> &str {
+    let mut quoted = false;
+    let mut kept = false;
+    let end = line.char_indices().find(|&(_, c)| {
+        match c {
+            // What follows a `\` in quotes isn't their end.
+            _ if kept => kept = false,
+            '\\' => kept = quoted,
+            '"' => quoted = !quoted,
+            _ => return c == '#' && !quoted,
+        }
+        false
+    });
+    &line[..end.map_or(line.len(), |(at, _)| at)]
+}
+
 /// Each line of `text` without its comment and the space around it, and where that is.
 fn lines_of(text: &str) -> impl Iterator<Item = (&str, Range<usize>)> {
     let mut next = 0;
     text.split_inclusive('\n').map(move |raw| {
         let start = next;
         next += raw.len();
-        let said = raw.split('#').next().unwrap_or("");
+        let said = uncommented(raw);
         let line = said.trim();
         let from = start + said.len() - said.trim_start().len();
         (line, from..from + line.len())
@@ -806,6 +848,21 @@ fn cairn_version(v: &str) -> Option<[u32; 3]> {
         *slot = part.parse().ok().filter(|_| plain)?;
     }
     Some(out)
+}
+
+/// What the files made for the project `name` are called: `urls` for `@acme/urls`.
+pub fn file_name(name: &str) -> &str {
+    name.rsplit('/').next().unwrap_or(name)
+}
+
+/// Whether this Cairn is one that a package works with which needs `least` (`0.2`). A build of
+/// no release can't tell, and takes it.
+pub fn works_with(least: &str) -> bool {
+    let this = cairn_version(crate::VERSION).filter(|_| crate::VERSION != "0.0.0");
+    match (cairn_version(least), this) {
+        (Some(least), Some(this)) => least <= this,
+        (least, _) => least.is_some(),
+    }
 }
 
 /// The Cairn `[package]` names, read before the rest of the file: a project for a later one
@@ -902,7 +959,7 @@ fn manifest_for(text: &str, this: &str, reading: &mut Range<usize>) -> Result<Ma
             return Err(format!("`{line}` isn't `name = value`, on one line"));
         };
         known(&table, Some(key.trim()))?;
-        if table != "modules" && table != "run.secrets" {
+        if table != "modules" && table != "run.secrets" && table != "dependencies" {
             once(format!("{table}.{}", key.trim()))?;
         }
         if table == "modules" {
@@ -912,6 +969,14 @@ fn manifest_for(text: &str, this: &str, reading: &mut Range<usize>) -> Result<Ma
                 }
                 m.modules.push((name, from));
             }
+            continue;
+        }
+        if table == "dependencies" {
+            let d = crate::packages::line(line)?;
+            if m.dependencies.iter().any(|o| o.name == d.name) {
+                return Err(format!("`{}` is in `[dependencies]` twice", d.name));
+            }
+            m.dependencies.push(d);
             continue;
         }
         if table == "run.secrets" {
@@ -1006,7 +1071,33 @@ fn manifest_for(text: &str, this: &str, reading: &mut Range<usize>) -> Result<Ma
                 }
                 m.version = Some(v);
             }
-            ("name" | "namespace" | "version", None) => {
+            ("description", Some(v)) => {
+                let long = v.chars().count() > 300;
+                if v.trim().is_empty()
+                    || long
+                    || v.contains(['\\', '"'])
+                    || v.contains(char::is_control)
+                {
+                    return Err("`description` in `[package]` is a line that says what the package is for: at most 300 characters, without `\\` or `\"`".into());
+                }
+                m.description = Some(v);
+            }
+            ("license", Some(v)) => {
+                let plain = |c: char| c.is_ascii_alphanumeric() || "-.+() ".contains(c);
+                if v.trim().is_empty() || !v.chars().all(plain) {
+                    return Err(format!("`license` in `[package]` is a licence by its short name, like \"MIT\" or \"Apache-2.0\" (https://spdx.org/licenses), not `{v}`"));
+                }
+                m.license = Some(v);
+            }
+            ("repository", Some(v)) => {
+                let plain = |c: char| c.is_ascii_alphanumeric() || "-._~/".contains(c);
+                let rest = v.strip_prefix("https://").unwrap_or("");
+                if !rest.contains('/') || !rest.chars().all(plain) {
+                    return Err(format!("`repository` in `[package]` is where the source is, like \"https://github.com/acme/slugs\", not `{v}`"));
+                }
+                m.repository = Some(v);
+            }
+            ("name" | "namespace" | "version" | "description" | "license" | "repository", None) => {
                 return Err(format!(
                     "`{}` in `[package]` must be text in double quotes, not `{value}`",
                     key.trim()
@@ -1038,19 +1129,22 @@ fn manifest_for(text: &str, this: &str, reading: &mut Range<usize>) -> Result<Ma
     m.name = name.ok_or("it has no `name` under `[package]`")?;
     // The name is what a build's files are called (`name.wasm`), so it is a file's name and
     // no path: `../x` would write outside the project.
+    // One with a scope, `@acme/slugs`, is one that others can use, and its files are called by
+    // what is after the scope.
+    let scoped = m.name.starts_with('@') && crate::packages::is_package(&m.name);
     let plain = m.name.len() <= 100
         && m.name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && m.name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
         && !m.name.contains("..");
-    if !plain {
+    if !plain && !scoped {
         return Err(format!(
             "`name = \"{}\"` under `[package]` isn't a package's name: letters, digits, `-`, `_` and `.`, starting with a letter or a digit",
             m.name
         ));
     }
-    let root = m.namespace.clone().unwrap_or_else(|| pascal(&m.name));
+    let root = m.root();
     if !root.split('.').all(is_name) {
         return Err(match &m.namespace {
             Some(n) => format!(
@@ -1092,7 +1186,7 @@ pub struct Found {
 /// which numbers them. `shown` names the manifest in a message. Pure, so the compiler built
 /// for npm makes a project from what its JavaScript read, as the native one does from disk.
 pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, Broken> {
-    let root_space = m.namespace.clone().unwrap_or_else(|| pascal(&m.name));
+    let root_space = m.root();
     let mut members = Vec::new();
     // Which folder gave each namespace, to catch two that give the same one.
     let mut gave: std::collections::HashMap<String, Vec<String>> = Default::default();
@@ -1126,6 +1220,7 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, Br
             path: f.path,
             namespace,
             role,
+            package: 0,
         });
     }
     if let Some((namespace, folders)) = gave.iter().find(|(_, f)| f.len() > 1) {
@@ -1150,7 +1245,7 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, Br
         ));
     }
     Ok(Layout {
-        modules: Some(m.modules.iter().map(|(n, _)| n.clone()).collect()),
+        modules: Some(m.modules.clone()),
         models: Some(m.models.iter().map(|x| x.name.clone()).collect()),
         // Whoever reads the project's files reads these too (`with_database`).
         database: None,
@@ -1162,6 +1257,7 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, Br
             crumbs: m.log_crumbs,
             building_release: false,
         },
+        packages: Vec::new(),
     })
 }
 
@@ -1437,10 +1533,13 @@ mod tests {
             ("version = \"99999999999.0.0\"", "not `99999999999.0.0`"),
             ("version = \"\"", "not ``"),
             ("uses = [\"Net\"]", "limit nothing"),
-            ("[dependencies]\nx = \"y\"", "isn't read yet"),
+            (
+                "[dependencies]\nx = \"y\"",
+                "names a package and its version, or its folder",
+            ),
             ("[llm]", "a name of its own"),
             ("nmae = \"q\"", "did you mean `name`?"),
-            ("license = \"MIT\"", "it has `name`, `namespace`"),
+            ("author = \"me\"", "it has `name`, `namespace`"),
             ("version = 1", "text in double quotes"),
             ("name = \"q\"", "twice"),
             ("[package]", "twice"),

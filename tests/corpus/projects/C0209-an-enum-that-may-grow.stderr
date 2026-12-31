@@ -1,0 +1,31 @@
+error[C0209]: `match` on an enum of the package `pay` needs `_` too
+  --> src/main.crn:3:27
+   |
+ 3 | string Told(Refusal r) => match r {
+   |                           ^^^^^ needs a catch-all
+   = note: every case it has today is handled, but a later version may give this type another: say what happens then
+help: add the catch-all
+ 6 |     _ => panic("not handled yet"),
+ 7 | };
+
+error[C0209]: `match` on an enum of the package `pay` needs `Err(_)` too
+  --> src/main.crn:8:41
+   |
+ 8 | string Asked(Result<int, Refusal> r) => match r {
+   |                                         ^^^^^ needs a catch-all
+   = note: every case it has today is handled, but a later version may give this type another: say what happens then
+help: add the catch-all
+12 |     Err(_) => panic("not handled yet"),
+13 | };
+
+error[C0209]: `match` on an enum of the package `pay` needs `[_, ..]` too
+  --> src/main.crn:19:36
+   |
+19 | string First(List<Refusal> all) => match all {
+   |                                    ^^^^^ needs a catch-all
+   = note: every case it has today is handled, but a later version may give this type another: say what happens then
+help: add the catch-all
+23 |     [_, ..] => panic("not handled yet"),
+24 | };
+
+Checked 1 file: 3 errors.

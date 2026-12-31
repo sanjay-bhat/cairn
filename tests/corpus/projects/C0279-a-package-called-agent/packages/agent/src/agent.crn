@@ -1,0 +1,3 @@
+public capability Agent.Go : Net;
+
+public int One() uses Agent.Go => 1;

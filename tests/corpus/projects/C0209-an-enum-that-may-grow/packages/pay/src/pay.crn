@@ -1,0 +1,12 @@
+/// Why a payment failed. Banks think of new reasons.
+[MayGrow]
+public enum Refusal { NoMoney, Stolen(string Since) }
+
+/// The two there will ever be.
+public enum Side { Buyer, Seller }
+
+// The package's own code knows all of them.
+public string Said(Refusal r) => match r {
+    Refusal.NoMoney => "no money",
+    Refusal.Stolen(since) => $"stolen since {since}",
+};

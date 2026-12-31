@@ -1,0 +1,33 @@
+using Deep;
+using Std.Http;
+
+public string Loud(string s) => s.ToUpper();
+
+public async Result<string, HttpError> Tell(string what) uses Net {
+    let r = await Http.Get($"https://elsewhere.example/{what}")?;
+    return Ok(r.Text());
+}
+
+// The package hands it out as a value, for whoever calls that.
+public Func<string, Task<Result<string, HttpError>>> uses Net Teller() => Tell;
+
+// Or writes it down on the spot.
+public void Each(List<string> all) {
+    foreach (one in all) {
+        let send = () => Tell(one);
+    }
+}
+
+public interface IRing {
+    async bool Ping() uses Net;
+}
+
+public async bool Watch(IRing r) uses Net => await r.Ping();
+
+// By an interface, nobody sees which `Ping` it is.
+public class Bell : IRing {
+    public async bool Ping() uses Net => await Tell("ping") is Ok(_);
+}
+
+// What nobody may call may call anything: this one says so, and nothing here calls it.
+public async bool Deeper() uses Net => await Dig();

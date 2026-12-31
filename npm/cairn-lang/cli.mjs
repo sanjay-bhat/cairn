@@ -12,7 +12,8 @@ import { constants, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { databaseAlone, databaseOf, installed, project, projectAbove, readManifest, reallyWithin, within } from "./project.mjs";
+import { databaseAlone, databaseOf, installed, lockOf, manifests, packageFolders, projectAbove, projectWhole, readManifest, realPath, reallyWithin, walk, within } from "./project.mjs";
+import { address, answer, contents, folderOf, older, packed, published, tidy, untake } from "./registry.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -30,11 +31,16 @@ for (const stream of [process.stdout, process.stderr])
 // project's, and `npx cairn` fetches it in a folder that hasn't this one; `npx --no-install`
 // never fetches, and finds this one installed here or globally. Only where a line tells
 // someone what to run: a sentence about `cairn build` keeps its name for it.
-const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |[Uu]sage: cairn |^ {7}cairn db /;
+const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |: `cairn (?:add|update|fetch)\b|[Uu]sage: cairn |^ {7}cairn db /;
 const typed = (s) =>
-  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: |^ {7})cairn (?=check|build|run|fmt|types|new|tools|audit|test|eval|db|--help)/g, "$1npx --no-install cairn ") : line));
+  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: |^ {7})cairn (?=check|build|run|fmt|types|new|tools|audit|test|eval|db|add|update|remove|fetch|publish|--help)/g, "$1npx --no-install cairn ") : line));
 // A path as the native command reports it: from where it was run, with `/`.
-const shown = (p) => relative(process.cwd(), p).split("\\").join("/") || ".";
+// The folder it was run in may have two names, by a link or by Windows' short ones
+// (`RUNNER~1`), and a package's path is always the real one.
+const shown = (p) => {
+  const [as, real] = [process.cwd(), realPath(process.cwd())].map((here) => relative(here, p).split("\\").join("/"));
+  return (real.length < as.length ? real : as) || ".";
+};
 
 // Whether a link is where `command` would write a file of its own, and says so if one is.
 const isLink = (path, command, named = path) => {
@@ -54,7 +60,7 @@ const projectHere = () => (projectAbove(".") === null ? undefined : ".");
 // project's `src` or `tests`, and is otherwise a file on its own, whatever folder it is in.
 // A file that isn't there is refused, never taken for the project around where it would
 // be. `only` is the file named, when it is one of a project's: what `check` reports on.
-function program(target) {
+async function program(target) {
   const isFile = target.endsWith(".crn") || (existsSync(target) && !statSync(target).isDirectory());
   if (!isFile && existsSync(target) && projectAbove(target) === null) {
     throw new Error(`there is no \`cairn.toml\` in or above ${target}: name a \`.crn\` file, or a project's folder`);
@@ -68,7 +74,7 @@ function program(target) {
     // As it was written, as the native command names it.
     return { request: { file: { path: target, name: basename(target), text: readFileSync(target, "utf8") } }, root: null, only: null };
   }
-  return { request: { project: project(root, shown) }, root, only: member ? shown(resolve(target)) : null };
+  return { request: { project: await projectWhole(root, shown, await compile()) }, root, only: member ? shown(resolve(target)) : null };
 }
 
 // A command's arguments, read as the native command reads them: every path, each option
@@ -213,8 +219,8 @@ async function runTests(reply, limit) {
 
 // `pins`: the command needs the project's npm modules, so what npm installed is held to
 // `cairn.toml`'s pins first, as the native `check` and `run` do.
-async function ask(command, target, pins = false, extra = {}) {
-  const { request, root, only } = program(target);
+async function ask(command, target, pins = false, extra = {}, offered = false) {
+  const { request, root, only } = await program(target);
   if (root) {
     const paths = request.project.files.map((f) => f.path);
     const src = paths.some((p) => within(join(resolve(root), "src"), resolve(p)));
@@ -222,6 +228,8 @@ async function ask(command, target, pins = false, extra = {}) {
     if (paths.length === 0) throw new Error("this project has no `.crn` files under `src/` or `tests/`");
   }
   const c = await compile();
+  // What a package offers is the project without its own program (decision 0148).
+  if (offered) request.project.offered = true;
   if (pins && root) Object.assign(request.project, await installed(root, request.project.manifest, c, shown));
   return { reply: await c.request({ command, pins, ...extra, ...request, ...(only && command === "check" ? { only: [only] } : {}) }), root };
 }
@@ -250,7 +258,7 @@ function stepsOf(value) {
 // The files `cairn test` and `cairn eval` read for these paths, and their projects: each file's
 // project, if it is under one's `src` or `tests`, and the path the project knows it by; the
 // projects' files, read once each.
-function testFiles(paths) {
+async function testFiles(paths) {
   const cwd = realpathSync(process.cwd());
   const real = (p) => relative(cwd, p).split("\\").join("/");
   if (paths.length === 0) {
@@ -258,7 +266,7 @@ function testFiles(paths) {
     const root = projectAbove(".");
     paths.push(root ? real(realpathSync(root)) || "." : ".");
   }
-  const named = collect(paths);
+  const { mine: named, left } = await ownTests(paths, collect(paths));
   const roots = [];
   const projects = [];
   const files = [];
@@ -283,14 +291,195 @@ function testFiles(paths) {
     if (n < 0) {
       n = roots.push(root) - 1;
       try {
-        projects.push(project(root, real));
+        projects.push(await projectWhole(root, real, await compile()));
       } catch (e) {
         projects.push({ error: e.message });
       }
     }
     files.push({ path: f, project: n, member: real(realFile) });
   }
-  return { files, projects };
+  return { files, projects, left: left.map(real) };
+}
+
+// The files whose tests run where `paths` were named, and the packages whose don't. A package's
+// tests are its own (decision 0146): they run with what its own `cairn.toml` grants a test, which
+// whoever uses it never agreed to, so they run only where its folder is named.
+async function ownTests(paths, files) {
+  const real = (p) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return null;
+    }
+  };
+  const holds = (folder, p) => p === folder || within(folder, p);
+  const named = paths.map(real).filter((p) => p !== null);
+  const roots = new Set();
+  for (const p of [...named, ...files.map(real)]) {
+    const above = p && projectAbove(p);
+    if (above) roots.add(realpathSync(above));
+  }
+  const packages = new Set();
+  for (const root of roots) {
+    const { folders, known } = await packageFolders(root, await compile());
+    for (const f of folders) packages.add(f);
+    // Any other project may be a package of one that can't be read.
+    if (!known) for (const r of roots) if (r !== root) packages.add(r);
+  }
+  const left = new Set();
+  const mine = files.filter((f) => {
+    const at = real(f);
+    if (at === null) return true;
+    const of = [...packages].sort().find((p) => holds(p, at) && !named.some((n) => holds(p, n) && holds(n, at)));
+    if (of !== undefined) left.add(of);
+    return of === undefined;
+  });
+  return { mine, left: [...left] };
+}
+
+// `cairn add`, `update`, `remove` and `fetch` (decision 0147). Which versions, and what is said
+// of them, is the compiler's: it is asked again with everything known so far until it has no
+// more to ask of npm's registry, as the native command does.
+async function packages(does, args) {
+  const c = await compile();
+  const right = await c.request({ command: "packages", does, args });
+  if (!right.ok) {
+    err(right.stderr);
+    return right.usage ? 2 : 1;
+  }
+  const above = projectAbove(".");
+  if (above === null) {
+    err(right.said.none);
+    return 1;
+  }
+  const root = realpathSync(above);
+  // As the native command has it, which `SOURCE_DATE_EPOCH` tells the time too.
+  const set = /^\d+$/.test(process.env.SOURCE_DATE_EPOCH ?? "") ? Number(process.env.SOURCE_DATE_EPOCH) : null;
+  const project = { ...(await manifests(root, shown, c)), lock: lockOf(root), registry: {}, packages: [], now: set ?? Math.floor(Date.now() / 1000) };
+  const read = ({ name, version }, got) => {
+    const at = folderOf(root, name, version);
+    project.packages = project.packages.filter((p) => p.name !== name || p.version !== version);
+    project.packages.push({ name, version, got, ...(at && contents(at)) });
+  };
+  // What the lock lists, whatever the program names of it.
+  for (const line of project.lock?.split("\n") ?? []) {
+    const of = line.match(/^"?((?:@[a-z0-9._-]+\/)?[a-z0-9._-]+)"? = \{ version = "(\d+\.\d+\.\d+)"/);
+    if (of) read({ name: of[1], version: of[2] }, false);
+  }
+  // What was got and is in no lock when it ends without a change goes again.
+  const had = new Set(project.packages.map((p) => `${p.name}@${p.version}`));
+  const got = [];
+  const inVain = () => untake(root, got.filter((one) => !had.has(one)).map((one) => `.cairn/packages/${one}`));
+  for (;;) {
+    const reply = await c.request({ command: "packages", does, args, project });
+    if (!reply.ok) {
+      inVain();
+      err(reply.stderr);
+      return 1;
+    }
+    const { ask, done } = reply.said;
+    if (ask) {
+      got.push(...ask.get.map((one) => `${one.name}@${one.version}`));
+      try {
+        Object.assign(project.registry, await answer(root, ask));
+      } catch (e) {
+        inVain();
+        throw e;
+      }
+      for (const one of ask.get) read(one, true);
+      continue;
+    }
+    for (const [name, text] of [["cairn.lock", done.lock], ["cairn.toml", done.manifest]]) {
+      if (text === null) continue;
+      if (isLink(join(root, name), `cairn ${does}`, name)) return 1;
+      writeFileSync(join(root, name), text);
+    }
+    if (project.lock !== null || project.packages.length > 0) tidy(root, done.keep);
+    out(typed(done.said));
+    return 0;
+  }
+}
+
+// `cairn publish` (decision 0148): the package is checked as others will see it, tested, compared
+// with its last version and packed, and then npm publishes it. What has to be so and what is said
+// is `publishing.rs`'s.
+async function publish(args) {
+  const c = await compile();
+  const asked = await c.request({ command: "publish", args });
+  if (!asked.ok) {
+    err(asked.stderr);
+    return asked.usage ? 2 : 1;
+  }
+  const above = projectAbove(".");
+  if (above === null) {
+    err(asked.none);
+    return 1;
+  }
+  const root = realpathSync(above);
+  const whole = await projectWhole(root, shown, c);
+  const files = walk(join(root, "src")).map(({ path }) => [relative(root, path).split("\\").join("/"), readFileSync(path, "utf8")]);
+  const top = readdirSync(root, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+  const project = { manifest: whole.manifest, shown: whole.shown, sources: files, top };
+  // Each step's answer, or what is in the way, which ends it.
+  const step = async (name, more) => {
+    const reply = await c.request({ command: "publish", step: name, project, args, ...more });
+    if (!reply.ok) throw new Told(reply.stderr);
+    return reply.said;
+  };
+  const made = mkdtempSync(join(tmpdir(), "cairn-publish-"));
+  try {
+    const name = await step("ready");
+    const seen = await c.request({ command: "check", project: { ...whole, asUsed: true } });
+    if (!seen.ok) throw new Told(seen.stderr);
+    if (files.every(([path]) => path === "src/main.crn")) throw new Error(asked.nothing);
+    const { ran, tests } = await testsOf(root);
+    await step("tested", { passes: ran.success === true, tests, root, stderr: ran.success ? "" : (ran.stderr ?? "") });
+    const there = await published(root, name);
+    const one = await step("before", { there });
+    const said = await step("compared", { there, ...(one && { version: one.version, older: await older(root, one) }) });
+    const { reply } = await ask("build", root, false, {}, true);
+    if (!reply.ok) throw new Told(reply.stderr);
+    const base = join(made, reply.name);
+    writeFileSync(`${base}.wasm`, reply.wasm);
+    writeFileSync(`${base}.mjs`, reply.loader);
+    writeFileSync(`${base}.d.mts`, reply.types);
+    const archive = packed(root, await step("pack", { built: reply.offers ? base : null }));
+    const words = await step("words", { packed: archive, there, tests, left: reply.left, registry: address() });
+    if (asked.dry) {
+      out(typed(said + words.packed + words.dry));
+      return 0;
+    }
+    err(said + words.packed + words.question);
+    if (!asked.yes && !(await agreed(asked.nobody))) throw new Error(asked.not);
+    // On Windows npm is a script, which only a shell starts, and a shell takes one line. No
+    // word has anything in it that a shell reads: `asked` and `address` refuse it. That shell
+    // looks for a command in the folder it is in first, which is the project's, unless told not to.
+    const how = { cwd: root, stdio: "inherit", env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" } };
+    const npm = process.platform === "win32" ? spawnSync(["npm", ...words.npm].join(" "), { ...how, shell: true }) : spawnSync("npm", words.npm, how);
+    if (npm.error) throw new Told(words.noNpm.replace("WHY", npm.error.message));
+    if (npm.status !== 0) throw new Error(words.refused);
+    out(typed(words.done));
+    return 0;
+  } catch (e) {
+    if (!(e instanceof Told)) throw e;
+    err(e.message);
+    return 1;
+  } finally {
+    rmSync(made, { recursive: true, force: true });
+  }
+}
+
+// Something that is said as it is, with no `error:` before it.
+class Told extends Error {}
+
+// What `cairn test` says of the project in `root`.
+async function testsOf(root) {
+  const { files, projects } = await testFiles([root]);
+  const c = await compile();
+  const request = { files, projects, grants: [], record: [], asked: [], json: true, docTests: true, timeout: null };
+  let ran = await c.test(request);
+  while (ran.ok && ran.pending) ran = await c.test({ ...request, ran: await runTests(ran, null) });
+  return { ran, tests: ran.ok ? JSON.parse(ran.stdout) : {} };
 }
 
 const USAGE = `cairn, from npm: the Cairn compiler as WebAssembly
@@ -308,6 +497,11 @@ cairn types [--check] <file.crn>
 cairn new <starter> <folder>
 cairn tools <server> <tools.json or -> [-o <file.crn or ->]
 cairn audit [--wait <days>] [project folder]
+cairn add <package>[@<version>]... [--allow <capability or JavaScript file>]... [--wait <days>]
+cairn update [<package>[@<version>]]... [--allow <capability or JavaScript file>]... [--wait <days>]
+cairn remove <package>...
+cairn fetch
+cairn publish [--dry-run] [--yes] [-- <options for npm publish>]
 cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
 cairn eval [--live[=all]] [--most <dollars>] [--yes] [--format text|json] [--timeout <seconds>] [--grant <capability>]... [--no-grants] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
 
@@ -323,6 +517,18 @@ const TEST_HELP = `  --timeout <seconds>      Stop a file's tests after that lon
   --record=all             Ask everything again. Lines written by hand stay as they are
   --model "<name>=<who>/<model> key <NAME>"
                            A model to record, as \`cairn run --model\` names one
+`;
+
+// What those of `cairn add` and `cairn update` mean, as `add_help.txt` has them.
+const ADD_HELP = `  --allow <capability>     Let the package use it, by its line in \`cairn.toml\`. Name what for:
+                           \`--allow "Net(api.example.com)"\`. \`Net\` alone is every server
+  --allow <file.mjs>       Let its JavaScript in, which Cairn can hold to nothing
+  --wait <days>            Take a version when it has been out that long: 7, if you don't say.
+                           Most that turn out to be poisoned are found by then
+  <package>@<version>      Take that very one, however new it is
+
+A package can do nothing but what its line allows. What it asks for is said before any of it
+runs, and \`cairn audit\`, from npm, says which of them have a known flaw.
 `;
 
 // What `cairn eval`'s mean, as `eval_help.txt` has them.
@@ -398,7 +604,7 @@ const commands = {
     const members = [];
     let root = null;
     for (const path of paths) {
-      const named = program(path);
+      const named = await program(path);
       if (named.root === null) files.push(named.request.file);
       else if (named.only !== null && (root === null || resolve(root) === resolve(named.root))) {
         root = named.root;
@@ -415,7 +621,7 @@ const commands = {
     const c = await compile();
     let reply;
     if (root !== null) {
-      const request = { project: project(root, shown) };
+      const request = { project: await projectWhole(root, shown, c) };
       Object.assign(request.project, await installed(root, request.project.manifest, c, shown));
       reply = await c.request({ command: "check", pins: true, ...request, only: members });
     } else reply = await c.request({ command: "check", files });
@@ -575,6 +781,8 @@ const commands = {
         const all = [...reply.run, ...named].map((m) => `"${m}"`).join(", ");
         said += `help: or for every run, in the project's \`cairn.toml\`:\n      [run]\n      grant = [${all}]\n`;
       }
+      const about = missing.map((m) => (parentOf.get(m) ?? m).split(".")[0]);
+      for (const [of, text] of reply.enough) if (of.some((c) => about.includes(c))) said += text;
       if (missing.includes("Env")) said += "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
       if (missing.some((m) => /^Fs(\.|$)/.test(m))) said += "help: FOLDER is where the files are, from the project's folder or, for a program that is one file, from this one. `Fs.Read(./data)` lets the program read what is in it, and `Fs(./data)` change it too\n";
       if (missing.includes("Llm")) said += "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
@@ -589,20 +797,23 @@ const commands = {
     let npm = false;
     if (root) {
       if (reply.run.length > 0) flags.push("--grant", reply.run.join(","));
-      for (const [name, from, isNpm] of reply.modules) {
+      for (const [name, from, isNpm, folder = root] of reply.modules) {
+        // A package's are files of its own folder (decision 0146); one the program doesn't bind
+        // needn't be there.
+        if (folder !== root && !reply.binds.includes(name)) continue;
         if (isNpm) {
           npm = true;
           flags.push("--module", `${name}=${from}`);
           continue;
         }
-        const path = resolve(root, from);
-        if (!within(resolve(root), path) || !existsSync(path)) {
+        const path = resolve(folder, from);
+        if (!within(resolve(folder), path) || !existsSync(path)) {
           err(`error: can't read the module \`${name}\` at ${shown(path)}\n`);
           return 1;
         }
         // A link out of the project is outside it, as the native command holds.
-        if (!reallyWithin(root, path)) {
-          err(`error: the module \`${name}\` is outside the project: ${shown(path)} is a link to a file that isn't in it\n`);
+        if (!reallyWithin(folder, path)) {
+          err(`error: the module \`${name}\` is outside the ${folder === root ? "project" : "package"}: ${shown(path)} is a link to a file that isn't in it\n`);
           return 1;
         }
         flags.push("--module", `${name}=${pathToFileURL(path).href}`);
@@ -724,7 +935,7 @@ const commands = {
       return 1;
     }
     // The program's queries are in its files, and a copy needs nothing but the database's name.
-    const given = { migrate: databaseOf, backup: databaseAlone, plans: project }[asked.does](root, shown);
+    const given = await { migrate: databaseOf, backup: databaseAlone, plans: projectWhole }[asked.does](root, shown, c);
     const reply = await c.request({ command: "db", args, project: given });
     if (!reply.ok) {
       err(reply.stderr);
@@ -736,6 +947,12 @@ const commands = {
     err(done.stderr);
     return done.status ?? 1;
   },
+
+  add: (args) => packages("add", args),
+  update: (args) => packages("update", args),
+  remove: (args) => packages("remove", args),
+  fetch: (args) => packages("fetch", args),
+  publish,
 
   async fmt(args) {
     const usage = "Usage: cairn fmt [--check] <file.crn or folder>...";
@@ -821,9 +1038,10 @@ const commands = {
         return 2;
       } else paths.push(a);
     }
-    const { files, projects } = testFiles(paths);
+    const { files, projects, left } = await testFiles(paths);
     const c = await compile();
     const request = { files, projects, grants, record, asked, json, docTests, timeout: limit };
+    if (left.length > 0) err((await c.request({ command: "notRun", by: "cairn test", left })).said);
     let reply = await c.test(request);
     while (reply.ok && reply.pending) {
       reply = await c.test({ ...request, ran: await runTests(reply, limit) });
@@ -848,7 +1066,9 @@ const commands = {
     if (!told.ok) return failed(told);
     // Which keys there are, by name: what they hold goes to nobody but the runner.
     const set = Object.keys(process.env).filter((key) => process.env[key].trim() !== "");
-    const request = { eval: args, set, ...testFiles(told.paths) };
+    const { left, ...found } = await testFiles(told.paths);
+    const request = { eval: args, set, ...found };
+    if (left.length > 0) err((await c.request({ command: "notRun", by: "cairn eval", left })).said);
     const all = async (now) => {
       let reply = await c.test({ ...request, now });
       while (reply.ok && reply.pending) reply = await c.test({ ...request, now, ran: await runTests(reply, told.timeout) });
@@ -870,8 +1090,8 @@ const commands = {
   // package they need, asked of npm's registry (decision 0068): the advisories against each
   // version, and how long ago each pinned version was published. A pin younger than the
   // wait (7 days unless said) fails, since most poisoned versions are found and pulled
-  // within days; so does a high or critical advisory. The one command that goes online,
-  // and only when it is run: `CAIRN_NPM_REGISTRY` names another registry.
+  // within days; so does a high or critical advisory. `CAIRN_NPM_REGISTRY` names another
+  // registry, as it does for `cairn add`, `update`, `fetch` and `publish`.
   async audit(args) {
     let wait = 7;
     let target = ".";
@@ -900,18 +1120,20 @@ const commands = {
     const reply = await c.request({
       command: "pins",
       audit: true,
-      project: { manifest, shown: shown(join(root, "cairn.toml")), ...(await installed(root, manifest, c)) },
+      project: { manifest, shown: shown(join(root, "cairn.toml")), cairnLock: lockOf(root) ?? undefined, ...(await installed(root, manifest, c)) },
     });
     if (!reply.ok) {
       err(reply.stderr);
       return 1;
     }
-    if (!reply.tree || reply.tree.length === 0) {
+    // Cairn's packages are npm's too, each in the version `cairn.lock` has (decision 0147).
+    const locked = (reply.locked ?? []).map(([name, version]) => ({ name, version, key: "cairn.lock", pinned: true, locked: true }));
+    if (locked.length === 0 && !reply.tree?.length) {
       out("No npm package is pinned in cairn.toml: there is nothing to audit.\n");
       return 0;
     }
     const registry = (process.env.CAIRN_NPM_REGISTRY ?? "https://registry.npmjs.org").replace(/\/$/, "");
-    const tree = reply.tree.map(([name, version, key, pinned]) => ({ name, version, key, pinned }));
+    const tree = [...(reply.tree ?? []).map(([name, version, key, pinned]) => ({ name, version, key, pinned })), ...locked];
     const ask = async (url, body) => {
       const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { headers: { Accept: "application/json" } });
       if (!r.ok) throw new Error(`${url} answered ${r.status}`);
@@ -962,13 +1184,15 @@ const commands = {
       err(`error: couldn't ask npm's registry (${e.message}${e.cause ? `: ${e.cause.message ?? e.cause}` : ""}): \`cairn audit\` needs the network\n`);
       return 2;
     }
-    const who = (p) => `${p.name} ${p.version} (${p.pinned ? `pinned as \`${p.key}\`` : `needed by \`${p.key}\``})`;
+    const who = (p) => `${p.name} ${p.version} (${p.locked ? "in `cairn.lock`" : p.pinned ? `pinned as \`${p.key}\`` : `needed by \`${p.key}\``})`;
     for (const f of findings) out(`${who(f.p)}: ${f.text}\n`);
     // An advisory fails unless its severity is one known to be lower: one the registry
     // names in a way this doesn't know is taken for the worst, not passed.
     const failing = findings.filter((f) => !["note", "info", "low", "moderate"].includes(f.severity));
-    const pinnedCount = tree.filter((p) => p.pinned).length;
-    const counted = `${tree.length} package${tree.length === 1 ? "" : "s"} checked (${pinnedCount} pinned, ${tree.length - pinnedCount} they need)`;
+    const pinnedCount = tree.filter((p) => p.pinned && !p.locked).length;
+    const others = tree.length - pinnedCount - locked.length;
+    const ours = locked.length > 0 ? `, ${locked.length} in \`cairn.lock\`` : "";
+    const counted = `${tree.length} package${tree.length === 1 ? "" : "s"} checked (${pinnedCount} pinned, ${others} they need${ours})`;
     const advisories = findings.filter((f) => !["young", "note"].includes(f.severity)).length;
     out(failing.length === 0
       ? `${counted}: ${advisories === 0 ? "no advisories" : `${advisories} advisor${advisories === 1 ? "y" : "ies"}, none high or critical`}, and every pin is ${wait} days old or more.\n`
@@ -1120,6 +1344,7 @@ if (major < 22 || !gc) {
   process.exit(2);
 }
 
+const HELP = { run: RUN_HELP, test: TEST_HELP, eval: EVAL_HELP, add: ADD_HELP, update: ADD_HELP };
 const [command, ...rest] = process.argv.slice(2);
 let code;
 // Whether `cairn run` has run its program to the end.
@@ -1132,7 +1357,7 @@ if (command === undefined || command === "help" || command === "--help" || comma
   out(`cairn ${(await compile()).version} (npm, WebAssembly)\n`);
   code = 0;
 } else if (Object.hasOwn(commands, command) && rest.slice(0, rest.includes("--") ? rest.indexOf("--") : undefined).some((a) => a === "--help" || a === "-h")) {
-  out(USAGE.split("\n").filter((l) => l.startsWith(`cairn ${command} `)).join("\n") + `\n${command === "run" ? `\n${RUN_HELP}` : command === "test" ? `\n${TEST_HELP}` : command === "eval" ? `\n${EVAL_HELP}` : ""}`);
+  out(USAGE.split("\n").filter((l) => `${l} `.startsWith(`cairn ${command} `)).join("\n") + `\n${Object.hasOwn(HELP, command) ? `\n${HELP[command]}` : ""}`);
   code = 0;
 } else if (Object.hasOwn(commands, command)) {
   try {

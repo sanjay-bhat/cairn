@@ -16,6 +16,7 @@ mod closures;
 mod db;
 mod deques;
 mod externs;
+pub mod limits;
 pub mod lines;
 mod list_fns;
 mod lists;
@@ -253,6 +254,7 @@ fn finish_program(mut m: Gen) -> Result<TestBuild, Vec<Diagnostic>> {
         m.program();
         if m.diags.is_empty() {
             m.made_too_wide();
+            m.hold_packages();
         }
         if !m.diags.is_empty() {
             let mut diags = m.diags;
@@ -334,6 +336,11 @@ pub fn left_out(wasm: &[u8]) -> Vec<(String, String)> {
             _ => None,
         })
         .collect()
+}
+
+/// Whether JavaScript can import anything of a program.
+pub fn for_import_any(wasm: &[u8]) -> bool {
+    exports_lines(wasm).len() > 1
 }
 
 /// What `cairn build` says of a program with nothing to run: what it is for, and which of
@@ -421,6 +428,7 @@ pub fn declared_parents(wasm: &[u8]) -> crate::check::ty::Declared {
             .filter_map(|l| l.split_once(' '))
             .map(|(n, p)| (n.to_string(), p.to_string()))
             .collect(),
+        Vec::new(),
     )
 }
 
@@ -568,6 +576,7 @@ impl FuncKey {
 }
 
 /// An `extern`'s import: what the loader binds it to and holds it to (decision 0069).
+#[derive(Clone)]
 struct ExternImport {
     /// The function's full name: the import's own name, and what a panic says.
     name: String,
@@ -585,6 +594,8 @@ struct ExternImport {
     /// calls the JavaScript function and keeps what it gives, `"next"` waits for an item,
     /// `"take"` hands it over with a result's checks, `"close"` tells the iterator it's done.
     stream: Option<&'static str>,
+    /// The limit it is held to, for code of a package (`limits.rs`).
+    limit: Option<usize>,
 }
 
 /// One of a host stream's imports: its name, parameters' and result's descriptors, its
@@ -643,6 +654,9 @@ enum FuncKey {
     /// A method, property, constructor, or generated equality or printing function, by its
     /// position in `Gen::members`.
     Member(u32),
+    /// The copy of one of the library's functions, by its number, that code under a limit
+    /// calls, by the limit's (`limits.rs`).
+    Copy(u32, u32),
 }
 
 /// A global before it has its final index.
@@ -705,7 +719,7 @@ const TOO_MANY_FIELDS: &str =
 
 /// The phase being built (README.md's roadmap marks it "← now"; a test keeps the two the
 /// same). A C0301 gap from an earlier phase names no phase to bring it.
-const CURRENT_PHASE: u8 = 7;
+const CURRENT_PHASE: u8 = 8;
 
 /// The notes a C0301 gap carries, besides "Phase N of the roadmap adds this".
 const LATER_PHASE: &str = "a later phase of the roadmap adds this";
@@ -736,6 +750,7 @@ pub fn later_phase_gap(d: &Diagnostic) -> bool {
         })
 }
 
+#[derive(Clone)]
 struct Body {
     sig: Sig,
     locals: Vec<ValType>,
@@ -818,6 +833,8 @@ struct Gen<'a> {
     fn_names: HashMap<String, usize>,
     /// The `extern`s called, each one import (decision 0069).
     externs: Vec<ExternImport>,
+    /// The lines of the `cairn.limits` section.
+    limited: Vec<String>,
     /// The records and enums the externs' descriptors name, each as JSON.
     js_types: std::collections::BTreeMap<String, String>,
     /// Each `Log` call (`logs.rs`, decision 0073), and the records and enums their values name.
@@ -1063,6 +1080,7 @@ impl<'a> Gen<'a> {
             fns: Vec::new(),
             fn_names: HashMap::new(),
             externs: Vec::new(),
+            limited: Vec::new(),
             js_types: std::collections::BTreeMap::new(),
             logs: Vec::new(),
             log_types: std::collections::BTreeMap::new(),
@@ -2302,8 +2320,9 @@ impl<'a> Gen<'a> {
                         let signal = if s == "open" && x.binds.signal { ",\"signal\":true" } else { "" };
                         format!(",\"stream\":{}{signal}", externs::json_str(s))
                     });
+                    let limit = x.limit.map_or(String::new(), |l| format!(",\"limit\":{l}"));
                     format!(
-                        "{{\"name\":{},\"module\":{},\"js\":{},\"params\":[{}],\"ret\":{}{waits}{member}{stream}}}",
+                        "{{\"name\":{},\"module\":{},\"js\":{},\"params\":[{}],\"ret\":{}{waits}{member}{stream}{limit}}}",
                         externs::json_str(&x.name),
                         externs::json_str(x.binds.module.as_deref().unwrap_or("")),
                         externs::json_str(&x.binds.js),
@@ -2319,6 +2338,9 @@ impl<'a> Gen<'a> {
                 .collect();
             lines.push(format!("{{\"types\":{{{}}}}}", types.join(",")));
             bytes.extend(lines_of(EXTERNS, &lines));
+        }
+        if !self.limited.is_empty() {
+            bytes.extend(lines_of(limits::LIMITS, &self.limited));
         }
         // What each offered function takes and gives, for the loader to check and copy, and
         // the table of the types they name.
@@ -2581,6 +2603,8 @@ struct FnGen<'g, 'a> {
     returns_this: bool,
     /// In generic code: what each generic parameter stands for in this copy.
     subst: Vec<(String, Ty)>,
+    /// And what each has to be (`where T : IShow`).
+    bounds: Vec<(String, Vec<Ty>)>,
     /// Values are going to or from the project's database (`db.rs`).
     stored: bool,
     /// Expressions whose type arguments came from where they're used (see `expr_inner`).
@@ -2645,6 +2669,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             home: None,
             returns_this: false,
             subst: Vec::new(),
+            bounds: Vec::new(),
             stored: false,
             refined: HashMap::new(),
             hidden: 0,
@@ -2669,7 +2694,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             locals: self.locals,
             code: self.code,
             marks: self.marks,
-            name,
+            name: crate::project::written(&name).into_owned(),
             type_index: None,
         }
     }
@@ -2921,6 +2946,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     sig: (import_params, import_results),
                     is_async: decl.is_async,
                     stream: None,
+                    limit: None,
                 });
                 self.m.externs.len() - 1
             }
@@ -3047,6 +3073,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     sig,
                     is_async,
                     stream: Some(kind),
+                    limit: None,
                 });
             }
         }
@@ -3133,6 +3160,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     sig: (vec![ValType::EXTERNREF], vec![ValType::EXTERNREF]),
                     is_async: false,
                     stream: None,
+                    limit: None,
                 });
                 self.m.externs.len() - 1
             }
@@ -3279,6 +3307,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return true;
         }
         self.home.as_ref().is_some_and(|home| {
+            let name = &*self.m.member_name(home, name, Span::at(self.at));
             self.m.property_of(home, name).is_none() && self.m.method_sig(home, name).is_none()
         })
     }
@@ -3298,7 +3327,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return self.global(name);
         }
         if let (Some(obj), Some(owner)) = (self.this, &self.owner) {
-            let hidden = self.m.hidden(owner, name, Span::at(self.at));
+            let (goes, hidden) = self.goes(None, owner, name, Span::at(self.at));
             if let Some((field, ty)) = self.m.field_of(owner, name).filter(|_| !hidden) {
                 return Some(Var::Field {
                     obj,
@@ -3307,7 +3336,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     ty,
                 });
             }
-            if self.m.property_of(owner, name).is_some() || self.m.method_sig(owner, name).is_some()
+            if self.m.property_of(owner, &goes).is_some()
+                || self.m.method_sig(owner, &goes).is_some()
             {
                 return None;
             }
@@ -3513,10 +3543,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// `typed` says that the call has type arguments (`Buffer<int>(n)`).
     pub(super) fn language_s_own(&self, name: &str, typed: bool) -> bool {
         let method = match (&self.owner, self.not_the_interfaces(name)) {
-            (Some(owner), false) => self
-                .m
-                .method_sig(owner, name)
-                .is_some_and(|sig| !typed || !sig.generics.is_empty()),
+            (Some(owner), false) => {
+                let (goes, _) = self.goes(None, owner, name, Span::at(self.at));
+                (self.m.method_sig(owner, &goes))
+                    .is_some_and(|sig| !typed || !sig.generics.is_empty())
+            }
             _ => false,
         };
         self.called(name, typed).is_none()
@@ -4355,10 +4386,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if let Some(written) = self.constant(&id.name, span) {
                     return written;
                 }
-                let method = self
-                    .owner
-                    .clone()
-                    .is_some_and(|o| self.m.method_sig(&o, &id.name).is_some());
+                let method = self.owner.clone().is_some_and(|o| {
+                    let (goes, _) = self.goes(None, &o, &id.name, span);
+                    self.m.method_sig(&o, &goes).is_some()
+                });
                 let what = match id.name.as_str() {
                     "None" => "optional values".to_string(),
                     _ if method => "a method used as a value".to_string(),
@@ -5453,7 +5484,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 // Inside a method, the type's own methods come next, as in the checker.
                 let mine = !self.not_the_interfaces(&id.name);
                 if let (Some(this), Some(owner), true) = (self.this, self.owner.clone(), mine) {
-                    let name = self.m.member_name(&owner, &id.name, id.span);
+                    let (name, _) = self.goes(None, &owner, &id.name, id.span);
                     let sig = self.m.method_sig(&owner, &name);
                     if let Some(sig) = sig.filter(|s| !typed || !s.generics.is_empty()) {
                         if !sig.is_static {
@@ -5594,11 +5625,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     Ty::TypeName(tn) => Ty::Named(tn.clone(), Vec::new()),
                     t => t.clone(),
                 };
+                let written = &name.name;
+                let (goes, hidden) = self.goes(Some(base), &known, written, name.span);
                 let name = &Ident {
-                    name: (self.m.member_name(&known, &name.name, name.span)).into_owned(),
+                    name: goes,
                     span: name.span,
                 };
-                let hidden = self.m.hidden(&known, &name.name, name.span);
                 // `await task.WithTimeout(limit)` (decision 0077): `Std.Time`'s
                 // `Time.Bound(task, limit)`, as the checker has it.
                 if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" && !added {
@@ -5769,12 +5801,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     };
                     if let Some((t, def)) = added {
                         let t = t.clone();
-                        if def
-                            .methods
-                            .iter()
-                            .any(|m| m.name == name.name && m.is_static)
-                        {
-                            return self.method_call(&t, &name.name, args, callee.span, span);
+                        let goes = self.m.member_name(&t, written, name.span).into_owned();
+                        if def.methods.iter().any(|m| m.name == goes && m.is_static) {
+                            return self.method_call(&t, &goes, args, callee.span, span);
                         }
                     }
                 }

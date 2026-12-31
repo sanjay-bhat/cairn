@@ -103,10 +103,10 @@ const parts = Array.from({ length: PARTS }, (_, k) => {
   return { file, over: once(child, "close") };
 });
 
-// `cairn run --help`, `cairn test --help` and `cairn eval --help` explain the same options in the same words, and
+// `cairn run --help` and four others explain the same options in the same words, and
 // every command has its own.
 {
-  for (const [command, first, part] of [["run", "  --grant ", "  --secret "], ["test", "  --timeout ", "  --record "], ["eval", "  --live ", "  --most "]]) {
+  for (const [command, first, part] of [["run", "  --grant ", "  --secret "], ["test", "  --timeout ", "  --record "], ["eval", "  --live ", "  --most "], ["add", "  --allow ", "  --wait "], ["update", "  --allow ", "  --wait "]]) {
     const options = (text) => text.slice(text.indexOf(first));
     const [a, b] = [native([command, "--help"], root), ours([command, "--help"], root)];
     if (a.status !== 0 || b.status !== 0 || !a.stdout.includes(part) || options(a.stdout) !== options(b.stdout)) bad.push(`${command} --help: the two say different things\n${b.stdout}${b.stderr}`);

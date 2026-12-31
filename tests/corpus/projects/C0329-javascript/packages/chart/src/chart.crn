@@ -1,0 +1,17 @@
+public string Name() => "chart";
+
+// A file of the package's, which its line in `cairn.toml` doesn't say.
+[Js("area", module: "shapes")]
+extern double Area(double n) uses Clock;
+
+// It says this one, and the site doesn't say which `d3` there is.
+[Js("mean", module: "d3")]
+extern double Mean(List<double> all) uses Clock;
+
+// Nobody lists this one.
+[Js("sum", module: "sums")]
+extern double Sum(List<double> all) uses Clock;
+
+// A global of the host's can be anything.
+[Js("fetch")]
+extern void Fetch(string url) uses Clock;

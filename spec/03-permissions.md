@@ -57,7 +57,8 @@ async Result<int, ToolError> CountOpen() uses Tracker.Search {
 
 - A file declares a capability with a name of two parts or more and, after the colon, the capability of the language it is a narrower one of. Whatever is granted or declared for the wider one covers it: a function that declares `Tool` may call one that uses `Tracker.Search`.
 - The dot rule holds for a declared name as for the language's: `Tracker` covers `Tracker.Search` and `Tracker.Label`, in a `uses` clause and in a grant, and needs no declaration of its own.
-- A declared capability is seen by the whole project. One that a package offers others, written `public`, comes with packages (Phase 8).
+- A declared capability is seen by the whole project. In a package, `public` offers it to those who use the package: `public capability Stripe.Refund : Net;` ([below](#packages)). Without the word it is the package's own (C0246), and no `public` function of it may use it (C0247). A package's capabilities begin with its namespace (C0279), so, with one parent to a group, all of them are narrower ones of the same: `Rates.Read : Net` beside `Rates.Keep : Fs` is refused, since `uses Rates` would be both. What isn't of that kind, a package uses by the language's own name.
+- **It stands for the one it is narrower than, where it is declared:** in the project or the package that has it, a function that says `uses Stripe.Refund` may do what `uses Net` may, and whoever calls that function needs `Stripe.Refund` ([decision 0146](../docs/decisions/0146-what-a-package-may-do.md)). It doesn't for `Ffi`, `Tool`, `Agent`, `Reveal` and `EveryOwner`: those are declared by their own name wherever they are used.
 - A name of one part, one whose first part is the language's (`Net.Mine`), a parent that isn't the language's, the same name twice, and two parents in one group are each an error (C0279). `Agent` and `EveryOwner` came after v0.1.0, so a project may have a group of either name: `Agent` where it opens no `Std.Agents`, and `EveryOwner` anywhere, which is then the project's name and lifts nothing.
 - **A tool's capability is declared by the file generated from its server's tool list** (`cairn tools`, [chapter 5](05-ai.md#code-mode)): one for each tool, each a narrower one of `Tool`, so that a grant names exactly the tools a program may call.
 
@@ -246,10 +247,25 @@ A tool a host hands a program is the other direction: a function the program cal
 
 ## Packages
 
-A package's manifest lists the capabilities its public API uses, and the JavaScript modules its bindings name (chapter 7). The lockfile records them for every dependency, and `cairn add` and upgrades show them. An upgrade that adds a capability fails until it's approved (decision 0008).
+A package may do what the line for it in `cairn.toml` allows, and nothing without one ([decision 0146](../docs/decisions/0146-what-a-package-may-do.md), [chapter 6](06-modules-and-packages.md#dependencies)):
+
+```toml
+[dependencies]
+slugs  = { path = "../slugs" }                                              # nothing
+stripe = { path = "../stripe", uses = ["Stripe.Read(api.stripe.com)"] }     # its reads, from there
+charts = { path = "../charts", uses = ["Dom"], modules = ["./js/draw.mjs"] }
+```
+
+1. **What a package's code uses beyond its line can't be used** (C0329): no call of it, no value made of it, no function that the package writes on the spot and hands out, and no method by which a type of the package's is an interface's. A function that nobody may call may itself call anything, so the package builds, and the rest of it can be used.
+2. **A capability is written as in a grant,** with a host, a setting, a model or a folder where it takes one. `Fs`, `Fs.Read`, `Fs.Write` and `Env` may stand alone: as far as whoever has the line may go. One of the package's own may name a host.
+3. **Nobody gives more than they have.** What a package may do is what the line of each who uses it allows, within what that one may do; where several use it, all of those together. The program may do anything that its run is granted.
+4. **The run holds a package to the names.** A request, a setting, a question to a model or a file that code of the package's asks for has to be in its line and in the run's grants. If it isn't, it fails as an ungranted one does (`Refused`), and says which package it was. Whose code it is goes by where it is written: a task, a stream or a function that a package starts or hands on is held as the package is, and a function that you hand a package is yours.
+5. **JavaScript is allowed by its name, by the program itself.** `modules` lists the files, as the package's own `[modules]` writes them, and the npm packages that a package may bind ([chapter 7](07-runtime.md#javascript-interop)). Cairn can hold JavaScript to nothing, so a package can't allow it to another: the program needs a line for that one too. A global of the host's needs `Ffi` (C0273).
+
+**An update that asks for more than before is refused** until you say yes ([chapter 6](06-modules-and-packages.md#packages-from-the-registry), [decision 0147](../docs/decisions/0147-getting-a-package.md)). A package's tests run only where its folder is named, and then with what its own `cairn.toml` grants them.
 
 ## Not in v0
 
 - Scoped capabilities in a `uses` clause: `Net("api.example.com")`, `Fs("./data")`. The syntax is reserved. A grant names hosts for `Net` and folders for `Fs` ([above](#at-run-time)); in a clause they come after v0.1 ([decision 0096](../docs/decisions/0096-v0-1-ends-at-phase-5.md)).
 - Named capability variables (`Func<T, U> uses C f ... uses C`). Borrowed parameters cover a function that is called and not kept; one that is kept names what it uses.
-- Capabilities a package offers others, each a narrower one of the language's (`public capability Stripe.Refund : Net;`), so that a grant can allow a client's reads and refuse its refunds ([decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md)). A project's own files declare them from Phase 5 ([above](#capabilities-a-file-declares)); a package's come with packages.
+- A grant that names a declared capability with a host, `Stripe.Read(api.stripe.com)`, so that a run could allow a client's reads and refuse its refunds. A package's line in `cairn.toml` can ([above](#packages)); a run's grant is of `Net(api.stripe.com)`, which covers both.

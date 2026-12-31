@@ -35,7 +35,7 @@ A value's type has to be fully known where the value is made. `[]` and `None` ta
 
 - **Records** are immutable, compare by value, and can be copied with `with`. Use them for data, including everything a model returns.
 - **Classes** have mutable fields and compare by identity. Use them for things with changing state: caches, connections, game objects. A constructor sets every field that has no initialiser before it uses the object (decision 0017).
-- **Enums** are closed sets of cases, each optionally carrying data. `match` over an enum must handle every case. **An enum of the standard library's may gain a case** in any version, so a `match` on one needs an arm for what it doesn't name (`_`, or `Err(e)`), even after naming every case there is today ([decision 0110](../docs/decisions/0110-the-librarys-errors-may-grow.md)). `Option`, `Result` and `Patch` are the language's own, and never will.
+- **Enums** are closed sets of cases, each optionally carrying data. `match` over an enum must handle every case. **An enum of the standard library's may gain a case** in any version, so a `match` on one needs an arm for what it doesn't name (`_`, or `Err(e)`), even after naming every case there is today ([decision 0110](../docs/decisions/0110-the-librarys-errors-may-grow.md)). `Option`, `Result` and `Patch` are the language's own, and never will. Another package's enum may only if it says so, with `[MayGrow]` ([chapter 6](06-modules-and-packages.md#dependencies)).
 - **A record of the library's may gain a field**, always the last and optional, so what makes one still does, and JSON written before still reads. Its fields are read by name: a pattern that takes one apart by place, `Err(JsonError(path, wanted, found))`, would no longer fit, and is refused (C0327, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). `Err(e)` and `e.Path` do. A program's own records are taken apart as ever.
 
 All three can implement interfaces and have methods. None can inherit from another.
@@ -339,7 +339,7 @@ public interface INamed {
 }
 ```
 
-- A type implements an interface on its declaration (`record City(...) : INamed`) or in an `extend` block in the same package as the type or the interface.
+- A type implements an interface on its declaration (`record City(...) : INamed`) or in an `extend` block in the same package as the type or the interface (C0328).
 - Interfaces can have default method bodies.
 - **What two interfaces both give, the type writes** ([decision 0142](../docs/decisions/0142-a-method-two-interfaces-write.md)). Where two interfaces of a type give a method or a property of the same name a body, the type has one of its own, which both then use (C0229). A generic interface with two different arguments is two. A `static` method isn't given to the type.
 - **A method that implements an interface's method names its parameters as the interface does** ([decision 0067](../docs/decisions/0067-ideas-from-php-and-laravel.md)). A call may name its arguments, so a method that swapped them would make one call mean two things: error C0291, whose certain fix renames each parameter and every use of it, named arguments included. An editor's rename renames them together.

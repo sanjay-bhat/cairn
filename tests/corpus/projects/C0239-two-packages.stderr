@@ -1,0 +1,8 @@
+error[C0239]: `string.Slug` could be that of `Slugs` or `Urls`
+  --> src/main.crn:4:21
+   |
+ 4 | Console.Print("a b".Slug());
+   |                     ^^^^ this file opens both
+   = note: open only one of them in this file. To use both here, give one another name in a file that opens only it: `extend string { public ... SlugToo() => this.Slug(); }`
+
+Checked 3 files: 1 error.

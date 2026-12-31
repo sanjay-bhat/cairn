@@ -1,6 +1,14 @@
 //! A one-line-per-declaration summary of a parsed file: `cairn check --emit outline`.
 //! Useful for seeing at a glance how the parser read a program.
 
+/// The word before a capability that other packages may name.
+fn offered(c: &CapabilityDecl) -> &'static str {
+    match c.public {
+        true => "public ",
+        false => "",
+    }
+}
+
 use super::ast::*;
 use crate::check::defaults::WhenLeftOut;
 
@@ -13,7 +21,12 @@ pub fn outline(file: &File) -> String {
             TopDecl::Capability(c) => line(
                 &mut out,
                 0,
-                &format!("capability {} : {}", c.name.name, c.parent.name),
+                &format!(
+                    "{}capability {} : {}",
+                    offered(c),
+                    c.name.name,
+                    c.parent.name
+                ),
             ),
             TopDecl::Item(item) => item_outline(&mut out, 0, item),
             TopDecl::Stmt(stmt) => line(&mut out, 0, &format!("statement: {}", stmt_summary(stmt))),
@@ -47,7 +60,12 @@ pub fn interface(file: &File, role: crate::project::Role) -> String {
             TopDecl::Capability(c) => line(
                 &mut out,
                 0,
-                &format!("capability {} : {};", c.name.name, c.parent.name),
+                &format!(
+                    "{}capability {} : {};",
+                    offered(c),
+                    c.name.name,
+                    c.parent.name
+                ),
             ),
             TopDecl::Item(item) => {
                 if matches!(item.kind, ItemKind::Test(_) | ItemKind::Eval(_)) {
@@ -604,7 +622,12 @@ pub fn declarations(file: &File, public_only: bool) -> String {
                 dline(
                     &mut out,
                     0,
-                    &format!("capability {} : {};", c.name.name, c.parent.name),
+                    &format!(
+                        "{}capability {} : {};",
+                        offered(c),
+                        c.name.name,
+                        c.parent.name
+                    ),
                 );
                 out.push('\n');
             }

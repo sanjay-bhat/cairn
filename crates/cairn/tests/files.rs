@@ -160,6 +160,56 @@ fn what_a_project_is_made_of_is_never_granted_for_writing() {
     assert_eq!(at.read("js/lib/a.mjs"), files[3].1);
 }
 
+/// The packages a project uses are part of it (decision 0146), and so is what they use.
+#[test]
+fn a_projects_packages_are_never_granted_for_writing() {
+    let Some(node) = node() else { return };
+    let files = [
+        (
+            "shop/cairn.toml",
+            "[package]\nname = \"shop\"\n\n[dependencies]\npay = { path = \"packages/pay\" }\n",
+        ),
+        (
+            "shop/src/main.crn",
+            "using Std.Fs;\nuses Fs;\n\nforeach (name in args) { Console.Print($\"{Pay.Say()} {await Fs.WriteText(name, \"new\")}\"); }\n",
+        ),
+        (
+            "shop/packages/pay/cairn.toml",
+            "[package]\nname = \"pay\"\n\n[dependencies]\ndeep = { path = \"../../../deep\" }\n\n[modules]\nshapes = \"./js/shapes.mjs\"\n",
+        ),
+        ("shop/packages/pay/src/pay.crn", "public string Say() => Deep.Say();\n"),
+        ("shop/packages/pay/js/shapes.mjs", "export const a = 1;\n"),
+        ("deep/cairn.toml", "[package]\nname = \"deep\"\n"),
+        ("deep/src/deep.crn", "public string Say() => \"deep\";\n"),
+        ("shop/data/a.txt", "old"),
+    ];
+    let at = Folder::new("packages", &files);
+    let shop = at.0.join("shop");
+    let cairn = env!("CARGO_BIN_EXE_cairn");
+    let run = |program: &str, args: &[&str]| said(command(&shop, program).args(args));
+    let (code, said) = run(cairn, &["build", ".", "-o", "shop.wasm"]);
+    assert_eq!(code, 0, "{said}");
+    for part in [
+        "./packages",
+        "./packages/pay",
+        "./packages/pay/src",
+        "./packages/pay/js",
+        "../deep",
+        "../deep/src",
+        "..",
+    ] {
+        let grant = format!("Fs({part})");
+        let (code, said) = run(cairn, &["run", "--grant", &grant]);
+        assert!(code == 2 && said.contains(NEXT), "{part}: {code} {said}");
+    }
+    let data = ["--grant", "Fs(./data)", "--", "data/a.txt"];
+    let (code, said) = run(cairn, &[&["run"][..], &data].concat());
+    assert_eq!((code, said.as_str()), (0, "deep Ok(())\n"));
+    let (code, said) = run(&node, &[&["shop.mjs"][..], &data].concat());
+    assert_eq!((code, said.as_str()), (0, "deep Ok(())\n"));
+    assert_eq!(at.read("shop/data/a.txt"), "new");
+}
+
 #[test]
 fn a_copied_projects_link_leads_nowhere() {
     let Some(_) = node() else { return };

@@ -91,9 +91,10 @@ export default grammar({
     uses_directive: ($) => seq("uses", commaSep1(choice($.identifier, $.qualified_name)), ";"),
 
     // `capability Tracker.Search : Tool;`: a capability the project declares, a narrower one
-    // of the language's (decision 0093). `capability` is a word only here.
+    // of the language's (decision 0093), which a package offers others with `public` (decision
+    // 0146). `capability` is a word only here.
     capability_declaration: ($) =>
-      seq("capability", field("name", $.qualified_name), ":", field("parent", choice($.identifier, $.qualified_name)), ";"),
+      seq(optional("public"), "capability", field("name", $.qualified_name), ":", field("parent", choice($.identifier, $.qualified_name)), ";"),
 
     // ------------------------------------------------------------------ declarations
 

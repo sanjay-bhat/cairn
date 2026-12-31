@@ -1,0 +1,7 @@
+error[C0204]: expected `int`, found `string`
+  --> packages/words/src/words.crn:3:12
+   |
+ 3 |     return s;
+   |            ^ this is `string`
+
+Checked 1 file: 1 error.

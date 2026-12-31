@@ -17,9 +17,11 @@ The short version: **stay on `0.2.x` and your programs keep building and keep me
 
 - **A program that builds keeps building, and does the same.** A `0.2.x` release fixes things, and may add some: a library, a type, a function, a command, an option. Your own names win over new ones, so what is added can't get in your way, and anything that could (a new reserved word, say) waits for the next `0.x`.
 - **The library grows round you.** A type of its may gain a method, a record a field and an enum a case, and Cairn has you ready for each before it comes. If you gave the type a method of that name, yours is the one your code calls (a warning says so, `C0324`). A new field is the last and may be left out, and you read a library's record by name, `e.Path`. A `match` on a library's enum has a catch-all. `Option`, `Result` and `Patch` never gain a case.
+- **What a package promises is its author's to say,** in its version: `cairn publish` refuses a number that says less than what changed ([the table](packages.md#5-change-it-without-breaking-anybody)).
 - **The command line:** the commands `cairn --help` lists, the options `cairn <command> --help` does, and [what an exit code means](commands.md).
 - **What tools read:** the fields of `cairn check --format json`, `cairn test --format json` and `cairn eval --format json`. [The names are listed](commands.md#what---format-json-says). A field may be added; none goes away or changes its meaning.
-- **`cairn.toml`:** `name`, `namespace`, `version` (three numbers, `1.2.3`) and `cairn` under `[package]`; `grant` under `[run]` and `[test]`; `[run.secrets]`; `[modules]`; `model`, `key`, `url`, `calls`, `tokens`, `every` and `price` under each `[llm.<name>]`; `dialect`, `file` and `seconds` under `[database]`; `release` and `crumbs` under `[log]`. [Chapter 6](../spec/06-modules-and-packages.md) says what each does, and anything else in the file is an error.
+- **`cairn.toml`:** `name`, `namespace`, `version` (three numbers, `1.2.3`), `cairn`, `description`, `license` and `repository` under `[package]`; a package a line under `[dependencies]`, with `path` or `version`, `uses` and `modules`; `grant` under `[run]` and `[test]`; `[run.secrets]`; `[modules]`; `model`, `key`, `url`, `calls`, `tokens`, `every` and `price` under each `[llm.<name>]`; `dialect`, `file` and `seconds` under `[database]`; `release` and `crumbs` under `[log]`. [Chapter 6](../spec/06-modules-and-packages.md) says what each does, and anything else in the file is an error.
+- **`cairn.lock`.** Every `0.2.x` reads the one that an older one wrote, and gets the same files by it.
 - **A model's recorded answers.** You paid for them, so every `0.2.x` reads the files that `cairn test --record` and `cairn eval --live` wrote in an older one or in any `0.1.x`, and the lines you wrote yourself. A question your program still asks the same way still finds its answer, and so does a judge's, whose own words stay as they are. ([Chapter 5](../spec/05-ai.md#tests-with-recorded-model-calls) says what is in one.)
 - **A saved conversation.** Every `0.2.x` opens the text that `chat.Save()` gave in an older one or in any `0.1.x`. ([Chapter 5](../spec/05-ai.md#a-conversation) says where to keep it.)
 - **"No errors" means it builds.** What `cairn check` passes, `cairn build` builds.
@@ -33,6 +35,7 @@ The short version: **stay on `0.2.x` and your programs keep building and keep me
 
 ## What holds after 0.2 too
 
+- **A package never gets more than its line in your `cairn.toml` allows,** and none is moved to a version that wants more without a yes from you.
 - **A program never gets more than it was granted.** Not in a fix, not in a new version. If that ever fails, it is a security bug, and gets treated as one: [the threat model](threat-model.md) says what is covered and what isn't.
 - **An error code never changes its meaning,** and a retired one is never used for something else.
 

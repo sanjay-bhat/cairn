@@ -25,6 +25,7 @@
   "files": [
     "cli.mjs",
     "project.mjs",
+    "registry.mjs",
     "vite.mjs",
     "vite.d.mts",
     "compiler.mjs",

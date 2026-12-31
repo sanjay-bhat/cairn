@@ -434,9 +434,10 @@ impl Checker<'_> {
         self.count_call(holders, key);
     }
 
-    /// The function or method `sig` as a value: its type.
-    pub(super) fn as_value(&mut self, sig: &FnSig) -> Ty {
+    /// The function or method `sig` as a value, at `span`: its type.
+    pub(super) fn as_value(&mut self, sig: &FnSig, span: Span) -> Ty {
         self.note_decl(sig);
+        self.may_use(sig, span, false);
         sig.func_ty()
     }
 

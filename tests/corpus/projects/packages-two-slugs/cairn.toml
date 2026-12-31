@@ -1,0 +1,7 @@
+[package]
+name = "app"
+cairn = "0.2"
+
+[dependencies]
+slugs = { path = "packages/slugs" }
+"@acme/urls" = { path = "packages/urls" }

@@ -1,0 +1,3 @@
+using Acme.Urls;
+
+string Page(string title) => title.Slug();

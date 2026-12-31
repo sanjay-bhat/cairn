@@ -1,0 +1,5 @@
+using Slugs;
+using Urls;
+
+Console.Print("a b".Slug());
+Console.Print(Both.Page("a b"));

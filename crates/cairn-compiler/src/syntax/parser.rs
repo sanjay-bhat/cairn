@@ -791,7 +791,11 @@ impl<'a> Parser<'a> {
             self.semi();
             return Ok(TopDecl::Uses(caps, self.since(start)));
         }
-        if self.at_capability_decl() {
+        let public = self.at_kw(Kw::Public) && self.capability_at(1);
+        if public || self.capability_at(0) {
+            if public {
+                self.bump();
+            }
             self.bump();
             let name = self.dotted_name()?;
             // Spaced as `class Canned : Tracker`'s, which the formatter asks the parser about.
@@ -801,6 +805,7 @@ impl<'a> Parser<'a> {
             return Ok(TopDecl::Capability(CapabilityDecl {
                 name,
                 parent,
+                public,
                 span: self.since(start),
             }));
         }
@@ -911,10 +916,11 @@ impl<'a> Parser<'a> {
     }
 
     /// `capability Tracker.Search : Tool;` (decision 0093). `capability` is a word only
-    /// before a name, so a variable may still be called `capability`.
-    fn at_capability_decl(&self) -> bool {
-        matches!(self.peek(), TokenKind::Ident(w) if w == "capability")
-            && matches!(self.peek_n(1), TokenKind::Ident(_))
+    /// before a name, so a variable may still be called `capability`. `n`: how many words
+    /// from here.
+    fn capability_at(&self, n: usize) -> bool {
+        matches!(self.peek_n(n), TokenKind::Ident(w) if w == "capability")
+            && matches!(self.peek_n(n + 1), TokenKind::Ident(_))
     }
 
     /// `opaque` before `record`, `enum` or `class`. It is a word only there, so a

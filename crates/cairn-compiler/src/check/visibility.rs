@@ -62,7 +62,13 @@ fn type_name(item: &Item) -> Option<&Ident> {
     }
 }
 
-/// How far each of the project's types can be seen, by full name. `decls` is every file's
+/// What a capability is kept by among the levels: no type has such a name.
+fn uses(capability: &str) -> String {
+    format!("uses {capability}")
+}
+
+/// How far each of the project's types can be seen, by full name, and each capability it
+/// declares. `decls` is every file's
 /// declarations, renamed.
 pub fn levels(decls: &File) -> HashMap<String, Vis> {
     decls
@@ -72,6 +78,7 @@ pub fn levels(decls: &File) -> HashMap<String, Vis> {
             TopDecl::Item(item) => {
                 type_name(item).map(|n| (n.name.clone(), Vis::of(item.public, item.private)))
             }
+            TopDecl::Capability(c) => Some((uses(&c.name.name), Vis::of(c.public, false))),
             _ => None,
         })
         .collect()
@@ -169,7 +176,11 @@ impl Check<'_> {
                 let target = self.level_of(&x.target).unwrap_or(Vis::Public);
                 if let TypeKind::Named { path, .. } = &x.target.kind {
                     let name = path.to_string();
-                    self.types(&x.implements, short(&name), target);
+                    // That another package's type is one of an interface of this one's is no
+                    // part of what that package offers, and is seen where the interface is.
+                    if !self.names.is_another_s(&name, path.span) {
+                        self.types(&x.implements, short(&name), target);
+                    }
                 }
                 self.members(&x.members, target);
             }
@@ -197,6 +208,23 @@ impl Check<'_> {
         self.ty(&f.ret, name, vis);
         for w in &f.where_clauses {
             self.types(&w.bounds, name, vis);
+        }
+        for u in &f.uses {
+            // Only of a package: a project of its own has nobody who couldn't name it.
+            let level = self.levels.get(&uses(&u.name));
+            if self.names.package(u.span) == 0 || vis < Vis::Public || level != Some(&Vis::Package)
+            {
+                continue;
+            }
+            self.out.push(
+                Diagnostic::error(
+                    "C0247",
+                    format!("`{name}` is `public` and uses `{}`, which isn't", u.name),
+                    u.span,
+                )
+                .with_label("the package's own")
+                .with_note(format!("whoever calls `{name}` declares what it uses, and can't name this: write `public capability {} : ...;`", u.name)),
+            );
         }
     }
 

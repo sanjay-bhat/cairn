@@ -84,10 +84,10 @@
   },
   "overrides": {
     "glob": {
-      "minimatch": "11.0.10"
+      "minimatch": "^11.0.25"
     },
     "@vscode/vsce": {
-      "minimatch": "11.0.10"
+      "minimatch": "^11.0.25"
     }
   },
   "capabilities": {

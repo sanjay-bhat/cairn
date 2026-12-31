@@ -1,0 +1,6 @@
+/// `Hello, World` as `hello-world`.
+extend string {
+    public string Slug() => Tidy(this.ToLower());
+}
+
+string Tidy(string text) => text.Replace(",", "").Replace(" ", "-");

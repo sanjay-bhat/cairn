@@ -1,0 +1,1 @@
+error[C0315]: cairn.toml: the namespace `Acme.Slugs` is that of the program, in `src/slugs` and of the package `@acme/slugs`: give a folder another name

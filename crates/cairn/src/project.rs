@@ -3,9 +3,12 @@
 
 use crate::inside;
 use cairn_compiler::broken::Broken;
+use cairn_compiler::lock::{self, Leads, Lock};
 pub use cairn_compiler::manifest::capabilities;
-use cairn_compiler::manifest::read as read_manifest;
+use cairn_compiler::manifest::{read as read_manifest, Manifest};
+use cairn_compiler::packages::Used;
 use cairn_compiler::project::{Layout, Role};
+use std::cell::RefCell;
 use std::path::{Component, Path, PathBuf};
 
 /// A project found on disk.
@@ -15,8 +18,12 @@ pub struct Found {
     pub root: PathBuf,
     /// The package's name, from its manifest.
     pub name: String,
-    /// Its files, each by the path the commands report it under.
+    /// Its files and those of its packages, each by the path the commands report it under.
     pub layout: Layout,
+    /// The folder of each of its packages, in the order of `layout.packages`.
+    pub packages: Vec<PathBuf>,
+    /// Its `cairn.lock`, if it has one.
+    pub lock: Option<Lock>,
     /// What its manifest grants a run and a test run (decision 0063).
     pub run_grant: Vec<String>,
     pub test_grant: Vec<String>,
@@ -31,10 +38,13 @@ pub struct Found {
 }
 
 impl Found {
-    /// The text of one of the project's files, by the path its layout has. It is read from
-    /// inside the project's folder or not at all.
+    /// The text of one of the project's files, or its packages', by the path its layout has.
+    /// It is read from inside the folder of the package it is of or not at all.
     pub fn read(&self, path: &str) -> std::io::Result<String> {
-        inside::read(&self.root, Path::new(path))
+        let member = self.layout.index(path).map(|i| &self.layout.members[i]);
+        let package = member.and_then(|m| m.package.checked_sub(1));
+        let root = package.map_or(&self.root, |k| &self.packages[k]);
+        inside::read(root, Path::new(path))
     }
 }
 
@@ -69,6 +79,14 @@ pub fn pins(found: &Found) -> Result<(), Broken> {
         lock_above(&found.root).as_deref(),
     )
     .map_err(broken)
+}
+
+/// Every module that a run of the project may hand over, each with the folder it is from: its
+/// own, and the files of its packages (decision 0146).
+pub fn handed(found: &Found) -> Vec<(String, cairn_compiler::manifest::Source, PathBuf)> {
+    let all = found.layout.handed().into_iter();
+    all.map(|(name, from, folder)| (name, from, folder.map_or(found.root.clone(), PathBuf::from)))
+        .collect()
 }
 
 /// The folder paths are shown from, or `otherwise`.
@@ -144,6 +162,13 @@ pub fn relative(from: &Path, to: &Path) -> String {
         out.push(part);
     }
     out.to_string_lossy().replace('\\', "/")
+}
+
+/// Every `.crn` file under the `src` of the project in `root`.
+pub fn sources_in(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    walk(&root.join("src"), &mut Vec::new(), &mut out);
+    out.into_iter().map(|(_, path)| path).collect()
 }
 
 /// Every `.crn` file under `dir`, with the folders between `dir` and it.
@@ -271,17 +296,15 @@ pub fn database_script(
     cairn_compiler::db_command::script(asked, &project, || migrations(root, &cwd, &shown))
 }
 
-/// The project whose `cairn.toml` is in `root`: its manifest, and its files in the order
-/// that numbers them.
-pub fn load(root: &Path) -> Result<Found, Broken> {
-    let root = std::fs::canonicalize(root).map_err(|e| {
-        let shown = root.display().to_string();
-        Broken::new(&shown, format!("can't read {shown}: {e}"))
-    })?;
-    let cwd = here(&root);
+/// What the folder `root` has of a project: its manifest, how a message shows that, and its
+/// files in the order that numbers them.
+fn read_folder(
+    root: &Path,
+    cwd: &Path,
+) -> Result<(Manifest, String, Vec<cairn_compiler::manifest::Found>), Broken> {
     let toml = root.join("cairn.toml");
-    let shown = relative(&cwd, &toml);
-    let text = inside::read(&root, &toml)
+    let shown = relative(cwd, &toml);
+    let text = inside::read(root, &toml)
         .map_err(|e| Broken::new(&shown, format!("can't read {shown}: {e}")))?;
     let m = read_manifest(&text, &shown)?;
     let mut found = Vec::new();
@@ -299,21 +322,249 @@ pub fn load(root: &Path) -> Result<Found, Broken> {
         let mut files = Vec::new();
         walk(&root.join(top), &mut Vec::new(), &mut files);
         for (folders, path) in files {
-            let parent = relative(&cwd, path.parent().unwrap_or(&root));
+            let parent = relative(cwd, path.parent().unwrap_or(root));
             found.push(cairn_compiler::manifest::Found {
                 folders,
-                path: relative(&cwd, &path),
+                path: relative(cwd, &path),
                 folder: parent,
                 test,
             });
         }
     }
+    Ok((m, shown, found))
+}
+
+/// The program that packages are read for: its folder, which has those that were fetched, and
+/// its lock, which says what each of them is (decision 0147).
+struct Program<'a> {
+    root: &'a Path,
+    lock: Option<Lock>,
+    /// The folders that were held to the lock already.
+    held: RefCell<Vec<PathBuf>>,
+}
+
+/// The text of the `cairn.lock` beside a project's `cairn.toml`, if it has one.
+pub fn lock_text(root: &Path) -> Result<Option<String>, Broken> {
+    let path = root.join(lock::FILE);
+    if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(Broken::new(
+            lock::FILE,
+            "`cairn.lock` is a link, and a project's files have to be inside its own folder",
+        ));
+    }
+    match inside::read(root, &path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Broken::new(
+            lock::FILE,
+            format!("can't read `cairn.lock`: {e}"),
+        )),
+    }
+}
+
+/// Every file of a package's folder, by its path from there, with its SHA-256. A link is
+/// given as something that no package was published with.
+pub fn files_in(folder: &Path) -> std::io::Result<Vec<(String, String)>> {
+    fn walk(at: &Path, under: &str, out: &mut Vec<(String, String)>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(at)? {
+            let entry = entry?;
+            let path = format!("{under}{}", entry.file_name().to_string_lossy());
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                walk(&entry.path(), &format!("{path}/"), out)?;
+            } else if kind.is_file() {
+                let bytes = std::fs::read(entry.path())?;
+                out.push((path, lock::hex(&cairn_compiler::tools::sha256(&bytes))));
+            } else {
+                out.push((path, "not a file".into()));
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    walk(folder, "", &mut out)?;
+    Ok(out)
+}
+
+/// The code of a package that was fetched, without the hashes of its files.
+fn code_in(at: &Path) -> cairn_compiler::fetching::Folder {
+    let text = |path: &Path| {
+        let bytes = inside::read_bytes(at, path).unwrap_or_default();
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let sources = sources_in(at).into_iter();
+    cairn_compiler::fetching::Folder {
+        manifest: text(&at.join("cairn.toml")),
+        files: Vec::new(),
+        sources: sources.map(|p| (relative(at, &p), text(&p))).collect(),
+    }
+}
+
+/// The folder of a package that was fetched for the program in `root`, if it is there and no
+/// link leads to it.
+pub fn fetched(root: &Path, name: &str, version: lock::Version) -> Option<PathBuf> {
+    let at = root.join(lock::folder(name, version));
+    let real = std::fs::canonicalize(&at).ok()?;
+    (real == at && at.is_dir()).then_some(at)
+}
+
+impl Program<'_> {
+    /// Where the packages that `m` names under `[dependencies]` are, for the folder `own`
+    /// whose `cairn.toml` it is.
+    fn folders_of(&self, m: &Manifest, own: &Path, shown: &str) -> Result<Vec<Used>, Broken> {
+        let ours = self.root.join(lock::FOLDER);
+        let from_registry = own.starts_with(&ours);
+        let folder = |d: &cairn_compiler::packages::Dependency| {
+            let locked = match lock::leads(d, self.lock.as_ref(), shown, from_registry)? {
+                Leads::Path(path) => {
+                    let at = std::fs::canonicalize(own.join(path)).ok();
+                    let at = at.filter(|at| at.join("cairn.toml").is_file());
+                    let at = at.map(|at| at.to_string_lossy().into_owned());
+                    return cairn_compiler::packages::leads(d, at, &own.to_string_lossy(), shown);
+                }
+                Leads::Fetched(locked) => locked,
+            };
+            let at = fetched(self.root, &locked.name, locked.version);
+            let at = at.ok_or_else(|| lock::not_here(locked))?;
+            if !self.held.borrow().contains(&at) {
+                let files = files_in(&at).map_err(|e| {
+                    Broken::new(
+                        lock::FILE,
+                        format!(
+                            "can't read {}: {e}",
+                            lock::folder(&locked.name, locked.version)
+                        ),
+                    )
+                })?;
+                lock::holds(locked, &files)?;
+                self.held.borrow_mut().push(at.clone());
+            }
+            Ok(Used {
+                line: d.clone(),
+                folder: at.to_string_lossy().into_owned(),
+            })
+        };
+        m.dependencies.iter().map(folder).collect()
+    }
+}
+
+/// The folders of the packages that the project in `root` names, and that those name. `false`
+/// where a `cairn.toml` on the way can't be read, so there may be others.
+pub fn package_folders(root: &Path) -> (Vec<PathBuf>, bool) {
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut known = true;
+    let mut next = vec![root.to_path_buf()];
+    while let Some(at) = next.pop() {
+        let toml = inside::read(&at, &at.join("cairn.toml")).ok();
+        let Some(m) = toml.and_then(|t| read_manifest(&t, "cairn.toml").ok()) else {
+            known = false;
+            continue;
+        };
+        for d in m.dependencies.iter().filter(|d| d.version.is_none()) {
+            let to = std::fs::canonicalize(at.join(&d.path)).ok();
+            let to = to.filter(|to| to != root && !out.contains(to));
+            if let Some(to) = to.filter(|to| to.join("cairn.toml").is_file()) {
+                out.push(to.clone());
+                next.push(to);
+            }
+        }
+    }
+    (out, known)
+}
+
+/// The packages that a project uses, and that they use: each folder read once.
+fn packages_of(
+    program: &Program,
+    uses: &[Used],
+    cwd: &Path,
+) -> Result<Vec<cairn_compiler::packages::Read>, Broken> {
+    let mut out: Vec<cairn_compiler::packages::Read> = Vec::new();
+    let mut next: Vec<String> = uses.iter().rev().map(|u| u.folder.clone()).collect();
+    while let Some(folder) = next.pop() {
+        if out.iter().any(|p| p.folder == folder) {
+            continue;
+        }
+        let at = Path::new(&folder);
+        let (manifest, shown, files) = read_folder(at, cwd)?;
+        let uses = program.folders_of(&manifest, at, &shown)?;
+        next.extend(uses.iter().rev().map(|u| u.folder.clone()));
+        out.push(cairn_compiler::packages::Read {
+            folder,
+            shown,
+            manifest,
+            files,
+            uses,
+        });
+    }
+    Ok(out)
+}
+
+/// The project whose `cairn.toml` is in `root`: its manifest, and its files in the order
+/// that numbers them, its packages' after its own.
+pub fn load(root: &Path) -> Result<Found, Broken> {
+    load_with(root, false)
+}
+
+/// The project as another that uses it as a package sees it (decision 0148): its own files are a
+/// package's, and the program is one that does nothing.
+pub fn load_as_used(root: &Path) -> Result<Found, Broken> {
+    load_with(root, true)
+}
+
+fn load_with(root: &Path, as_used: bool) -> Result<Found, Broken> {
+    let root = std::fs::canonicalize(root).map_err(|e| {
+        let shown = root.display().to_string();
+        Broken::new(&shown, format!("can't read {shown}: {e}"))
+    })?;
+    let cwd = here(&root);
+    let (mut m, shown, mut found) = read_folder(&root, &cwd)?;
+    // A project without packages has no lock, or one that says nothing of it.
+    let lock = match m.dependencies.is_empty() {
+        true => None,
+        false => lock_text(&root)?,
+    };
+    let read = |text: String| {
+        Lock::read(&text).map_err(|why| Broken::new(lock::FILE, format!("cairn.lock: {why}")))
+    };
+    let program = Program {
+        root: &root,
+        lock: lock.map(read).transpose()?,
+        held: RefCell::default(),
+    };
+    let uses = match as_used {
+        false => program.folders_of(&m, &root, &shown)?,
+        true => {
+            m = cairn_compiler::publishing::user_of(&m);
+            found.clear();
+            vec![Used {
+                line: m.dependencies[0].clone(),
+                folder: root.to_string_lossy().into_owned(),
+            }]
+        }
+    };
+    let packages = packages_of(&program, &uses, &cwd)?;
+    if let Some(lock) = &program.lock {
+        let ours = root.join(lock::FOLDER);
+        let fetched = packages
+            .iter()
+            .filter(|p| Path::new(&p.folder).starts_with(&ours));
+        let fetched: Vec<_> = fetched
+            .map(|p| (p.manifest.name.clone(), code_in(Path::new(&p.folder))))
+            .collect();
+        let held = cairn_compiler::fetching::as_its_code_says(lock, &fetched);
+        held.map_err(|why| Broken::new(lock::FILE, why))?;
+    }
+    let lock = program.lock;
     let layout = cairn_compiler::manifest::layout(&m, found, &shown)?;
     let layout =
         cairn_compiler::manifest::with_database(layout, &m, || migrations(&root, &cwd, &shown))?;
+    let folders = packages.iter().map(|p| PathBuf::from(&p.folder)).collect();
+    let layout = cairn_compiler::packages::join(layout, &uses, &shown, packages)?;
     Ok(Found {
         root,
         layout,
+        packages: folders,
+        lock,
         name: m.name,
         run_grant: m.run_grant,
         test_grant: m.test_grant,
@@ -322,6 +573,73 @@ pub fn load(root: &Path) -> Result<Found, Broken> {
         database: m.database,
         modules: m.modules,
     })
+}
+
+/// One of a project's packages, as a list for people and agents has it (decision 0147): which
+/// one it is, what its lines in `cairn.toml` let it do, and what its code asks for, which the
+/// lock has.
+pub struct InUse {
+    pub name: String,
+    /// The version of one from the registry; the folder, as the line has it, of any other.
+    pub version: Option<String>,
+    pub folder: String,
+    /// Whether the project's own `cairn.toml` names it.
+    pub direct: bool,
+    pub uses: Vec<String>,
+    pub modules: Vec<String>,
+    pub asks: Vec<String>,
+}
+
+pub fn in_use(found: &Found) -> Vec<InUse> {
+    let each = found.layout.packages.iter().zip(&found.packages);
+    let ours = found.root.join(lock::FOLDER);
+    let mut all: Vec<InUse> = each
+        .map(|(p, at)| {
+            let locked = found.lock.as_ref().and_then(|l| l.get(&p.name));
+            let locked = locked.filter(|_| at.starts_with(&ours));
+            // The program's own line is what holds it. Without one, those of the packages that
+            // use it add up, and each of those is held to a line itself.
+            let direct = p.line_of(0).is_some();
+            let of = |list: &dyn Fn(&cairn_compiler::project::Need) -> &Vec<String>| {
+                let mut all: Vec<String> = Vec::new();
+                let lines = p.needed_by.iter().filter(|n| !direct || n.by == 0);
+                for one in lines.flat_map(list) {
+                    if !all.contains(one) {
+                        all.push(one.clone());
+                    }
+                }
+                all
+            };
+            InUse {
+                name: p.name.clone(),
+                version: locked.map(|l| l.version.to_string()),
+                folder: relative(&found.root, at),
+                direct,
+                uses: of(&|n| &n.uses),
+                modules: of(&|n| &n.modules),
+                asks: locked.map_or(Vec::new(), |l| l.uses.clone()),
+            }
+        })
+        .collect();
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    all
+}
+
+impl InUse {
+    pub fn to_json(&self) -> cairn_compiler::json::Value {
+        use cairn_compiler::json::Value;
+        let list = |all: &[String]| Value::Arr(all.iter().map(|a| a.as_str().into()).collect());
+        let version = self.version.as_deref().map_or(Value::Null, Value::from);
+        cairn_compiler::json::obj([
+            ("name", self.name.as_str().into()),
+            ("version", version),
+            ("folder", self.folder.as_str().into()),
+            ("direct", self.direct.into()),
+            ("uses", list(&self.uses)),
+            ("modules", list(&self.modules)),
+            ("asks", list(&self.asks)),
+        ])
+    }
 }
 
 /// What the project's namespaces offer, as declarations without bodies (decision 0040):
@@ -336,13 +654,26 @@ pub fn interface_text(
     server_text: bool,
     read: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String, String> {
+    interface_of(found, 0, under, public_only, server_text, read)
+}
+
+/// The same for what package number `package` of the project's offers, or 0 for the project.
+pub fn interface_of(
+    found: &Found,
+    package: usize,
+    under: &[PathBuf],
+    public_only: bool,
+    server_text: bool,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, String> {
     let wanted: Vec<PathBuf> = under
         .iter()
         .map(|p| std::fs::canonicalize(p).map_err(|e| format!("can't read {}: {e}", p.display())))
         .collect::<Result<_, _>>()?;
     let mut spaces: std::collections::BTreeMap<&str, String> = Default::default();
     let mut any = false;
-    for m in &found.layout.members {
+    let members = found.layout.members.iter();
+    for m in members.filter(|m| m.package == package) {
         if m.role != Role::Source {
             continue;
         }

@@ -1,0 +1,13 @@
+[Js("area", module: "shapes")]
+extern string Find(int n) uses Clock;
+
+public string Area(int n) uses Clock => Find(n);
+
+[Js("Box", module: "shapes")]
+extern class Box {
+    [Js(new: true)]
+    static extern Box Make(int n) uses Ffi;
+    extern string side() uses Ffi;
+}
+
+public string Side(int n) uses Ffi => Box.Make(n).side();

@@ -1,0 +1,5 @@
+[package]
+name = "slugs"
+
+[dependencies]
+words = { path = "../words" }

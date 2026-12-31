@@ -1,0 +1,49 @@
+error[C0246]: `Dot.Secret` is the package `shapes`'s own
+  --> src/main.crn:4:22
+   |
+ 4 | Console.Print(Dot(1).Secret());
+   |                      ^^^^^^ it isn't `public`
+   = note: what a package doesn't call `public`, only its own files can use
+
+error[C0246]: `Hidden` is the package `shapes`'s own
+  --> src/main.crn:5:15
+   |
+ 5 | Console.Print(Hidden(1));
+   |               ^^^^^^ it isn't `public`
+   = note: what a package doesn't call `public`, only its own files can use
+
+error[C0246]: `Hidden` is the package `shapes`'s own
+  --> src/main.crn:6:15
+   |
+ 6 | Console.Print(Shapes.Hidden(1));
+   |               ^^^^^^^^^^^^^ it isn't `public`
+   = note: what a package doesn't call `public`, only its own files can use
+
+error[C0246]: `Counter's constructor` is the package `shapes`'s own
+  --> src/main.crn:7:9
+   |
+ 7 | let c = Counter();
+   |         ^^^^^^^ it isn't `public`
+   = note: what a package doesn't call `public`, only its own files can use
+
+error[C0246]: `Counter.Now` is the package `shapes`'s own
+  --> src/main.crn:9:17
+   |
+ 9 | Console.Print(d.Now());
+   |                 ^^^ it isn't `public`
+   = note: what a package doesn't call `public`, only its own files can use
+
+error[C0246]: `Inner` is the package `shapes`'s own
+  --> src/main.crn:10:9
+   |
+10 | let i = Inner(1);
+   |         ^^^^^ it isn't `public`
+   = note: what a package doesn't call `public`, only its own files can use
+
+error[C0203]: `string` has no member `Loud`
+  --> src/main.crn:11:19
+   |
+11 | Console.Print("a".Loud());
+   |                   ^^^^ not in the standard library
+
+Checked 1 file: 7 errors.

@@ -1,0 +1,6 @@
+[package]
+name = "site"
+
+[dependencies]
+shapes = { path = "packages/shapes" }
+show = { path = "packages/show" }

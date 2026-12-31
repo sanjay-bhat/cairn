@@ -1,0 +1,58 @@
+using Deep;
+using Std.Env;
+using Std.Fs;
+using Std.Http;
+
+public async Result<string, HttpError> Ask(string url) uses Net {
+    let r = await Http.Get(url)?;
+    return Ok(r.Text());
+}
+
+public async Result<string, HttpError> ByLambda(string url) uses Net {
+    let ask = () => Http.Get(url);
+    let r = await ask()?;
+    return Ok(r.Text());
+}
+
+public async Result<string, HttpError> ByValue(string url) uses Net {
+    let ask = Ask;
+    return await ask(url);
+}
+
+public async Result<string, HttpError> ByTask(string url) uses Net {
+    let first = Http.Get(url);
+    let second = Http.Get(url);
+    let _ = await first;
+    let r = await second?;
+    return Ok(r.Text());
+}
+
+public interface IAsk {
+    async Result<string, HttpError> Go() uses Net;
+}
+
+public class Asker : IAsk {
+    string url;
+
+    public Asker(string url) {
+        this.url = url;
+    }
+
+    public async Result<string, HttpError> Go() uses Net => await Ask(url);
+}
+
+// What `deep` may reach is what both lines say.
+public async Result<string, HttpError> Further(string url) uses Net => await Dig(url);
+
+public Result<string, EnvError> Setting(string name) uses Env => Env.Get(name);
+
+public async Result<string, FsError> Read(string path) uses Fs.Read => await Fs.ReadText(path);
+
+public async Result<int, FsError> Count(string path) uses Fs.Read {
+    var n = 0;
+    await foreach (line in Fs.Lines(path)) {
+        let _ = line?;
+        n += 1;
+    }
+    return Ok(n);
+}

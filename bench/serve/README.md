@@ -38,7 +38,22 @@ Decision 0064 left its shape to be settled when it was built. It is:
 
 ## What was measured
 
-14 December 2026, on a MacBook Pro (Intel Core i9-9980HK, 16 threads, macOS with Low Power Mode on, as it was for the earlier measurements), Node 24.20.0, rustc 1.100.0, without `wasm-opt`: [results/2026-12-14.json](results/2026-12-14.json). It is the first against TypeScript compiled to JavaScript first, and the first after an independent review's fixes ("Then the review", below). The one of 13 December, late in the evening, [results/2026-12-13c.json](results/2026-12-13c.json), was recorded as the first inside both bars, after a function value awaited where it is called became a plain call ("Then the memory", below): it was, against TypeScript run from its source, which is what every record before 14 December measured against. The one earlier that evening, [results/2026-12-13b.json](results/2026-12-13b.json), was the first inside the bar on time, after the work below on reading JSON and on the path to a handler. The one of that morning, [results/2026-12-13.json](results/2026-12-13.json), was the first with Cairn started as `cairn run` starts it, the engine's young generation capped (decision 0079). The two of 12 December ran uncapped: [results/2026-12-12b.json](results/2026-12-12b.json), after the first one's causes were worked on, and [results/2026-12-12.json](results/2026-12-12.json), the first.
+**The newest: 30 December 2026**, on the same MacBook Pro, with macOS's Low Power Mode off, Node 24.20.0, rustc 1.100.0, without `wasm-opt`: [results/2026-12-30.json](results/2026-12-30.json).
+
+| | Half under | 99% under | Slowest | Peak memory | At rest | Processor | Can do |
+|---|---|---|---|---|---|---|---|
+| Cairn | 0.40 ms | **0.69 ms** | 5.33 ms | **94 MB** | 54 MB | 19% | 6,203 a second |
+| TypeScript, compiled first (the bar) | 0.34 ms | 0.53 ms | 64.43 ms | 71 MB | 50 MB | 14% | 11,238 a second |
+| TypeScript, run from its source | 0.34 ms | 0.50 ms | 0.93 ms | 99 MB | 76 MB | 13% | 11,157 a second |
+| Rust | 0.27 ms | 0.43 ms | 0.69 ms | 3 MB | 1 MB | 7% | 24,021 a second |
+
+**Both halves are over the bar:** 1.30 times TypeScript's slowest 1% against 1.25, and 1.31 times its memory against once. Memory by the middle round is 1.38 times, and a second run that evening gave 1.39. [Decision 0149](../../docs/decisions/0149-the-servers-memory.md) says what the memory is and why it stays: the engine's own compilers needed it for some milliseconds, and the process keeps it. It also has the figures from one of GitHub's Linux machines, 1.21 times on memory and 1.72 on the slowest 1%.
+
+This record and the one below aren't a before and an after. The server of 14 December, built again and loaded the same evening as today's, held 87 and 90 MB, and today's 88 to 89.
+
+### 14 December 2026
+
+On a MacBook Pro (Intel Core i9-9980HK, 16 threads, macOS with Low Power Mode on, as it was for the earlier measurements), Node 24.20.0, rustc 1.100.0, without `wasm-opt`: [results/2026-12-14.json](results/2026-12-14.json). It is the first against TypeScript compiled to JavaScript first, and the first after an independent review's fixes ("Then the review", below). The one of 13 December, late in the evening, [results/2026-12-13c.json](results/2026-12-13c.json), was recorded as the first inside both bars, after a function value awaited where it is called became a plain call ("Then the memory", below): it was, against TypeScript run from its source, which is what every record before 14 December measured against. The one earlier that evening, [results/2026-12-13b.json](results/2026-12-13b.json), was the first inside the bar on time, after the work below on reading JSON and on the path to a handler. The one of that morning, [results/2026-12-13.json](results/2026-12-13.json), was the first with Cairn started as `cairn run` starts it, the engine's young generation capped (decision 0079). The two of 12 December ran uncapped: [results/2026-12-12b.json](results/2026-12-12b.json), after the first one's causes were worked on, and [results/2026-12-12.json](results/2026-12-12.json), the first.
 
 | | Half under | 99% under | Slowest | Peak memory | At rest | Processor | Can do |
 |---|---|---|---|---|---|---|---|
@@ -72,7 +87,7 @@ What ships: Cairn 133 KB (a module of 23.9 KB and a loader of 109 KB, 2 KB more 
 
 ## Against the bar
 
-**The time is inside the bar and the memory is not.** The bar was set on 12 December 2026 (decision 0079) as TypeScript's on the same engine, and since 14 December that TypeScript is the one compiled to JavaScript first (decision 0080).
+**On 14 December the time was inside the bar and the memory was not.** The bar was set on 12 December 2026 (decision 0079) as TypeScript's on the same engine, and since 14 December that TypeScript is the one compiled to JavaScript first (decision 0080).
 
 - **The slowest 1%: 1.22× TypeScript's**, against a bar of 1.25×. That is 0.59 ms against 0.49. Against TypeScript run from its source, which was the comparison until 14 December, it is the same 1.22×; on 13 December it was 0.57 (1.17×), earlier that evening 0.59 (1.22×), that morning 0.67 (1.38×), uncapped 0.70 (1.43×), and in the first measurement 0.81 against 0.48.
 - **Peak memory: 1.25× TypeScript's**, against a bar of no more than its: 84.2 MB against 67.1. Against TypeScript run from its source it is 0.91× (84.2 against 93.0), and that is the comparison under which the record of 13 December called it met, at 0.90×. About 25 MB of the from-source figure is Node's type stripper, loaded to run a `.ts` file and kept for as long as the process runs; no deployed service carries it. Under load Cairn grows by 31 MB from rest and compiled TypeScript by 18. The cap on the young generation no longer decides anything at this load: Cairn held 81.2 MB without it and 81.8 with it, and TypeScript 67 either way (20-second runs on 14 December). **The maintainer put closing this gap off to Phase 8** (14 December 2026), when the rest of the working parts are in.

@@ -1,0 +1,1 @@
+error[C0315]: cairn.toml: `one` in `[dependencies]` leads to a package that calls itself `uno`: write that name

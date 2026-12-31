@@ -4,6 +4,7 @@
 
 import { closeSync, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { contents, folderOf } from "./registry.mjs";
 
 // Whether `child` is inside the folder `parent`, on any platform: on Windows a path's
 // separator is `\\`, and a test against `/` said no to every project (research N, item 3).
@@ -120,10 +121,106 @@ export function walk(dir, folders = [], found = []) {
 // A project as the compiler is given it: its manifest and every file of it, each path as
 // `show` writes it.
 export function project(root, show) {
+  const manifest = readManifest(root, show);
+  return { ...sources(root, manifest, show), migrations: migrations(root, manifest, show) };
+}
+
+// The same with the packages it uses, and those that they use (decision 0145), each folder read
+// once: what `[dependencies]` says is the compiler's to read.
+export async function projectWhole(root, show, compiler) {
+  const own = project(root, show);
+  const folder = realPath(root);
+  const packages = [];
+  const next = [];
+  // What was fetched from npm's registry is in the program's own folder, as its lock says.
+  if (own.manifest.includes("dependencies")) own.cairnLock = lockOf(root) ?? undefined;
+  const fetched = new Map();
+  const leads = async (p, at) => {
+    p.folder = at;
+    p.uses = [];
+    if (!p.manifest.includes("dependencies")) return p;
+    const { packages: named } = await compiler.request({ command: "pins", project: { manifest: p.manifest, shown: p.shown, cairnLock: own.cairnLock, fetched: p.fetched !== undefined } });
+    for (const one of named ?? []) {
+      let to = null;
+      if (one?.path !== undefined) {
+        const path = resolve(at, one.path);
+        if (existsSync(join(path, "cairn.toml"))) to = realPath(path);
+      } else if (one) {
+        to = folderOf(folder, one.name, one.version);
+        if (to !== null) fetched.set(to, one);
+      }
+      p.uses.push(to);
+    }
+    next.unshift(...p.uses.filter((to) => to !== null));
+    return p;
+  };
+  await leads(own, folder);
+  for (let at; (at = next.shift()) !== undefined; ) {
+    // The project itself is read again where a package leads back to it: a circle, which the
+    // compiler says.
+    if (packages.some((p) => p.folder === at)) continue;
+    const of = fetched.get(at);
+    const one = sources(at, readManifest(at, show), show);
+    if (of) one.fetched = { name: of.name, files: contents(at).files };
+    packages.push(await leads(one, at));
+  }
+  return Object.assign(own, { packages });
+}
+
+// The program's `cairn.toml`, and that of every package which is a folder, whoever names it.
+export async function manifests(root, show, compiler) {
+  const manifest = readManifest(root, show);
+  const { folders } = await packageFolders(root, compiler);
+  return { manifest, shown: show(join(root, "cairn.toml")), folders: folders.map((at) => [show(join(at, "cairn.toml")), readManifest(at, show)]) };
+}
+
+// The text of the `cairn.lock` beside a project's `cairn.toml` (decision 0147), or null.
+export function lockOf(root) {
+  const path = join(root, "cairn.lock");
+  const there = lstatSync(path, { throwIfNoEntry: false });
+  if (!there) return null;
+  if (there.isSymbolicLink()) throw broken("cairn.lock", "`cairn.lock` is a link, and a project's files have to be inside its own folder");
+  try {
+    return readInside(root, path);
+  } catch (e) {
+    throw broken("cairn.lock", `can't read \`cairn.lock\`: ${e.message}`);
+  }
+}
+
+// The folders of the packages that the project in `root` names, and that those name. `known` is
+// false where a `cairn.toml` on the way can't be read, so there may be others.
+export async function packageFolders(root, compiler) {
+  const own = realPath(root);
+  const folders = [];
+  let known = true;
+  const next = [own];
+  for (let at; (at = next.pop()) !== undefined; ) {
+    let named;
+    try {
+      const manifest = readInside(at, join(at, "cairn.toml"));
+      const said = await compiler.request({ command: "pins", project: { manifest, shown: "cairn.toml" } });
+      named = said.ok ? said.packages : undefined;
+    } catch {}
+    if (named === undefined) known = false;
+    for (const one of named ?? []) {
+      if (one?.path === undefined) continue;
+      const to = resolve(at, one.path);
+      if (!existsSync(join(to, "cairn.toml"))) continue;
+      const folder = realPath(to);
+      if (folder === own || folders.includes(folder)) continue;
+      folders.push(folder);
+      next.push(folder);
+    }
+  }
+  return { folders, known };
+}
+
+// A folder's `cairn.toml`, and the files under its `src` and `tests`.
+function sources(root, manifest, show) {
   for (const top of ["src", "tests"]) {
     if (existsSync(join(root, top)) && lstatSync(join(root, top)).isSymbolicLink()) {
-      const manifest = show(join(root, "cairn.toml"));
-      throw broken(manifest, `${manifest}: \`${top}\` is a link, and a project's files have to be inside its own folder`);
+      const shown = show(join(root, "cairn.toml"));
+      throw broken(shown, `${shown}: \`${top}\` is a link, and a project's files have to be inside its own folder`);
     }
   }
   const files = [];
@@ -132,8 +229,7 @@ export function project(root, show) {
       files.push({ folders: f.folders, path: show(f.path), folder: show(dirname(f.path)), test, text: readInside(root, f.path) });
     }
   }
-  const manifest = readManifest(root, show);
-  return { manifest, shown: show(join(root, "cairn.toml")), files, migrations: migrations(root, manifest, show) };
+  return { manifest, shown: show(join(root, "cairn.toml")), files };
 }
 
 // A project as `cairn db migrate` needs it: its programs may be half written, so of its files

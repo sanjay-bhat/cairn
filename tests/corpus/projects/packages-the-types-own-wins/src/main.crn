@@ -1,0 +1,12 @@
+using Show;
+using Std.Json;
+
+// The library's type says nothing of how it compares, and a program may.
+extend JsonError : Comparable<JsonError> {
+    public int CompareTo(JsonError other) => this.Path.CompareTo(other.Path);
+}
+Console.Print(Theirs(Shapes.Dot(1)));
+Console.Print(Shapes.Dot(1).Show());
+var all = [JsonError("b", "", ""), JsonError("a", "", "")];
+all.Sort();
+Console.Print(all.Select(e => e.Path));

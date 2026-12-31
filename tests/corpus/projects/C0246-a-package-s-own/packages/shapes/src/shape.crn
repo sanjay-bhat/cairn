@@ -1,0 +1,15 @@
+public record Dot(int X) {
+    public int Twice() => Hidden(X) * 2;
+    int Secret() => X;
+}
+public class Counter {
+    int n;
+    Counter() { this.n = 0; }
+    public static Counter From() => Counter();
+    int Now() => n;
+}
+int Hidden(int x) => x;
+record Inner(int X);
+extend string {
+    string Loud() => this + "!";
+}

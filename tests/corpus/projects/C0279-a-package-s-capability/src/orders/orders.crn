@@ -1,0 +1,2 @@
+// A capability that its package keeps to itself.
+public int Orders() uses Pay.Inside => 3;

@@ -1,0 +1,7 @@
+using Shapes;
+
+// Written before `Dot` had a `Show` of its own.
+extend Dot {
+    public string Show() => "added";
+}
+public string Theirs(Dot d) => d.Show();

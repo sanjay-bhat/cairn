@@ -125,6 +125,13 @@ assert.ok(mods.includes("**New JavaScript modules** (each can do whatever the ho
 assert.ok(mods.includes("- `burst`: the npm package `fake-burst@1.2.4`"), mods);
 assert.ok(mods.includes("- `shapes`: the file `./js/shapes.mjs`"), mods);
 assert.ok(!summary(".", pinnedBase, pinnedBase, { diagnostics: [] }).includes("New JavaScript modules"));
+// Cairn packages: which came, which moved, and what one may do now that it didn't.
+const use = (name, version, uses = [], more = {}) => ({ name, version, folder: `.cairn/packages/${name}@${version}`, direct: true, uses, modules: [], asks: [], ...more });
+const usedBase = { ...head, packages: [use("slugs", "1.0.0"), use("pay", "1.0.0", ["Net(a.example)"]), use("old", "1.0.0")] };
+const usedHead = { ...head, packages: [use("slugs", "1.1.0"), use("pay", "1.0.0", ["Net(a.example)", "Env(KEY)"]), use("new", "2.0.0", [], { direct: false }), use("mine", null, ["Clock"], { folder: "../mi`ne", modules: ["./js/a.mjs"] })] };
+const used = summary(".", usedBase, usedHead, { diagnostics: [] });
+for (const line of ["- `slugs@1.0.0` is now `slugs@1.1.0`\n", "- `pay@1.0.0`, **now also allowed** `Env(KEY)`\n", "- new: `new@2.0.0`, which another package uses, allowed nothing\n", "- new: `mine` in `../mi ne`, allowed `Clock`, `./js/a.mjs`\n", "- gone: `old@1.0.0`\n"]) assert.ok(used.includes(line), `${line}\n${used}`);
+assert.ok(!summary(".", usedHead, usedHead, { diagnostics: [] }).includes("**Packages**"));
 for (const line of mods.split("\n").filter((l) => l.includes("@evil"))) {
   const outside = line.split("`").filter((_, i) => i % 2 === 0).join("");
   assert.ok(!/@/.test(outside), `outside a code span: ${line}`);

@@ -103,6 +103,8 @@ struct ProjectState {
     consts: Option<(u64, Arc<crate::check::consts::Consts>)>,
     /// The project's declarations collected, and the edit count they were collected at.
     collected: Option<(u64, Arc<crate::check::Collected>)>,
+    /// The same as each kind of file sees it, where there are packages (decision 0145).
+    sights: HashMap<crate::project::Sight, (u64, Arc<crate::check::Collected>)>,
     /// Each file as the editor queries read it, and the edit count it was made at: a
     /// question about a name asks every file that writes it, and making a view copies
     /// the project's declarations.
@@ -326,6 +328,28 @@ impl Database {
         collected
     }
 
+    /// The project's declarations as its file number `i` sees them (decision 0145): the same as
+    /// any other's, unless there are packages.
+    fn collected_for(&self, st: &mut ProjectState, i: usize) -> Arc<crate::check::Collected> {
+        let whole = self.collected(st);
+        let at = crate::diag::Span::at(file_base(i));
+        let Some(sight) = st.names.sight(at).filter(|_| st.names.has_packages()) else {
+            return whole;
+        };
+        if let Some((at, kept)) = st.sights.get(sight) {
+            if *at == st.generation {
+                return kept.clone();
+            }
+        }
+        let sight = sight.clone();
+        let seen = Arc::new(whole.seen_from(&sight, &st.names));
+        // Those of an edit ago are of no use any more.
+        let now = st.generation;
+        st.sights.retain(|_, (at, _)| *at == now);
+        st.sights.insert(sight, (now, seen.clone()));
+        seen
+    }
+
     /// The check of the project's file number `i`.
     fn member_analysis(&self, st: &mut ProjectState, i: usize) -> Arc<Analysis> {
         self.refresh(st);
@@ -337,7 +361,7 @@ impl Database {
             }
         }
         self.counters.checks.fetch_add(1, Ordering::Relaxed);
-        let collected = self.collected(st);
+        let collected = self.collected_for(st, i);
         let seen = st.seen[i].as_ref().expect("refreshed");
         let layout = self.layout.as_ref().expect("a project");
         let within = Within {
@@ -448,6 +472,7 @@ impl Database {
 
     /// A diagnostic as it is handed out: its places are places in its file's own text.
     fn local(mut d: Diagnostic) -> Diagnostic {
+        crate::check::as_written(&mut d);
         d.span = d.span.local();
         for fix in &mut d.fixes {
             for edit in &mut fix.edits {
@@ -510,6 +535,12 @@ impl Database {
             diags.extend(analysis.diags.iter().cloned());
             diags.extend(kept);
             diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
+            // A module runs by being handed over, so a build that a check would refuse for a
+            // package's JavaScript is the package's JavaScript run (decision 0146).
+            if layout.members[i].package != 0 {
+                let path = &layout.members[i].path;
+                diags.extend(self.unlisted_modules(path, &seen.parsed.file));
+            }
             let stops = |d: &Diagnostic| d.is_error() && !but.contains(&d.code);
             if diags.iter().any(stops) {
                 let local = diags.into_iter().map(Self::local).collect();
@@ -648,7 +679,7 @@ impl Database {
             crate::check::habits::settle(&mut diags, &analysis.doubts);
             diags.extend(analysis.diags.iter().cloned());
             diags.extend(kept);
-            diags.extend(self.unlisted_modules(&parsed.file));
+            diags.extend(self.unlisted_modules(path, &parsed.file));
             diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
             drop(st);
             // Outside the compiler a place is a place in the file's own text.
@@ -728,6 +759,25 @@ impl Database {
             list.sort_by_key(|d| d.span.start);
         }
         out
+    }
+
+    /// What stops a build in the files of the project's packages, by path. A package's
+    /// warnings are for whoever keeps it.
+    pub fn broken_packages(&self) -> Vec<(String, Vec<Diagnostic>)> {
+        let theirs = self.layout.iter().flat_map(|l| &l.members);
+        let theirs = theirs.filter(|m| m.package != 0).map(|m| m.path.clone());
+        let theirs: Vec<String> = theirs.collect();
+        if theirs.is_empty() {
+            return Vec::new();
+        }
+        let mut refused = self.unbuildable(&theirs);
+        let broken = theirs.into_iter().map(|path| {
+            let mut diags = self.diagnostics(&path).to_vec();
+            diags.retain(Diagnostic::is_error);
+            diags.extend(refused.remove(&path).into_iter().flatten());
+            (path, diags)
+        });
+        broken.filter(|(_, diags)| !diags.is_empty()).collect()
     }
 
     /// The file's declarations as text (`cairn check --emit outline`).
@@ -875,9 +925,20 @@ impl Database {
     /// C0276 for each `extern` in `file` that names a JavaScript module the project's
     /// `cairn.toml` doesn't list (decision 0063): a new JavaScript dependency is a line in a
     /// reviewed file before it is a call.
-    fn unlisted_modules(&self, file: &crate::syntax::ast::File) -> Vec<Diagnostic> {
+    ///
+    /// In a package's file, what its own `cairn.toml` lists, and the program's line for the
+    /// package has to allow the module too (decision 0146).
+    fn unlisted_modules(&self, path: &str, file: &crate::syntax::ast::File) -> Vec<Diagnostic> {
         use crate::syntax::ast::{ItemKind, TopDecl};
-        let Some(listed) = self.layout.as_ref().and_then(|l| l.modules.as_ref()) else {
+        let Some(layout) = self.layout.as_ref() else {
+            return Vec::new();
+        };
+        let member = layout.members.iter().find(|m| m.path == path);
+        let package = member.map_or(0, |m| m.package);
+        if let Some(of) = package.checked_sub(1).and_then(|k| layout.packages.get(k)) {
+            return packages_modules(layout, package, of, file);
+        }
+        let Some(listed) = layout.modules.as_ref() else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -902,7 +963,7 @@ impl Database {
             let Some(m) = m else { continue };
             // A server's tools, which a code-mode runner hands over (decision 0093): no file
             // or package is behind them, so there is nothing to list.
-            if listed.contains(&m) || crate::tools::is_tools_module(&m) {
+            if listed.iter().any(|(n, _)| *n == m) || crate::tools::is_tools_module(&m) {
                 continue;
             }
             let at = item
@@ -1385,6 +1446,12 @@ impl Database {
                     p.path
                 ));
             }
+            if layout.is_a_packages(&p.path) {
+                return Err(format!(
+                    "`{old}` is in a package this project uses too, in {}, and a rename changes only the project's own files",
+                    p.path
+                ));
+            }
             match by_file.iter_mut().find(|(f, _)| *f == p.path) {
                 Some((_, edits)) => edits.push((p.span, new_name.to_string())),
                 None => by_file.push((p.path, vec![(p.span, new_name.to_string())])),
@@ -1464,6 +1531,67 @@ impl Database {
         }
         Ok(by_file)
     }
+}
+
+/// The bindings in `file`, one of the package `of`'s, that name JavaScript which the program
+/// doesn't allow it (decision 0146). One of the host's globals declares `Ffi` (C0273), which
+/// whoever calls it is told of.
+fn packages_modules(
+    layout: &crate::project::Layout,
+    package: usize,
+    of: &crate::project::Package,
+    file: &crate::syntax::ast::File,
+) -> Vec<Diagnostic> {
+    use crate::check::externs;
+    use crate::syntax::ast::{ItemKind, TopDecl};
+    let line = of.line_of(0);
+    let mut out = Vec::new();
+    for d in &file.decls {
+        let TopDecl::Item(item) = d else { continue };
+        let (name, module) = match &item.kind {
+            ItemKind::Extern(f) => match externs::read(&item.attrs, f, &mut Vec::new()) {
+                Some(x) => (&f.name, x.module),
+                None => continue,
+            },
+            ItemKind::Class(c) if c.is_extern => {
+                let x = externs::read_host(&item.attrs, &mut Vec::new());
+                (&c.name, x.module)
+            }
+            _ => continue,
+        };
+        let Some(m) = module else { continue };
+        let short = crate::project::short(&name.name);
+        let at = item.attrs.iter().find(|a| a.path.to_string() == "Js");
+        let at = at.map_or(name.span, |a| a.span);
+        let Some((_, from)) = of.modules.iter().find(|(n, _)| *n == m) else {
+            out.push(
+                Diagnostic::error("C0276", format!("`{short}` binds the JavaScript module `{m}`, which the `cairn.toml` of the package `{}` doesn't list", of.name), at)
+                    .with_label("not in its `[modules]`"),
+            );
+            continue;
+        };
+        let from = from.specifier();
+        if line.is_some_and(|l| l.modules.iter().any(|m| m == from)) {
+            if layout.module_in(package, &m).is_none() {
+                out.push(
+                    Diagnostic::error("C0276", format!("`{short}` binds the npm package `{from}`, which the program's `cairn.toml` doesn't list"), at)
+                        .with_label("not in the program's `[modules]`")
+                        .with_note(format!("npm installs one `{from}` for the whole program, so the program says which: `\"{from}\" = {{ npm = \"{from}\", version = \"...\", integrity = \"sha512-...\" }}` under `[modules]`, as its `package-lock.json` has them")),
+                );
+            }
+            continue;
+        }
+        let place = match line {
+            Some(l) => format!("to its line in {}", l.shown),
+            None => "to a line for it in the program's own `cairn.toml`".to_string(),
+        };
+        out.push(
+            Diagnostic::error("C0329", format!("`{short}` binds the JavaScript in `{from}`, and nothing allows the package `{}` that", of.name), at)
+                .with_label("JavaScript that isn't allowed")
+                .with_note(format!("JavaScript can do whatever it likes, so the program allows a package's by its name. If you trust this, add `modules = [\"{from}\"]` {place}")),
+        );
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1612,8 +1740,10 @@ mod tests {
                     path: path.to_string(),
                     namespace: namespace.to_string(),
                     role: *role,
+                    package: 0,
                 })
                 .collect(),
+            packages: Vec::new(),
         });
         for (path, _, _, text) in files {
             db.set_file(path, *text);

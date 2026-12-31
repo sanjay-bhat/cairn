@@ -1,0 +1,8 @@
+[package]
+name = "shop"
+
+[dependencies]
+pay = { path = "packages/pay", uses = ["Net(localhost:1)", "Env(PAY_REGION)", "Fs.Read(./data)"] }
+
+[run]
+grant = ["Net(localhost:*)", "Env(PAY_REGION)", "Env(SHOP_NAME)", "Fs.Read(./data)", "Fs.Read(./books)"]

@@ -1,0 +1,5 @@
+extend string {
+    public string Slug() => this.Replace(" ", "_");
+}
+
+public string Link(string title) => $"https://acme.example/{title.Slug()}";

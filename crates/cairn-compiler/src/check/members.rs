@@ -695,6 +695,10 @@ impl Checker<'_> {
             name.span,
         )
         .with_label("not in the standard library");
+        let added = self.syms.ext(base);
+        if let Some(d) = added.and_then(|def| self.unopened(def, name, &d)) {
+            return d;
+        }
         self.instead(base, name, d)
     }
 

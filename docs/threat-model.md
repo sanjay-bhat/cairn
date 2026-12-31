@@ -145,6 +145,23 @@ What isn't claimed:
 - **JavaScript that the program binds.** One that says `uses Fs` reads what it likes, as in v0.1, and a folder's grant lets it run. Only `Std.Fs` is held to the folder. What that JavaScript imports without a path, through `package.json`, or by one it puts together as it runs, isn't known to be the program's either. The host looks for paths written out in it, and is no reader of JavaScript: grant a folder that holds only data. Nor is what a host hands over from its own code, unless the host lists it (`files.program`).
 - **Who may read what a program writes.** A new file has the permissions the system gives one. A file written over keeps its mode, and loses an access list.
 
+## A program with packages
+
+What a package may do is its line in `cairn.toml` ([chapter 3](../spec/03-permissions.md#packages)), and how it arrives is [chapter 6](../spec/06-modules-and-packages.md#packages-from-the-registry). The adversary is whoever wrote the package, or whoever took over their account.
+
+- **A package does nothing that its line doesn't allow,** in the program that uses it: not when it is compiled, not through a task, a stream, an interface or a function that it hands you, and not through another package. A name in the line (a host, a setting, a model, a folder) holds it while the program runs.
+- **Nothing of a package runs when it is fetched, checked or built.** Its tests and evals run only where its folder is named, `cairn test packages/slugs`, and then with what its own `cairn.toml` grants them. So don't name the folder of one you haven't read.
+- **A package that was fetched is the one the lock names,** to the byte, whenever the project is read. Someone who can change both `cairn.lock` and the files can change your sources too.
+- **A new version that asks for more is refused,** and one from this week isn't taken, unless you name what you want.
+- **What a package says is text from outside:** its doc comments, its names, its messages. `cairn init --agent` puts only its name, its version and its line into an agent's notes.
+
+What isn't claimed:
+
+- **That a package does what its name says.** One that may do nothing can still loop for ever, stop the program, print, or give a wrong answer.
+- **That an update is good because it asks for nothing new.** One that may reach a host can send that host something else tomorrow.
+- **JavaScript.** What `modules` allows can do whatever the host can.
+- **What you hand it.** A function of yours that a package calls does what you may do.
+
 ## A program with a database
 
 What `Std.Db` holds a program to is in [chapter 8](../spec/08-databases.md#permissions) and [decision 0113](decisions/0113-sqlite-first-and-smaller.md). The adversary is whoever sends the program its values, a model included, and the program itself where its grant is `Db.Read`.

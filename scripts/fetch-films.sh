@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO=https://github.com/sanjay-bhat/film_recommendation_engine_cairn.git
-COMMIT=183d907fcdc39b428b3a1f051f6f9ffa15ed6f9a
+COMMIT=6fa45a00c193b52b168f8b3c6427f452adb23240
 at=apps/films
 
 # A hook is started with these set to this repository, and every git below would go to it.

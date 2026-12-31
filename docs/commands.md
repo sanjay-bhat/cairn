@@ -46,9 +46,25 @@ A script that runs it at night should mind the 1. It is the only one who will.
 - **1** when the project has an error, or no `[database]`, or Node is too old.
 - **2** when it was asked wrongly.
 
+## `cairn add`, `update`, `remove` and `fetch`
+
+- **0** when `cairn.toml`, `cairn.lock` and the packages' files are as was asked. `cairn update` with no name also ends with 0 when it left a package as it was because the new version asks for more, and says which.
+- **1** when it can't be done: no such package or version, one that isn't Cairn's, one that is younger than the week, two lines that no version fits, a version you asked for by its package's name that wants more than its line allows, an archive that isn't what the registry said, two packages that can't be in one program, no answer from the registry, no Node. Nothing is changed then: neither file, and what was fetched in vain is taken away again.
+- **2** when it was asked wrongly.
+
+`cairn fetch` is the one for CI. It gets what `cairn.lock` names and never writes to it ([chapter 6](../spec/06-modules-and-packages.md#packages-from-the-registry)).
+
+## `cairn publish`
+
+- **0** when the package is out, or with `--dry-run` when it could be.
+- **1** when something is in the way: a line missing in `cairn.toml`, an error, a failed test, a version that is out already or that says less than what changed, no answer from the registry, a no to its question or nobody there to answer it, or npm refusing it. Nothing is out then.
+- **2** when it was asked wrongly.
+
+A script says `--yes` ([how](packages.md#8-from-ci)).
+
 ## `cairn test`
 
-Every test it could run has to pass, and every file has to build. A file's evals are built and not run, and it says how many there are. A test that allows itself what this run doesn't grant is counted as not run, and is no failure.
+Every test it could run has to pass, and every file has to build. A file's evals are built and not run, and it says how many there are. A test that allows itself what this run doesn't grant is counted as not run, and is no failure. A package's own tests are left alone unless its folder is named. Of a package whose folder is in the project that is said, and not counted.
 
 ## `cairn test --record`
 
@@ -73,7 +89,7 @@ One line of JSON, whatever the exit code, but where the command was asked wrongl
 | `check` | `checked` (how many files), `errors` and `warnings` (counts), and `diagnostics`, each with its `code`, `severity`, `message`, `label` (the words at the place itself), `file`, `span`, `notes` and `fixes`. A `span` has its `line` and `column`, `endLine` and `endColumn`, all from 1, and `start` and `end`, in bytes. A fix has its `message`, whether it is `certain`, and its `edits`, each a `span` and the `replacement`. A `todo()` has its `hole` as well: the `type` it needs, what is `inScope` and `nearby`, the `functions` that give one, the `locals`, the `definitions` of the types and what it is `within`. With `--watch`, `unreadable`: each `file` that couldn't be read, and its `error` |
 | `test` | `passed`, `failed`, `broken` (files that don't build) and `notRun` (tests that want more than they are granted), all counts, and `files`: each `file` with its `tests`, or with the `error` that keeps it from building (`skipped`, where it can't be compiled yet). A test has its `name`, `line` and `status` (`passed`, `failed` or `notRun`), and one that ran its `ms` and what it printed, its `output`. One that failed has its `message`, `at`, `left`, `right` and `stack`, and one that wasn't run what it `needs`. `unusedRecordings`, each `file` with its `lines`, and `evalsNotRun`, where there are any |
 | `eval` | The same counts and the same `files`, each with its `evals`, and `measures`: `program` on recorded answers, `model` on new ones. An eval has its `status` (also `notMeasured` and `broken`), its `score` with `low` and `high`, the `min` it has to reach, how many `rows` there are and how many were `measured`, how many `runs` each had and how many rows were right `everyTime`, the average of each of its `scores` by `name`, and the `recording`. `answered` and `graded` say which model did it, `by`, and `on` which days. Its `cases` are the rows, each with its `file` and `line`, its `score` and its `notes`. A `change` is there where it was recorded before: how many `rows` both have, how many got `better` and `worse`, the `chance` of that by luck alone, and the `verdict`. `was` is always a score before. One that wasn't run says what it `needs`, and one that is broken its `error` |
-| `why` | `declarations` that need the `capability`, or the `places` that rest on what was asked (`rests`), each `calledBy` others |
+| `why` | `declarations` that need the `capability`, each with the name it `uses` it by, and in `narrower` what each of the project's own and its packages' is a narrower one of; or the `places` that rest on what was asked (`rests`), each `calledBy` others |
 | `db plans` | `queries` and `warnings` (counts), and `slow`: each query's `message`, `table`, `sql`, `places` and `indexes` |
 
 What `db migrate` and `db backup` say is in [chapter 8](../spec/08-databases.md#the-schema-is-the-migrations).

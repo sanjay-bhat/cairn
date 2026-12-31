@@ -1,0 +1,5 @@
+[package]
+name = "quiet"
+
+[dependencies]
+deep = { path = "../deep", uses = ["Net"] }

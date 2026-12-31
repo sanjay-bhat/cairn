@@ -225,7 +225,7 @@ pub fn unplaced(
         let Ok(text) = read(path) else { continue };
         if text.contains("capability") {
             let file = crate::syntax::parse_file(&text).0;
-            for one in crate::check::symbols::capabilities(&file, &mut Vec::new()).0 {
+            for one in crate::check::symbols::capabilities(&file, None, &mut Vec::new()).0 {
                 if !declared.0.contains(&one) {
                     declared.0.push(one);
                 }
@@ -389,6 +389,24 @@ pub fn rows(results: &str) -> Vec<Vec<String>> {
         .lines()
         .map(|record| record.split('\t').map(decode).collect())
         .collect()
+}
+
+/// What is said of the packages in `left`, whose folders `command` found files in and left
+/// alone: a package's tests run with what its own `cairn.toml` grants them (decision 0146).
+pub fn left_alone(left: &[String], command: &str) -> String {
+    let named: Vec<String> = left.iter().map(|p| format!("`{command} {p}`")).collect();
+    match named.as_slice() {
+        [] => String::new(),
+        [one] => format!(
+            "Not run: what is in {}. It is a package that this uses, and its tests run with what its own `cairn.toml` allows them. To run them: {one}\n",
+            left[0]
+        ),
+        all => format!(
+            "Not run: what is in {}. They are packages that this uses, and their tests run with what their own `cairn.toml` allows them. To run them: {}\n",
+            left.join(", "),
+            all.join(", ")
+        ),
+    }
 }
 
 /// The report of a run over `files` files, as text or as JSON, and whether it passed: no

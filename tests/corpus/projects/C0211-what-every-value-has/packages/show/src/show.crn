@@ -1,0 +1,6 @@
+using Shapes;
+
+extend Dot {
+    public string ToString() => "a dot";
+}
+public int One() => 1;

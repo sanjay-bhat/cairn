@@ -824,8 +824,7 @@ def write_pages(data, out, base, more_pages=()):
                   "closures, lists, maps, sets and bytes; programs of many files, async code, HTTP and JSON; "
                   "permissions checked by the compiler and granted by the host; JavaScript bindings and TypeScript types, on seven hosts; "
                   "a database, typed model calls, agents and conversations; files, arguments, traces, budgets and evals; "
-                  "packages that may do only what you allow"
-                  + (f"; plus {', '.join(done)}. " if done else ". ")
+                  "packages that may do only what you allow. "
                   + (f"<b>Still to come in Phase {now['n']}:</b> {', '.join(todo)}. " if todo
                      else f"Every milestone of Phase {now['n']} is done. ")),
         "demotabs": "".join(f'<button role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{d["id"]}">{esc(d["title"])}</button>' for i, d in enumerate(data["demos"])),

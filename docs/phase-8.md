@@ -14,7 +14,9 @@ What is in the phase, and why, is [decision 0144](decisions/0144-phase-8-plan.md
 | **M4. Giving one** | `cairn publish` builds it, tests it, and compares what it offers with its last version: a change that would break somebody needs a new major version. The same package can carry its built form, so that TypeScript can use it too | Two fresh agents who never meet: one publishes a package from the docs alone, the other uses it. A project of our own uses a package of our own |
 | **M5. The server's memory** | Cairn's service peaks at 1.25 times the memory of the same service in TypeScript, and the bar is no more than TypeScript's. It was moved here on purpose ([0080](decisions/0080-the-typescript-the-bar-is-against.md)) | The bar is met, or a measurement says why it can't be |
 
-It ends with a security audit and a readiness score by independent agents, as every phase from 4 on does ([docs/audits/README.md](audits/README.md)).
+**The phase is built** (30 December 2026), but for one line of M4's: a project of our own that uses a package of our own waits for the maintainer's word to put one on npm. [What comes next](road-to-1.0.md) is Dolmen.
+
+It ended with a security audit and a readiness score by independent agents, as every phase from 4 on does ([docs/audits/README.md](audits/README.md)). Both are in: [the audit](audits/phase-8-security.md), whose findings are fixed, and [the score](audits/phase-8-readiness.md), 70 of 100, from Phase 7's 68. A third agent went through it for what isn't correct or isn't so, and found twenty things. The worst of the three reports was in no release: a package's JavaScript ran without anybody having allowed it.
 
 ## Status
 
@@ -24,7 +26,7 @@ It ends with a security audit and a readiness score by independent agents, as ev
 | M2. What a package may do | Built, 30 December 2026 ([decision 0146](decisions/0146-what-a-package-may-do.md)), and attacked the same day by an agent set to get round it. It couldn't from inside a program. It could with a test: `cairn test` ran a package's own tests with what the package had granted them, and doesn't any more |
 | M3. Getting one | Built, 30 December 2026 ([decision 0147](decisions/0147-getting-a-package.md)) |
 | M4. Giving one | Built, 30 December 2026 ([decision 0148](decisions/0148-giving-a-package.md)). Two fresh agents who never met did it the same day: one published three versions of a package from the docs alone, the other found, allowed, used and updated it. What tripped them is fixed. A package of our own on npm waits for the maintainer's word |
-| M5. The server's memory | Measured, 30 December 2026 ([decision 0149](decisions/0149-the-servers-memory.md)). The bar is missed, 1.3 to 1.4 times TypeScript's and not once, and the measurement says why: what the engine's compilers needed for some milliseconds stays with the process. The slowest 1% is over its bar again as well, 1.30 times against 1.25 |
+| M5. The server's memory | Done, by measuring, 30 December 2026 ([decision 0149](decisions/0149-the-servers-memory.md)). The bar is missed, 1.3 to 1.4 times TypeScript's and not once, and the measurement says why: what the engine's compilers needed for some milliseconds stays with the process. The slowest 1% is over its bar again as well, 1.30 times against 1.25 |
 
 ## Order
 
@@ -85,5 +87,7 @@ The roadmap's card has collected ideas since November: 26 lines that hold 35 of 
 ## What it should be worth
 
 By [the last report's](audits/phase-7-readiness.md) arithmetic: a lockfile with hashes and permissions +2, so 70 of 100. Permissions by package are half of what Isolation needs for its last point; the other half is an attack by somebody outside the project. Creating packages, a goal that stands at 1 of 5, gets to 4.
+
+The score came out at that, and the goal at 4.
 
 What it costs to run: no paid model. The two newcomers run on the plan the project has.

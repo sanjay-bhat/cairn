@@ -224,7 +224,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="chips">
     <span class="chip"><span class="k">Name</span><b>Cairn · .crn · cairn-lang</b></span>
     <span class="chip"><span class="k">Repo</span><b><a href="https://github.com/sanjay-bhat/cairn" style="color:inherit">github.com/sanjay-bhat/cairn</a></b></span>
-    <span class="chip"><span class="k">Now</span><b>v0.2 is out · building Phase 8, packages</b></span>
+    <span class="chip"><span class="k">Now</span><b>v0.2 is out · Phase 8, packages, is built</b></span>
     <span class="chip"><span class="k">Syntax</span><b>C#-style</b></span>
     <span class="chip"><span class="k">Types</span><b>Rust-style enums, match, no null</b></span>
     <span class="chip"><span class="k">Memory</span><b>Wasm GC, no borrow checker</b></span>
@@ -235,6 +235,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>Phase 8 is built</b>. You can use a stranger's code without trusting the stranger: a package does what your line for it allows, a new version waits a week, and one that suddenly wants the network waits for your yes. Two independent reviews went through it before anything was released and found a hole that would have run a package's JavaScript unasked, and fourteen smaller ones. All are closed. It scores 70 of 100 for companies, up from 68. Next is Dolmen, the framework.</li>
       <li>Draft 6, updated: <b><code>cairn publish</code> is built</b> (decision 0148), which leaves the server's memory of Phase 8. A package is built the way a stranger builds it, its tests are run, and it is held up against the version that is out: a change that would break somebody can't go out as a small one. What is sent is a list, so nothing else in the folder goes along. npm does the sending and keeps the sign-in. <a href="https://cairnlang.ing/docs/packages/">How it goes</a>, from an empty folder.</li>
       <li>Draft 6, updated: <b>three of Phase 8's five parts are built</b> (decisions 0145, 0146 and 0147). Two strangers' packages live in one program without taking each other's names. And a package does what your line for it says and nothing else: <code>uses = ["Stripe.Read(api.stripe.com)"]</code> lets a client read from that one address, and neither its refunds nor its other ideas come along.</li>
       <li>Draft 6, updated: <b>Phase 8 has a plan</b> (decision 0144): packages, with their rules before their commands. They are source, kept on npm and not fetched from git, because a tag can move and a renamed account's old name is anybody's. A package may do nothing that your own line for it doesn't allow. Of the 35 ideas that had collected in the phase, twelve stay.</li>
@@ -848,7 +849,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
         <div><dt>Needs</dt><dd>Phases 3 and 5</dd></div>
         <div><dt>Done when</dt><dd>Two fresh agents who never meet: one publishes a package from the docs alone, and the other uses it. One that tries to send something out unseen can't</dd></div>
         <div><dt>Left the phase</dt><dd>35 ideas had collected here, and twelve of them stay. The plan, <code>docs/phase-8.md</code>, says where each of the others went: any <code>0.2.x</code>, Dolmen, later, when somebody asks, or dropped</dd></div>
-        <div><dt>Status</dt><dd>Begun on 30 December 2026</dd></div>
+        <div><dt>Status</dt><dd>Built, 30 December 2026. The server's memory is still over its bar</dd></div>
       </dl>
     </article>
 

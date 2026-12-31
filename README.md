@@ -184,6 +184,9 @@ Today a program reaches only what its host grants: the network with `Net`, a ser
 | `cairn db migrate` | What would change in the project's database, changing nothing. `--apply` copies it first and does all of it or none |
 | `cairn db backup` | A copy of the database, safe to make while the program is saving to it |
 | `cairn db plans` | The queries that read a whole table to find a few rows, and the index that ends it |
+| `cairn add <package>` | A stranger's code, allowed to do nothing until your line for it says so. `update`, `remove` and `fetch` do what they say, and `update` leaves out a version that suddenly wants the network ([how](docs/packages.md)) |
+| `cairn publish` | Your own package, on npm. It won't let you call a breaking change a small one |
+| `cairn eval` | Your program's questions to a model, scored against the answers you wanted |
 | `cairn fmt` | One style, no options, no arguments about tabs |
 | `cairn fix` | Applies every fix the compiler is certain of, across a project; leaves the guesses to you |
 | `cairn why Net` | The chains of calls behind a capability: what declares it, and everything that reaches it. `cairn why todo` does the same for unfinished code |
@@ -207,7 +210,7 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 5 | Permissions, code mode and v0.1 ✅ | A newcomer with only the public docs (a fresh agent, decision 0098) installs Cairn from npm, sees a model's program beyond its grant refused before any of it runs, and replays a run |
 | 6 | The database, then the AI standard library ✅ | A tool-using agent with typed output in 50 lines |
 | 7 | Files, traces, evals and a real application, then `0.2` ✅ | CI runs evals offline from recordings |
-| **8** | **Packages** ← now | You use a stranger's package, and it can do nothing that you didn't allow |
+| **8** | **Packages** ✅ ← now | You use a stranger's package, and it can do nothing that you didn't allow |
 | 9 | Dolmen, the framework for AI services and agents | A real application written in Cairn runs on it, and a route that doesn't say who may call it doesn't compile |
 
 **And 1.0?** When two weeks have gone by without a release that breaks anybody's program. `0.2` broke everything that had to break, in one go, right after Phase 7. Before 1.0 comes `0.3`, after Dolmen has shown what else is wrong. No date, on purpose: [the road to 1.0](docs/road-to-1.0.md) says where it stands. Apps for phones and TVs come after it ([decision 0138](docs/decisions/0138-the-road-to-1-0.md)).

@@ -8,7 +8,7 @@ Where Cairn is on the way to a version that doesn't break your programs. [Decisi
 |---|---|---|
 | 1 | Finish [Phase 7](phase-7.md): files, traces, evals and a real application | Done, 29 December 2026. Both closing reviews are in: [68 of 100](audits/phase-7-readiness.md), and [what the audit found](audits/phase-7-security.md) is fixed |
 | 2 | `0.2`: everything that has to break, in one release | Done: the list below is built |
-| 3 | [Packages](phase-8.md), their rules first, and people outside the project using Cairn | Begun, 30 December 2026 |
+| 3 | [Packages](phase-8.md), their rules first, and people outside the project using Cairn | The packages are built, 30 December 2026: [70 of 100](audits/phase-8-readiness.md), and [what the audit found](audits/phase-8-security.md) is fixed. Nobody outside uses them yet |
 | 4 | [Dolmen](decisions/0130-phase-9-is-dolmen.md), the framework, then `0.3` with what it shows to be wrong | Not begun |
 | 5 | Two weeks in which nothing breaks, then `1.0` | |
 | 6 | Apps for phones and TVs | After 1.0 |
@@ -19,7 +19,7 @@ Where Cairn is on the way to a version that doesn't break your programs. [Decisi
 |---|---|
 | The library can grow without breaking a program | Yes, from `0.2`. Of two members with one name, a program's code means its own, with a warning (C0324), and the library's code keeps to its own. A record of the library's may gain a field, and an enum a case |
 | Nothing is accepted and then ignored | All but one small thing: the list below is done, and a name that is no capability still passes where `cairn.toml` or a host's own code grants it ([decision 0143](decisions/0143-what-else-0-2-refuses.md)) |
-| Packages have their rules, and can say that an enum may grow | No: Phase 8 |
+| Packages have their rules, and can say that an enum may grow | Yes, since Phase 8: a package does what its line in `cairn.toml` allows and no more, its version says what it breaks, and `[MayGrow]` is for the enum ([decision 0144](decisions/0144-phase-8-plan.md)) |
 | A way to change the language later (an edition), or a decision that there is none | No |
 | Every push builds older releases' programs, and they do what they did | Yes, since 29 December 2026: `scripts/test-older-programs.mjs` tries the corpus, the examples, the film app and the guides' code as each `0.1.x` had them |
 | Two security audits in a row find no new High | Not yet |

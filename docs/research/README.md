@@ -66,7 +66,7 @@ Open now: none. Every proposal has its verdict; the last fifteen, report O's, go
 | A-S10 | A limit on concurrent calls | Phase 4 | Adopted for M5: `Task.All(calls, max:)`; the source covers fallbacks, not concurrency ([0057](../decisions/0057-research-batch-two.md)) |
 | A-S11 | The `run` tool reports what was refused | Phase 4 | Adopted, built in M4: capabilities refused before a snippet runs ([0057](../decisions/0057-research-batch-two.md)) |
 | A-S12 | `cairn init --agent` brought forward to M4 | Phase 4 | Adopted for M7; the evidence is about outdated APIs ([0057](../decisions/0057-research-batch-two.md)) |
-| A-S13 | Docs that match the versions in use | Phase 4 | Deferred to Phase 8, with locked versions ([0057](../decisions/0057-research-batch-two.md)) |
+| A-S13 | Docs that match the versions in use | Phase 4 | Deferred to Phase 8, with locked versions ([0057](../decisions/0057-research-batch-two.md)). What a package offers is read from the version that is locked: `cairn mcp`'s `interface` takes a `package` ([0146](../decisions/0146-what-a-package-may-do.md)) |
 | A-S14 | Diagnostics for habits from AI libraries | Phase 4 | Deferred to Phase 6, decided by what the model benchmark shows models writing ([0089](../decisions/0089-research-batch-three.md)) |
 | A-S15 | Opaque types in schemas, through their own `Parse` | Phase 4 | Adopted, Phase 6: an opaque type takes part in a schema only through its own `Parse` ([0089](../decisions/0089-research-batch-three.md)) |
 | A-S16 | A scripted model for unit tests | Phase 4 | Adopted, Phase 6, as one use of capability fakes in tests (B-M3) ([0089](../decisions/0089-research-batch-three.md)) |
@@ -106,13 +106,13 @@ Open now: none. Every proposal has its verdict; the last fifteen, report O's, go
 | Id | Proposal | Validate by | Status |
 |---|---|---|---|
 | B-S1 | Power asserts | Phase 4 | Adopted for M4 ([0052](../decisions/0052-research-batch-one.md)) |
-| B-S2 | `dbg(expr)`, which `publish` refuses | Phase 4 | Adopted for Phase 8 ([0052](../decisions/0052-research-batch-one.md)); the source says Gleam warns, not refuses |
+| B-S2 | `dbg(expr)`, which `publish` refuses | Phase 4 | Adopted for Phase 8 ([0052](../decisions/0052-research-batch-one.md)); the source says Gleam warns, not refuses. Left the phase for any `0.2.x` ([0144](../decisions/0144-phase-8-plan.md)) |
 | B-S3 | `is not` binding after an early exit | Phase 4 | Adopted and built in M4 as `let ... else`, chosen over `is not` ([0056](../decisions/0056-let-else-and-list-patterns.md)) |
 | B-S4 | List patterns | Phase 4 | Adopted and built in M4; `..` binds nothing ([0056](../decisions/0056-let-else-and-list-patterns.md)) |
 | B-S5 | Other languages' library names as certain fixes | Phase 4 | Adopted in part, built in M3 ([0052](../decisions/0052-research-batch-one.md)); the papers' figures weren't confirmed |
 | B-S6 | Holes that respect `uses` | Phase 4 | Deferred to M6, with the `uses` rule ([0057](../decisions/0057-research-batch-two.md)) |
 | B-S7 | `cairn why Net` | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
-| B-S8 | A strict lint profile for production code | Phase 4 | Adopted for Phase 8 ([0057](../decisions/0057-research-batch-two.md)) |
+| B-S8 | A strict lint profile for production code | Phase 4 | Adopted for Phase 8 ([0057](../decisions/0057-research-batch-two.md)). Left the phase for any `0.2.x`, as `[lints]` ([0144](../decisions/0144-phase-8-plan.md)) |
 | B-S9 | Prompt templates with checked placeholders | Phase 4 | Already adopted by [0068](../decisions/0068-lessons-from-javascript-and-python-security.md), item 14 ([0089](../decisions/0089-research-batch-three.md)) |
 | B-S10 | `llms.txt` and the primer published in Phase 4 | Phase 4 | Adopted for Phase 4: the primer and `llms.txt` on the site ([0057](../decisions/0057-research-batch-two.md)) |
 | B-S11 | No code runs at install or build | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
@@ -126,7 +126,7 @@ Open now: none. Every proposal has its verdict; the last fifteen, report O's, go
 | B-M7 | OpenTelemetry from the capability layer | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 7 |
 | B-M8 | Tests and evals cached by what they depend on | Phase 4 | Dropped: a recorded answer is found by its question, so an unchanged eval costs nothing ([0131](../decisions/0131-phase-7-plan.md)) |
 | B-M9 | A review summary for agent-written pull requests | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
-| B-M10 | A package search for agents, and a guard against invented packages | Phase 4 | Adopted, Phase 8: the `packages` tool with the log; the guard already is (0068, item 16) ([0089](../decisions/0089-research-batch-three.md)) |
+| B-M10 | A package search for agents, and a guard against invented packages | Phase 4 | Adopted, Phase 8: the `packages` tool with the log; the guard already is (0068, item 16) ([0089](../decisions/0089-research-batch-three.md)). The log and the search of our own were dropped: npm has both ([0144](../decisions/0144-phase-8-plan.md)) |
 | B-M11 | Grammars for local models | Phase 4 | Adopted in part, Phase 6: the JSON grammar of a schema for local servers; a grammar of Cairn's syntax declined ([0089](../decisions/0089-research-batch-three.md)) |
 | B-M12 | A `decimal` type | Phase 4 | Adopted: decided before the payments client ([0052](../decisions/0052-research-batch-one.md)) |
 | B-M13 | JSON decoding with paths in its errors | Phase 4 | Adopted by 0049 ([0052](../decisions/0052-research-batch-one.md)) |
@@ -155,12 +155,12 @@ Items 1 to 12 are the report's ranked proposals; M2, M4 and M5 are mistakes it f
 | C-4 | Contracts always checked at a `[Tool]` or `public` boundary | Phase 7 | Adopted: changes the Phase 7 item ([0066](../decisions/0066-ideas-from-cpp.md)) |
 | C-5 | A warning for arguments that look swapped | Phase 4 | Adopted, after counting false alarms; else Phase 8 ([0066](../decisions/0066-ideas-from-cpp.md)) |
 | C-6 | Quantities through an interface (`Tokens`, money) | Phase 5 | Adopted, Phase 5 ([0066](../decisions/0066-ideas-from-cpp.md)) |
-| C-7 | List chains built as one loop | Phase 8 | Adopted, after the server benchmark or Phase 8 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-7 | List chains built as one loop | Phase 8 | Adopted, after the server benchmark or Phase 8 ([0066](../decisions/0066-ideas-from-cpp.md)). Left the phase, until somebody asks ([0144](../decisions/0144-phase-8-plan.md)) |
 | C-8 | `using` and `Dispose` for any resource | Phase 5 | Adopted, Phase 5 or 6 ([0066](../decisions/0066-ideas-from-cpp.md)) |
 | C-9 | The order of evaluation written into the spec | Phase 4 | Adopted, written in chapter 1 ([0066](../decisions/0066-ideas-from-cpp.md)) |
 | C-10 | `MapErr` on `Result` | Phase 4 | Adopted, built in Phase 4 ([0066](../decisions/0066-ideas-from-cpp.md)) |
-| C-11 | Suppressions with a reason, listed in the pull-request report | Phase 8 | Adopted: the report in Phase 4, `[Suppress]` in Phase 8 ([0066](../decisions/0066-ideas-from-cpp.md)) |
-| C-12 | Constants of records, tuples and lists | Phase 8 | Adopted, Phase 8 or after v0.1 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-11 | Suppressions with a reason, listed in the pull-request report | Phase 8 | Adopted: the report in Phase 4, `[Suppress]` in Phase 8 ([0066](../decisions/0066-ideas-from-cpp.md)). The second half left the phase for any `0.2.x` ([0144](../decisions/0144-phase-8-plan.md)) |
+| C-12 | Constants of records, tuples and lists | Phase 8 | Adopted, Phase 8 or after v0.1 ([0066](../decisions/0066-ideas-from-cpp.md)). Left the phase, until somebody asks ([0144](../decisions/0144-phase-8-plan.md)) |
 | C-M2 | Mistake: `"n = " + 5` compiles | Phase 4 | Adopted as a warning ([0066](../decisions/0066-ideas-from-cpp.md)), then as an error ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | C-M4 | Mistake: a list changed inside its own loop | Phase 4 | Adopted as a warning ([0066](../decisions/0066-ideas-from-cpp.md)) |
 | C-M5 | Mistake: a returned `using` buffer comes back freed, with no warning | Phase 4 | Adopted, built in milestone 8 as C0303: a warning, with a fix, for a `using` buffer returned, yielded, assigned, added to a collection or its block's value ([0089](../decisions/0089-research-batch-three.md)) |
@@ -178,10 +178,10 @@ What it declined is not listed: it stays declined. The framework's items are mar
 | D-5 | Typed configuration checked at load | Phase 5 | Adopted, Phase 5 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-6 | A warning for a query inside a loop | Phase 5 | Adopted, Phase 5 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-7 | "Who may call": deny by default, a named marker, opaque proof of identity | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
-| D-8 | Warning baselines | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
-| D-9 | Agent guidelines and skills shipped by packages | Phase 8 | Adopted: composing in M7, packages in Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
-| D-10 | `cairn dev` with a module swap | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md), [0086](../decisions/0086-milestone-7-scope-and-order.md)) |
-| D-11 | Upgrade guides as data | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-8 | Warning baselines | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)). Left the phase for any `0.2.x` ([0144](../decisions/0144-phase-8-plan.md)) |
+| D-9 | Agent guidelines and skills shipped by packages | Phase 8 | Adopted: composing in M7, packages in Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)). For packages: left the phase, until somebody asks ([0144](../decisions/0144-phase-8-plan.md)). `AGENTS.md` names each package and its line, and nothing that its author wrote |
+| D-10 | `cairn dev` with a module swap | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md), [0086](../decisions/0086-milestone-7-scope-and-order.md)). Moved to Dolmen ([0144](../decisions/0144-phase-8-plan.md)) |
+| D-11 | Upgrade guides as data | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)). Left the phase, until somebody asks ([0144](../decisions/0144-phase-8-plan.md)) |
 | D-12 | Decoding goes through a type's own check | Phase 6 | Adopted, Phase 6 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-13 | Jobs as durable functions with data-only arguments | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-14 | One shape for validation errors | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
@@ -205,8 +205,8 @@ What it declined is not listed: it stays declined.
 | E-11 | A strict Content-Security-Policy and Trusted Types test; no HTML string sink | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
 | E-12 | Built-ins captured when the loader loads; works after `lockdown()` | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
 | E-13 | Only borrowed callbacks re-enter during a synchronous `extern` call | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
-| E-14 | npm modules in compartments, optional | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
-| E-15 | The lockfile regenerated and compared; advisories filtered by reach | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-14 | npm modules in compartments, optional | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)). Left the phase, until somebody asks ([0144](../decisions/0144-phase-8-plan.md)) |
+| E-15 | The lockfile regenerated and compared; advisories filtered by reach | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)). The first half is built another way: each command that reads the project holds the lock to the files and to what their code asks for ([0147](../decisions/0147-getting-a-package.md)). The second waits for flaws to be known in packages ([0144](../decisions/0144-phase-8-plan.md)) |
 
 ## Report F: Python and AI agents
 
@@ -223,13 +223,13 @@ What it declined is not listed: it stays declined.
 | F-7 | `Net` kept from private and metadata addresses | Phase 5 | Adopted, Phase 5 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
 | F-8 | `RelPath`, and files opened beneath the host's root | Phase 5 | Adopted, Phase 5 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
 | F-9 | The host scrubs the secrets it handed out from traces and spans | Phase 5 | Adopted, Phase 5 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
-| F-10 | JavaScript modules pinned, no install scripts, shown as whole-host | Phase 4 | Adopted, milestone 6 and Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
-| F-11 | Scoped grants per dependency in the lockfile; the compiler verified | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-10 | JavaScript modules pinned, no install scripts, shown as whole-host | Phase 4 | Adopted, milestone 6 and Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)). Built for what a package brings: a line has to name each file ([0146](../decisions/0146-what-a-package-may-do.md)) |
+| F-11 | Scoped grants per dependency in the lockfile; the compiler verified | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)). Built: the line in `cairn.toml` allows, and the lock says what the code asks for ([0146](../decisions/0146-what-a-package-may-do.md), [0147](../decisions/0147-getting-a-package.md)) |
 | F-12 | MCP tool definitions pinned by hash | Phase 6 | Adopted, Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
 | F-13 | `[Pattern]` without unbounded backtracking, beside `[MaxLength]` | Phase 6 | Adopted, Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
 | F-14 | A default worked out at each call, in the spec | Phase 4 | Adopted, written in chapter 1 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
 | F-15 | Contracts checked everywhere by default | Phase 7 | Adopted, Phase 7; widens 0066 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
-| F-16 | A guard against invented packages | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-16 | A guard against invented packages | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)). Built: `cairn add` says who published a package and whether the registry has proof of its source, takes no version under a week old unless it is named, and allows it nothing ([0147](../decisions/0147-getting-a-package.md)) |
 
 ## Report G: GraphQL
 
@@ -244,7 +244,7 @@ What it declined is not listed: it stays declined.
 | G-7 | N+1 found through `uses`, across files (widening D-6) | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
 | G-8 | A tool's result projected when compiling: `[Tool(fields: [...])]` checked against the result type | Phase 6 | Adopted, Phase 6 ([0072](../decisions/0072-serving-state-and-caches.md)) |
 | G-9 | `Patch<T>` (`Keep`, `Clear`, `Set`) tells a missing property, `null` and a value apart where values cross | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
-| G-10 | Clients for GraphQL APIs generated from operations checked against a committed schema, as SQL is checked | Phase 8 | Adopted, Phase 8 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-10 | Clients for GraphQL APIs generated from operations checked against a committed schema, as SQL is checked | Phase 8 | Adopted, Phase 8 ([0072](../decisions/0072-serving-state-and-caches.md)). Left the phase, until somebody asks ([0144](../decisions/0144-phase-8-plan.md)) |
 | G-11 | `[Deprecated]` on positional fields, parameters and enum cases, carried into generated schemas | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
 | G-12 | A stream that outlives its request checks who may listen: identity with an expiry, WebSocket origins listed, streams per caller capped | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
 
@@ -297,7 +297,7 @@ What it declined is not listed: it stays declined.
 | J-7 | Outline then fill, measured in the model benchmark, with a small model filling | Phase 5 | Adopted, Phase 5 ([0074](../decisions/0074-what-lean-teaches.md)) |
 | J-8 | Contracts checked at run time, decided when constant, never an SMT solver: written into the Phase 7 design now | Phase 7 | Adopted, Phase 7 ([0074](../decisions/0074-what-lean-teaches.md)) |
 | J-9 | Every `cairn` code block in the spec, the primer and `llms.txt` is checked in CI | Phase 4 | Adopted, Phase 4 ([0074](../decisions/0074-what-lean-teaches.md)) |
-| J-10 | Compile-time evaluation with fuel, one answer, nothing run at build, and doc examples of pure calls checked by `cairn check` | Phase 8 | Adopted, Phase 8 ([0074](../decisions/0074-what-lean-teaches.md)) |
+| J-10 | Compile-time evaluation with fuel, one answer, nothing run at build, and doc examples of pure calls checked by `cairn check` | Phase 8 | Adopted, Phase 8 ([0074](../decisions/0074-what-lean-teaches.md)). The first half left the phase, until somebody asks ([0144](../decisions/0144-phase-8-plan.md)) |
 
 ## Report K: breadcrumbs
 
@@ -354,7 +354,7 @@ Asked on 15 December 2026, after milestone 7's npm steps 1 to 7. The agent read 
 | N-11 | An opt-level and `wasm-opt` experiment for the npm compiler, run in CI; `compileStreaming` in browsers | Phase 4 | Adopted, Phase 8: a measurement in CI; the playground tries `compileStreaming` first ([0089](../decisions/0089-research-batch-three.md)) |
 | N-12 | Vitest and dev-server reload tests; `this.environment` in place of `ssr`; the dev server's maps pruned | Phase 4 | Adopted, Phase 8, before the first publication, keeping `ssr` as the fallback ([0089](../decisions/0089-research-batch-three.md)) |
 | N-13 | The `.wasm` as a module import for runtimes that can't compile bytes (workerd behind Cloudflare's Vite plugin) | Phase 4 | **Validated by the spike** (20 December 2026, `scripts/spike-workerd.mjs`, in CI): `workerd` refuses to compile bytes, both ways; a module import works, for a program built ahead and for the compiler itself (`loadCompiler` now takes a compiled module); and a program compiled inside a worker runs when handed as a module to a worker made through a worker loader (Cloudflare's Dynamic Workers), with the steps it takes on Node and no network. A Workers adapter for the runner goes that way, once the maintainer decides it ([0089](../decisions/0089-research-batch-three.md), [0090](../decisions/0090-the-wedge.md)) |
-| N-14 | A compiler database kept between requests in `cairn-wasm`, for watch and dev rebuilds | Phase 4 | Deferred to Phase 8's `cairn dev`, decided by measured rebuild time ([0089](../decisions/0089-research-batch-three.md)) |
+| N-14 | A compiler database kept between requests in `cairn-wasm`, for watch and dev rebuilds | Phase 4 | Deferred to Phase 8's `cairn dev`, decided by measured rebuild time ([0089](../decisions/0089-research-batch-three.md)). Moved to Dolmen with it ([0144](../decisions/0144-phase-8-plan.md)) |
 | N-15 | `cargo auditable` and an SBOM; a job that rebuilds the published tag and compares the hash | Phase 4 | Adopted, Phase 8, before the first publication ([0089](../decisions/0089-research-batch-three.md)) |
 
 ## Report O: the wedge
@@ -424,7 +424,7 @@ What both reports lean on was opened and read again the same day: how often peop
 | R-4 | `Llm.Extract<T>` with enums and bools, which doesn't set the outside mark | Phase 7 | Declined ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
 | R-5 | The provider clears old tool results | Phase 7 | Deferred ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
 | R-6 | Cases judged by the database's rows, each run several times | Phase 7 | Adopted and built ([0134](../decisions/0134-evals.md)) |
-| R-7 | OpenAI's Responses API | Phase 7 | Adopted for Phase 8 ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
+| R-7 | OpenAI's Responses API | Phase 7 | Adopted for Phase 8 ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)). Left the phase for any `0.2.x` ([0144](../decisions/0144-phase-8-plan.md)) |
 | R-8 | Text streamed as it is written | Phase 7 | Adopted as [0135](../decisions/0135-answers-as-they-are-written.md) |
 
 ## Report U: when is Cairn 1.0?
@@ -436,7 +436,7 @@ Its examples of what is accepted and then ignored were run again the same day. T
 | U-1 | A program's own member wins over a new one of the library's | Phase 7 | Adopted, before 1.0 ([0138](../decisions/0138-the-road-to-1-0.md)); its design is still open |
 | U-2 | Nothing is accepted and then ignored: the standard interfaces work or are refused | Phase 7 | Adopted, for `0.2` ([0138](../decisions/0138-the-road-to-1-0.md)) |
 | U-3 | A list of what has to break, a breaking release before packages and another after Dolmen | Phase 7 | Adopted ([0138](../decisions/0138-the-road-to-1-0.md)); the list is in [the road to 1.0](../road-to-1.0.md) |
-| U-4 | The rules for packages before their tooling, and a decision on editions | Phase 7 | Adopted, for Phase 8 ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| U-4 | The rules for packages before their tooling, and a decision on editions | Phase 7 | Adopted, for Phase 8 ([0138](../decisions/0138-the-road-to-1-0.md)). Built: the rules first ([0145](../decisions/0145-two-packages-in-one-program.md), [0146](../decisions/0146-what-a-package-may-do.md)), and no editions ([0145](../decisions/0145-two-packages-in-one-program.md)) |
 | U-5 | CI builds and runs older releases' programs on every push | Phase 7 | Adopted, before `0.2` ([0138](../decisions/0138-the-road-to-1-0.md)) |
 | U-6 | Six months without a breaking release | Phase 7 | Declined by the maintainer, who chose two weeks ([0138](../decisions/0138-the-road-to-1-0.md)) |
 | U-7 | Five projects by people nobody asked, before 1.0 | Phase 7 | Declined by the maintainer: two weeks is enough. Looking for people stays a step on the way ([0138](../decisions/0138-the-road-to-1-0.md)) |
@@ -462,12 +462,12 @@ The agent wasn't told what [0008](../decisions/0008-packages.md) had decided. Wh
 
 | Id | Proposal | Validate by | Status |
 |---|---|---|---|
-| W-1 | Packages are source on npm, with a resolver of Cairn's own | Phase 8 | Adopted, in place of git ([0144](../decisions/0144-phase-8-plan.md)) |
-| W-2 | The lockfile hashes the unpacked source and not the archive, and only a command changes it | Phase 8 | Adopted ([0144](../decisions/0144-phase-8-plan.md)) |
-| W-3 | Nothing under seven days old is chosen, unless its version is named | Phase 8 | Adopted ([0144](../decisions/0144-phase-8-plan.md)) |
-| W-4 | The lockfile records each package's proven permissions, and an increase stops the update | Phase 8 | Adopted, and the project's own line says what is allowed ([0144](../decisions/0144-phase-8-plan.md)) |
-| W-5 | JavaScript bound by a dependency doesn't compile unless the project names that package | Phase 8 | Adopted: the project names the module ([0144](../decisions/0144-phase-8-plan.md)) |
-| W-6 | One version for each major; only the type's or the interface's package implements the interface; added methods need an import, and clashes are errors | Phase 8 | Adopted, with one version in all to begin with, which can be loosened later ([0144](../decisions/0144-phase-8-plan.md)) |
+| W-1 | Packages are source on npm, with a resolver of Cairn's own | Phase 8 | Adopted, in place of git ([0144](../decisions/0144-phase-8-plan.md)). Built ([0147](../decisions/0147-getting-a-package.md)) |
+| W-2 | The lockfile hashes the unpacked source and not the archive, and only a command changes it | Phase 8 | Adopted ([0144](../decisions/0144-phase-8-plan.md)). Built ([0147](../decisions/0147-getting-a-package.md)) |
+| W-3 | Nothing under seven days old is chosen, unless its version is named | Phase 8 | Adopted ([0144](../decisions/0144-phase-8-plan.md)). Built ([0147](../decisions/0147-getting-a-package.md)) |
+| W-4 | The lockfile records each package's proven permissions, and an increase stops the update | Phase 8 | Adopted, and the project's own line says what is allowed ([0144](../decisions/0144-phase-8-plan.md)). Built ([0147](../decisions/0147-getting-a-package.md)) |
+| W-5 | JavaScript bound by a dependency doesn't compile unless the project names that package | Phase 8 | Adopted: the project names the module ([0144](../decisions/0144-phase-8-plan.md)). Built ([0146](../decisions/0146-what-a-package-may-do.md)) |
+| W-6 | One version for each major; only the type's or the interface's package implements the interface; added methods need an import, and clashes are errors | Phase 8 | Adopted, with one version in all to begin with, which can be loosened later ([0144](../decisions/0144-phase-8-plan.md)). Built ([0145](../decisions/0145-two-packages-in-one-program.md)) |
 | W-7 | Left out of a first version: a registry or a log of our own, git and URL dependencies, a solver, and any way round W-6 | Phase 8 | Adopted ([0144](../decisions/0144-phase-8-plan.md)) |
 | W-8 | Left out as well: a permission for each package while the program runs | Phase 8 | Declined. The report has the compiler hold a package at update time, and the compiler knows that a package uses `Net`, not which hosts. Which package a call is written in is known when compiling, so the run can hold each to its own hosts ([0144](../decisions/0144-phase-8-plan.md)) |
-| W-9 | An enum is complete by default and says when it may grow, as in Rust | Phase 8 | Adopted ([0144](../decisions/0144-phase-8-plan.md)) |
+| W-9 | An enum is complete by default and says when it may grow, as in Rust | Phase 8 | Adopted ([0144](../decisions/0144-phase-8-plan.md)). Built ([0145](../decisions/0145-two-packages-in-one-program.md)) |

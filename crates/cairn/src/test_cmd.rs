@@ -389,6 +389,7 @@ pub(crate) fn with_tests(
                 root: crate::project::relative(&cwd, &found.root),
                 models: &found.models,
                 secrets: &found.run_secrets,
+                run_grant: &found.run_grant,
             }),
             Err(why) => Err(why.clone()),
         })

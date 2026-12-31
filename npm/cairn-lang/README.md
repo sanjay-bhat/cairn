@@ -124,7 +124,9 @@ package or anything it needs runs a script when installed: install with
 `npx --no-install cairn audit` asks npm's registry about every package your pins bring: the advisories
 against each version (a high or critical one fails it) and how old each pinned version is
 (one younger than seven days fails it, since most poisoned versions are found and pulled
-within days; `--wait <days>` changes that).
+within days; `--wait <days>` changes that). Under each flaw it says whether your code calls the
+package, and from where: that is where to start. It is no promise about the rest, which a run
+may load all the same.
 
 A pin keeps a version from changing under you; it can't tell you the version you pinned
 has since been found vulnerable or malicious. Run `npm audit --audit-level=high` in CI, on

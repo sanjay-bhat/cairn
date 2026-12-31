@@ -697,7 +697,12 @@ public opaque record Http() {
         if (sent is Err(e)) {
             return Err(Http.Failure(e, timeout, 10485760L));
         }
-        return Ok(sent.Unwrap());
+        let came = sent.Unwrap();
+        // The response's own bytes: whoever asks for them is given a copy, and frees that.
+        if (came.Raw is Some(raw)) {
+            return Ok(HttpResponse(came.Code, came.HeaderNames, came.HeaderValues, "", Some(Host.Kept(raw))));
+        }
+        return Ok(came);
     }
 
     /// Sends `request` and gives its answer as soon as its status and headers have come,

@@ -227,7 +227,8 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, `WithTimeout` (`Clock`); ticks with `Std.Dom` | built ([below](#stdtimes-names)) |
 | `Std.Random` | Numbers and bytes from the host's cryptographic generator (`Random`) | built ([below](#stdrandoms-names)) |
 | `Std.Dom` | A page kit, in a browser (`Dom`): finding and making elements, text, values, attributes, classes, and events as streams; text and never markup ([decision 0085](decisions/0085-bindings-fourth-cut.md), [below](#stddoms-names)). The canvas later | built |
-| `Std.Crypto` | Below | built (no key); after v0.1 (keys) |
+| `Std.Crypto` | Hashes, signatures checked, and keys that sign and seal ([below](#stdcryptos-names)) | built |
+| `Std.Encoding` | `Hex` and `Base64`, both kinds: `Encode` and `Decode`, which answers `None` to anything not written as it would write it ([decision 0150](decisions/0150-keys-the-program-cannot-read.md), [its names](standard-library.md#stdencoding)) | built |
 | `Std.Json` | Typed values to and from JSON text: `Json.Write(value)`, `Json.Read<T>(text, strict:)`, `JsonError(Path, Wanted, Found)` ([decision 0078](decisions/0078-http-requests-and-serving.md)) | built |
 | `Std.Tools` | What the files `cairn tools` generates are written over: a tool's arguments written as one JSON object, and its answer read as the type it promised ([decision 0093](decisions/0093-code-modes-runner.md)). A program has no need to open it; `ToolError`, which it may name, needs no `using` | built |
 | `Std.Ai` | A question to a language model, answered as text or as a type (`Llm`) ([decision 0114](decisions/0114-asking-a-model.md), [below](#stdais-names)). | built |
@@ -240,7 +241,7 @@ What is above needs no `using`. The rest of the standard library is in namespace
 
 There is no `Std.Collections`: lists, maps, sets and deques need no `using`. A `using` of a name under `Std` that isn't on this list is an error (C0240), and so is one of a namespace that is planned and not there yet, which says so (C0301).
 
-`Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto`, `Std.Dom`, `Std.Ai`, `Std.Agents`, `Std.Mcp`, `Std.Db`, `Std.Fs` and `Std.Evals` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
+`Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto`, `Std.Encoding`, `Std.Dom`, `Std.Ai`, `Std.Agents`, `Std.Mcp`, `Std.Db`, `Std.Fs` and `Std.Evals` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
 
 ### Std.Http's names
 
@@ -271,7 +272,7 @@ From [decision 0114](decisions/0114-asking-a-model.md).
 | `Llm.Text(prompt)`, with the same | `Result<string, ModelError>` | `Llm` | built |
 | `Llm.Stream(prompt)`, with the same | `Stream<Result<string, ModelError>>`: the text as it is written; an `Err` is the last item, and without one the answer is whole ([decision 0135](decisions/0135-answers-as-they-are-written.md)) | `Llm` | built |
 | `Llm.Used()` | `LlmUsed(Calls, Tokens, Dollars)`: what this request has used, or this run; `Dollars` is `None` where it isn't known | `Llm` | built |
-| `[Replay("recordings/x.jsonl")]` on a `test`, and `cairn test --record` | The test's questions are answered from that file, and the command asks what it lacks ([decision 0115](decisions/0115-recorded-answers.md)) | — | built |
+| `[Replay("recordings/x.jsonl")]` on a `test`, and `cairn test --record` | The test's questions to a model and its web requests are answered from that file, and the command asks what it lacks ([decisions 0115](decisions/0115-recorded-answers.md) and [0152](decisions/0152-recorded-web-calls.md)) | — | built |
 | `ModelError` | `Refused`, `CutOff`, `Mismatch(Path, Wanted, Found)`, `TooLong`, `Busy(RetryAfter)`, `BudgetExceeded(Budget)`, `TimedOut(After)`, `Rejected(Status, Message)`, `Unreachable` | — | built |
 
 ### Std.Db's names
@@ -337,12 +338,13 @@ From [decision 0036](decisions/0036-cryptography-from-the-platform.md), every ca
 | `Crypto.Equal(Bytes, Bytes)` | Two secrets compared without the time saying where they differ: each side's HMAC under a key made for the call | nothing | built |
 | `Ed25519PublicKey.ImportRaw(Bytes)`, `key.Verify(Bytes message, Bytes signature)`, `key.Raw` | An Ed25519 key from its 32 bytes, a `Result<Ed25519PublicKey, CryptoError>`, and a signature checked: a `bool`, `false` for a signature of the wrong length | nothing | built |
 | `P256PublicKey.ImportJwk(Bytes)`, `ImportCose(Bytes)`, `key.Verify(Bytes message, Bytes signature)` | An ECDSA P-256 signature checked, raw or DER: the algorithm is the key's type, never the message's ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)). An import is a `Result<P256PublicKey, CryptoError>`, `BadKey(Why)` for anything but a public key on P-256, and `key.Raw` is its uncompressed point | nothing | built |
-| `AeadKey.Generate()`, `key.Seal(Bytes, context:)`, `key.Open(Bytes, context:)` | AES-256-GCM; `Open` is a question | `Random` to make or seal | after v0.1 |
-| `AeadKey.Import(Secret<string>)`, `key.Export()` | A key in and out, as a `Secret` | | after v0.1 |
-| `Hmac.Sign`, `Hmac.Verify`, `Hkdf.Derive` | With a key | | after v0.1 |
-| `SigningKey.Generate()`, `key.Sign(Bytes)`, `key.Public` | Ed25519 | `Random` to make | after v0.1 |
-| `KeyPair.Generate()`, `publicKey.SealTo(Bytes)`, `pair.Open(Bytes)` | HPKE, to someone's public key | `Random` to make or seal | after v0.1 |
-| `Password.Hash(string)`, `Password.Verify(string, string)` | PBKDF2 until Argon2id | `Random` to hash | after v0.1 |
+| `HmacKey.Import(Secret<string>)`, `ImportBase64`, `ImportHex`, `key.Sign(Bytes)`, `key.Verify(Bytes message, Bytes tag)` | HMAC-SHA-256, as webhooks are signed with. An import is a `Result<HmacKey, CryptoError>` ([decision 0150](decisions/0150-keys-the-program-cannot-read.md)) | nothing | built |
+| `AeadKey.Import(Secret<string>)`, `key.Seal(Bytes, context)`, `key.Open(Bytes, context)` | AES-256-GCM, with a nonce the host draws; `Open` is a question, and any way of being wrong is `Rejected` | `Random` to seal | built |
+| `SigningKey.Import(Secret<string>)`, `key.Sign(Bytes)`, `key.PublicKey()` | Ed25519 | nothing | built |
+| `Generate()` for each, `key.Export()` | A key the program makes, and gives out as a `Secret` | `Random` | when a program needs it |
+| `Hkdf.Derive` | A key from a key | | when a program needs it |
+| `KeyPair.Generate()`, `publicKey.SealTo(Bytes)`, `pair.Open(Bytes)` | HPKE, to someone's public key | `Random` to make or seal | when a program needs it |
+| `Password.Hash(string)`, `Password.Verify(string, string)` | PBKDF2 until Argon2id | `Random` to hash | when a program needs it |
 
 A host whose Web Cryptography lacks an algorithm panics, saying which, rather than answer `false`, and so does one whose Ed25519 fails RFC 8032's own tests, which the loader asks it first (decision 0085); every host the project promises has them all (`tests/corpus/run/std-crypto.crn`).
 

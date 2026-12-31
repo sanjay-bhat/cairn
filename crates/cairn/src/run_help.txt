@@ -6,6 +6,8 @@
                            send it to that host, such as `api.example.com` or `127.0.0.1:8080`,
                            and can't read it. It goes in `Authorization`, or in a header you
                            name: `--secret "NAME=api.example.com in x-api-key"`
+                           In place of a host, `crypto:hmac`, `crypto:seal` or `crypto:sign`
+                           lets it use the secret as a key for that, and send it nowhere
   --model "<name>=<who>/<model> key <NAME>"
                            A model the program may ask, by the name it asks it by, and the
                            environment variable that holds its key, which the program never

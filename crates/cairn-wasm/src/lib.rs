@@ -427,16 +427,29 @@ pub fn request(input: &str) -> Reply {
                 cairn_compiler::manifest::pinned_tree(&manifest.modules, lock.unwrap_or(""))
                     .iter()
                     .map(|a| {
+                        let keys: Vec<String> = a.keys.iter().map(|k| json_str(k)).collect();
                         format!(
-                            "[{},{},{},{}]",
+                            "[{},{},{},{},[{}]]",
                             json_str(&a.name),
                             json_str(&a.version),
                             json_str(&a.key),
-                            a.pinned
+                            a.pinned,
+                            keys.join(",")
                         )
                     })
                     .collect();
-            tree = format!(",\"tree\":[{}]", all.join(","));
+            // The project's own JavaScript, which may import any of them.
+            let own = manifest.modules.iter().filter_map(|(key, s)| match s {
+                cairn_compiler::manifest::Source::File(f) => {
+                    Some(format!("[{},{}]", json_str(key), json_str(f)))
+                }
+                cairn_compiler::manifest::Source::Npm(_) => None,
+            });
+            tree = format!(
+                ",\"tree\":[{}],\"own\":[{}]",
+                all.join(","),
+                own.collect::<Vec<_>>().join(",")
+            );
         }
         // Cairn's own packages are the lock's (decision 0147).
         if req.get("audit").as_bool() == Some(true) {
@@ -591,6 +604,50 @@ pub fn request(input: &str) -> Reply {
         };
         let asked = db_command::asked(&strings(req.get("args"))).unwrap_or_default();
         return scripted(db_command::plans(&asked, &project, &db));
+    }
+    // What calls each module and package that `cairn audit` found a flaw known in (decision
+    // 0151). Code that doesn't check says nothing for certain about what it calls.
+    if command == "calls" {
+        use cairn_compiler::reach::{calls_to, Runs};
+        let files: Vec<String> = db.layout().map_or(paths.clone(), |l| {
+            l.members.iter().map(|m| m.path.clone()).collect()
+        });
+        if files
+            .iter()
+            .any(|f| db.diagnostics(f).iter().any(|d| d.is_error()))
+        {
+            return fail("its code has errors".into());
+        }
+        let of = |what: &str, package: bool| {
+            let Some(calls) = calls_to(&db, &files, what, package) else {
+                return Value::Null;
+            };
+            let by = calls.by.iter().map(|h| {
+                Value::Arr(vec![
+                    h.name.as_str().into(),
+                    h.path.as_str().into(),
+                    h.line.into(),
+                ])
+            });
+            let runs = match calls.runs {
+                Runs::Yes => "yes",
+                Runs::Tested => "tests",
+                Runs::No => "no",
+            };
+            Value::Arr(vec![runs.into(), Value::Arr(by.collect())])
+        };
+        let list = |key: &str, package: bool| {
+            let names = strings(req.get(key)).into_iter();
+            Value::Arr(names.map(|n| of(&n, package)).collect()).to_json()
+        };
+        return Reply {
+            json: format!(
+                "{{\"ok\":true,\"modules\":{},\"packages\":{}}}",
+                list("modules", false),
+                list("packages", true)
+            ),
+            wasm: Vec::new(),
+        };
     }
     // `only`: the files of a project a check reports on, when one of them was named, as
     // the native command reports on what it was given and checks it with the rest in view.
@@ -1083,6 +1140,7 @@ pub fn test_request(input: &str) -> Reply {
                 root,
                 models: &m.models,
                 secrets: &m.run_secrets,
+                run_grant: &m.run_grant,
             }),
             Err(why) => Err(why.clone()),
         })

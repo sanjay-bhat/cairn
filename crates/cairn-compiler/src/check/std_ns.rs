@@ -39,7 +39,13 @@ pub struct Namespace {
 /// library's is read under a name nobody can write (`gives_way`), as those that aren't
 /// `public` are, and the program can still say it in full. No other namespace's code may name
 /// one, since it would find the program's.
-const ADDED: &[(&str, &str)] = &[("Std.Ai", "LlmUsed"), ("Std.Agents", "ChatPart")];
+const ADDED: &[(&str, &str)] = &[
+    ("Std.Ai", "LlmUsed"),
+    ("Std.Agents", "ChatPart"),
+    ("Std.Crypto", "HmacKey"),
+    ("Std.Crypto", "AeadKey"),
+    ("Std.Crypto", "SigningKey"),
+];
 
 /// Namespaces that are designed, or asked for by the roadmap, and aren't there yet: what
 /// each will be for, and what a program does until then.
@@ -89,6 +95,11 @@ const HERE_AS: &[(&str, &str)] = &[
     ("Rand", "Std.Random"),
     ("Hash", "Std.Crypto"),
     ("Security", "Std.Crypto"),
+    ("Hmac", "Std.Crypto"),
+    ("Cryptography", "Std.Crypto"),
+    ("Hex", "Std.Encoding"),
+    ("Base64", "Std.Encoding"),
+    ("Convert", "Std.Encoding"),
     ("Html", "Std.Dom"),
     ("Io", "Std.Fs"),
     ("File", "Std.Fs"),
@@ -192,7 +203,7 @@ pub const FIRST_FILE: usize = MAX_USER_FILES;
 
 /// How many there are. The compiler's own tests have one more, which gives them a schema
 /// and reads an answer as `Std.Ai` does.
-const COUNT: usize = if cfg!(test) { 18 } else { 17 };
+const COUNT: usize = if cfg!(test) { 19 } else { 18 };
 
 pub static NAMESPACES: [Namespace; COUNT] = [
     Namespace {
@@ -237,7 +248,15 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         path: "Std.Crypto",
         file: FIRST_FILE + 4,
         src: include_str!("../std/crypto.crn"),
-        names: &["Crypto", "CryptoError", "Ed25519PublicKey", "P256PublicKey"],
+        names: &[
+            "AeadKey",
+            "Crypto",
+            "CryptoError",
+            "Ed25519PublicKey",
+            "HmacKey",
+            "P256PublicKey",
+            "SigningKey",
+        ],
         always: false,
     },
     Namespace {
@@ -342,10 +361,18 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         names: &["Dataset", "Score"],
         always: false,
     },
+    // Hex and base64 (decision 0150).
+    Namespace {
+        path: "Std.Encoding",
+        file: FIRST_FILE + 17,
+        src: include_str!("../std/encoding.crn"),
+        names: &["Base64", "Hex"],
+        always: false,
+    },
     #[cfg(test)]
     Namespace {
         path: "Std.SchemaTest",
-        file: FIRST_FILE + 17,
+        file: FIRST_FILE + 18,
         src: crate::schema::tests::LIBRARY,
         names: &["SchemaTest"],
         always: false,

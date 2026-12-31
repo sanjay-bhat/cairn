@@ -1,0 +1,28 @@
+--- hmac
+e9265dc1bf18d4ec36915d9e82226c7ea0fa4e7f8077f611515bd5e29ec9988c
+773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe
+37382aca9904369b184ed9e679b84084b3de5efb75af87c59e04d6b62f20be8e
+37382aca9904369b184ed9e679b84084b3de5efb75af87c59e04d6b62f20be8e
+37382aca9904369b184ed9e679b84084b3de5efb75af87c59e04d6b62f20be8e
+HmacKey(***) true false
+false false false
+Err(BadKey(Why: "the key is shorter than 16 bytes, so it could be guessed from one tag"))
+Err(BadKey(Why: "the key isn't written in hex"))
+Err(BadKey(Why: "the key isn't written in base64"))
+--- seal
+Ok(AeadKey(***))
+29 more, 1 first, the same twice: false
+Ok(Some("the safe is behind the painting"))
+Err(Rejected)
+60 of 60 changes refused
+Err(Rejected) Err(Rejected)
+29 Ok(0)
+Ok(Some("from Node"))
+Err(Rejected)
+Err(BadKey(Why: "the key isn't 32 bytes in base64 or hex, as `openssl rand -base64 32` writes them"))
+327680 Ok(Some("a"))
+--- sign
+SigningKey(***) 3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c
+92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00
+true false
+Err(BadKey(Why: "the key isn't 32 bytes in base64 or hex, as `openssl rand -base64 32` writes them"))

@@ -331,6 +331,11 @@ impl Checker<'_> {
             .collect();
         declared.extend(allowed(attrs, &self.syms.capabilities, &mut diags));
         self.diags.extend(diags);
+        // A test with a recording has its web requests answered from it, and the project's
+        // secrets with nothing in them (decision 0152).
+        if what != "an eval" && super::attrs::replay(attrs).is_some() {
+            declared.extend(["Net", "Env"].map(String::from));
+        }
         Under {
             kind: Kind::Test,
             what: what.to_string(),
@@ -378,6 +383,7 @@ impl Checker<'_> {
             return;
         }
         let list = missing.join(", ");
+        let missing_net = missing.iter().any(|m| m == "Net") && !under.in_eval;
         let all = caps.join(", ");
         // Everybody's rows are for a person to mean, and no fix's to add.
         let every = missing.iter().any(|m| m == EVERY_OWNER);
@@ -439,6 +445,9 @@ impl Checker<'_> {
                 )
                 .with_label(label)
                 .with_note("tests and evals run with `Clock` and `Random` made the same every time, `Llm` answered from recordings and a fresh `Db`; anything else one allows by name");
+                if missing_net {
+                    d = d.with_note("to have its requests answered from a file instead: `[Replay(\"recordings/name.jsonl\")]`, and `cairn test --record` once");
+                }
                 if let Some((at, _)) = add_at {
                     d = d.with_fix(
                         format!("allow it: add `[Allow({list})]`"),

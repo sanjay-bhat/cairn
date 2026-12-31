@@ -361,3 +361,83 @@ fn a_test_run_reaches_only_the_hosts_it_is_granted() {
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// A key the host holds makes tags, seals or signs where the host said so and does nothing
+/// else, nor is it sent; one that is for an address is no key for any of them (decision 0150).
+#[test]
+fn a_key_is_used_for_what_its_host_said() {
+    if node().is_none() {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    }
+    const KEY: &str = "000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f";
+    let dir = folder("keys");
+    let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/host/keys.crn");
+    std::fs::copy(program, dir.join("keys.crn")).unwrap();
+    let tried = |to: &str, key: &str| {
+        let secret = format!("KEY={to}");
+        let args = [
+            "run",
+            "--grant",
+            "Random",
+            "--grant",
+            "Net(127.0.0.1:9)",
+            "--secret",
+            &secret,
+            "keys.crn",
+        ];
+        let (code, out, err) = cairn(&dir, &args, &[("KEY", key)]);
+        assert!(
+            !format!("{out}{err}").contains(&key[..key.len().min(12)]),
+            "{out}{err}"
+        );
+        (code, out, err)
+    };
+    // What each of the four did: made a tag, sealed and opened, signed, and was sent.
+    let worked = |to: &str| {
+        let (code, out, err) = tried(to, KEY);
+        assert_eq!(code, Some(0), "{out}{err}");
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 4, "{out}");
+        assert!(lines[3].starts_with("Refused("), "{out}");
+        [
+            "HmacKey(***) a4f309015ae56e68",
+            "AeadKey(***) Ok(Some(\"hi\")) Err(Rejected)",
+            "SigningKey(***) true",
+        ]
+        .iter()
+        .zip(&lines)
+        .map(|(want, line)| {
+            assert!(
+                line.starts_with(want) || line.starts_with("Refused("),
+                "{out}"
+            );
+            line.starts_with(want)
+        })
+        .collect::<Vec<bool>>()
+    };
+    assert_eq!(worked("crypto:hmac"), [true, false, false]);
+    assert_eq!(worked("crypto:seal"), [false, true, false]);
+    assert_eq!(worked("crypto:sign"), [false, false, true]);
+    assert_eq!(
+        worked("crypto:hmac, api.example.com, crypto:seal"),
+        [true, true, false]
+    );
+    assert_eq!(worked("api.example.com"), [false, false, false]);
+    // One that could be guessed, and one that is no key.
+    let (_, out, _) = tried("crypto:hmac,crypto:seal,crypto:sign", "swordfish");
+    assert_eq!(out.matches("BadKey(").count(), 3, "{out}");
+    assert!(out.contains("shorter than 16 bytes"), "{out}");
+    for wrong in [
+        "crypto:hmc",
+        "crypto:",
+        "crypto:HMAC",
+        "crypto:hmac in x-key",
+        "crypto",
+    ] {
+        let (code, out, err) = tried(wrong, KEY);
+        assert_eq!(code, Some(2), "{wrong}: {out}{err}");
+        assert!(err.contains("`--secret`"), "{err}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}

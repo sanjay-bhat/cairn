@@ -40,6 +40,9 @@ pub struct Project<'a> {
     pub root: String,
     pub models: &'a [Model],
     pub secrets: &'a [(String, String)],
+    /// What `[run]` grants a run of the program: where `cairn test --record` may send a request
+    /// (decision 0152), and no test may otherwise.
+    pub run_grant: &'a [String],
 }
 
 /// Whether a grant covers a capability: `Db` covers `Db.Read`.
@@ -293,10 +296,11 @@ pub fn runner(
                 .eval
                 .map_or("null".into(), |e| format!("{{ runs: {} }}", e.runs));
             format!(
-                "[{setup}, {}, {needs}, {replay}, {}, {eval}, {}]",
+                "[{setup}, {}, {needs}, {replay}, {}, {eval}, {}, {}]",
                 json_str(&t.export),
                 json_str(&t.name),
-                t.hostile.map_or("null".into(), |n| n.to_string())
+                t.hostile.map_or("null".into(), |n| n.to_string()),
+                recordings::has_requests(t)
             )
         })
         .collect();
@@ -557,6 +561,9 @@ writeFileSync(file, "");
 Error.stackTraceLimit = 200;
 const wrote = (row) => appendFileSync(file, row.map((f) => encodeURIComponent(f)).join("\t") + "\n");
 // One test's row. `asking` answers its questions, from its recording or for one.
+// What a run of the program is granted. A test whose requests are answered from a recording
+// (decision 0152) has the network that goes with it, and the project's secrets.
+const given = (asking) => (asking?.reach ? { ...asking.reach, grant: [...grant.filter((g) => !/^Net\b/.test(g)), ...asking.reach.grant, "Env(NOT_GRANTED)"] } : { grant });
 const runOne = async ([setup, name], asking, evalHooks) => {
   const start = performance.now();
   // What the test prints stays with the test.
@@ -583,7 +590,7 @@ const runOne = async ([setup, name], asking, evalHooks) => {
     };
     // A virtual clock and a seeded generator (decision 0077): a test of a 30-second timeout
     // runs at once, and gets the same times and numbers on every run.
-    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant, hides, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), ...(evalHooks ? { evals: evalHooks } : {}), database: memory && { memory }, files: { test: files, under: new URL(".", import.meta.url) }, input: "", late: true });
+    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, ...given(asking), hides, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), ...(evalHooks ? { evals: evalHooks } : {}), database: memory && { memory }, files: { test: files, under: new URL(".", import.meta.url) }, input: "", late: true });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();
@@ -633,18 +640,18 @@ if (ways !== null) {
 // The tests that name a recording, where the run records: asked before any other is run, so
 // that what will be asked is said before anything is.
 const replays = [];
-for (const [i, [, , needs, replay, title]] of tests.entries()) if (needs === null && replay !== null) replays.push({ i, test: title, file: replay });
+for (const [i, [, , needs, replay, title, , , web]] of tests.entries()) if (needs === null && replay !== null) replays.push({ i, test: title, file: replay, web });
 const recorded = answers?.records && replays.length > 0 ? await answers.recordAll(replays, (i, asking) => runOne(tests[i], asking)) : new Map();
 const passed = new Set();
 for (const [i, test] of tests.entries()) {
-  const [, , needs, replay, title, , runs] = test;
+  const [, , needs, replay, title, , runs, web] = test;
   // A test that allows itself a capability this run doesn't grant isn't run (decision
   // 0063).
   if (needs !== null) {
     wrote(["skip", needs, "", "", "", "", "0", ""]);
     continue;
   }
-  const row = runs !== null ? await taken.runAll(runs, (asking) => runOne(test, asking)) : recorded.get(i) ?? (await runOne(test, replay === null ? null : answers.start(title, replay, false)));
+  const row = runs !== null ? await taken.runAll(runs, (asking) => runOne(test, asking)) : recorded.get(i) ?? (await runOne(test, replay === null ? null : answers.start(title, replay, false, null, 0, web)));
   if (row[0] === "ok") passed.add(i);
   wrote(row);
 }
@@ -1070,6 +1077,7 @@ pub fn test_file(
     // A file that is no project's keeps its recordings beside it.
     let folder = path.rfind(['/', '\\']).map_or("", |i| &path[..i.max(1)]);
     let mut asks = Asks::new(folder, asking, &[]);
+    asks.given(granted);
     asks.partial = others.into_iter().filter_map(|t| t.replay).collect();
     let finished = run(&wasm, &tests, granted, &asks, None)?;
     let place = |offset: u32| (None, file.place(offset));
@@ -1226,7 +1234,9 @@ pub fn test_project(
     }
     let mut asks = Asks::new(&found.root, asking, found.models);
     asks.partial = others.into_iter().filter_map(|t| t.replay).collect();
-    asks.secrets = found.secrets.iter().map(|(name, _)| name.clone()).collect();
+    asks.secrets = found.secrets.to_vec();
+    asks.reach(found.run_grant);
+    asks.given(granted);
     let finished = run(
         &wasm,
         &tests,
@@ -1581,7 +1591,9 @@ mod tests {
             }],
             record: None,
             partial: vec![said.into()],
-            secrets: vec![said.into()],
+            secrets: vec![(said.into(), said.into())],
+            reach: vec![said.into()],
+            settings: vec![said.into()],
             most: None,
             paid: 0.0,
         };
@@ -1602,16 +1614,16 @@ mod tests {
             .expect("the runner's own text is as it was");
         // The export, its setup, what it needs, its recording and its name; the project's
         // folder, for its files and for its recordings, and as it is shown; the model's five;
-        // the recording left out; and what the model's key and the project's secret are called,
-        // to keep from what a test reads.
+        // the recording left out; what the model's key and the project's secret are called, to
+        // keep from what a test reads; and where a recording may go, with that secret.
         let shown = json_str(&format!("{said}/"));
         assert_eq!(
             given.matches(&quoted).count() + given.matches(&shown).count(),
-            16
+            20
         );
         assert_eq!(
             given.matches("__GIVEN__").count(),
-            17,
+            21,
             "and the migration's"
         );
     }

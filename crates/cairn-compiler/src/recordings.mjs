@@ -30,14 +30,23 @@
 // `row`, a hash of what it held, with `by`, the name the provider gave the model, and `cost`,
 // in dollars, where they are known. The first of a row's says what the row was worth then,
 // `worth`, which the next recording is compared with.
+//
+// A web request's line (decision 0152) has `request` in place of a prompt, with `sent`, its
+// body, and `with`, its headers, and what came of it is a `status`, `headers` and a `body`, or
+// an `error`:
+//
+//   {"request":"GET https://api.example.com/orders/7","status":200,"body":{"id":7}}
+//
+// `cut` says that the answer broke off after what is there. In a line that was recorded `from`
+// is the host that answered.
 import * as recFs from "node:fs";
 import * as recPath from "node:path";
 import { createHash as recHash } from "node:crypto";
 
-const REC_VERSION = 2;
+const REC_VERSION = 3;
 // An agent's lines are the second version's: what reads only the first says so, and doesn't
 // say that a line of them is wrong.
-const recHead = (lines) => JSON.stringify({ cairn: "recording", version: lines.some((l) => l.calls !== undefined || l.asked.step !== undefined) ? 2 : 1 });
+const recHead = (lines) => JSON.stringify({ cairn: "recording", version: lines.some((l) => l.came !== undefined) ? 3 : lines.some((l) => l.calls !== undefined || l.asked.step !== undefined) ? 2 : 1 });
 // What each of `ModelError`'s cases carries, as the host says it: a kind of value for each.
 const REC_ERRORS = {
   __proto__: null,
@@ -54,7 +63,51 @@ const REC_ERRORS = {
 // What a model itself said, which it would say again. The rest is about the day it was
 // asked, and a test that kept one would fail for good.
 const REC_KEPT = ["Refused", "CutOff", "Mismatch", "TooLong"];
-const REC_ASKED = { __proto__: null, model: "the model's name", system: "the system text", prompt: "the prompt", schema: "the type asked for", maxTokens: "`maxTokens`", step: "the step", tools: "the tools", given: "what the tools gave", before: "what came before that" };
+const REC_ASKED = { __proto__: null, model: "the model's name", system: "the system text", prompt: "the prompt", schema: "the type asked for", maxTokens: "`maxTokens`", step: "the step", tools: "the tools", given: "what the tools gave", request: "the request", sent: "what was sent", with: "its headers", before: "what came before that" };
+
+// A request's body, or an answer's, as its line holds it: JSON as JSON, for a person to read,
+// other text as text, and what isn't text in base64.
+// With `exact`, JSON only where it is written as it would be written here: a program may take
+// the hash of an answer.
+const recBody = (body, exact = false) => {
+  if (body === undefined || body.length === 0) return undefined;
+  let text = body;
+  if (typeof body !== "string") {
+    try {
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
+    } catch {
+      return { base64: Buffer.from(body).toString("base64") };
+    }
+  }
+  const value = recAnswer(text, {});
+  if (exact && typeof value !== "string" && JSON.stringify(value) !== text) return text;
+  return recIsObject(value) && Object.hasOwn(value, "base64") ? text : value;
+};
+const recBytes = (body) => {
+  if (body === undefined) return new Uint8Array(0);
+  if (recIsObject(body) && Object.keys(body).join() === "base64" && typeof body.base64 === "string") return new Uint8Array(Buffer.from(body.base64, "base64"));
+  return new TextEncoder().encode(typeof body === "string" ? body : JSON.stringify(body));
+};
+// An answer's headers that are of that day, or of that connection, and those that hold a key.
+const REC_LEAVES = ["set-cookie", "date", "age", "content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive"];
+// Names a service gives what is as good as a password.
+const REC_KEYS = /^(?:.*(?:token|secret|password|passwd|api[-_]?key|access[-_]?key|private[-_]?key|credential|authorization|signature).*|jwt|session|sig)$/i;
+// The same in an address, or in a form: `a=1&token=...`.
+const recKeyInQuery = (text) => {
+  if (!/^[^\s=&]+=[^\s&]*(?:&[^\s=&]+=[^\s&]*)*$/.test(text)) return undefined;
+  return recKeyIn(Object.fromEntries(new URLSearchParams(text)));
+};
+const recKeyInUrl = (url) => (url.includes("?") ? recKeyInQuery(url.slice(url.indexOf("?") + 1).split("#")[0]) : undefined);
+const recKeyIn = (value) => {
+  if (Array.isArray(value)) return value.map(recKeyIn).find((k) => k !== undefined);
+  if (!recIsObject(value)) return undefined;
+  for (const [k, v] of Object.entries(value)) {
+    if (REC_KEYS.test(k) && typeof v === "string" && v.length >= 8) return k;
+    const within = recKeyIn(v);
+    if (within !== undefined) return within;
+  }
+  return undefined;
+};
 
 // JSON whose numbers keep every digit: a `long` is more than JavaScript's numbers hold.
 const recParse = (text) =>
@@ -111,6 +164,59 @@ const recAnswer = (text, schema) => {
   }
 };
 
+// A web request's line: what it asks, and what came of it.
+const REC_WEB = ["test", "from", "request", "sent", "with", "status", "headers", "body", "cut", "error"];
+const recWeb = (own, line, whole) => {
+  const text = own("request");
+  const said = typeof text === "string" ? /^([A-Za-z]+) (https?:\/\/\S+)$/.exec(text) : null;
+  let at = null;
+  try {
+    at = said && new URL(said[2]);
+  } catch {}
+  if (at === null) throw new Error("`request` is a method and a whole address: `GET https://api.example.com/orders/7`");
+  // A misspelt `cut` would be a test of something else.
+  const odd = Object.keys(whole).find((key) => !REC_WEB.includes(key));
+  if (odd !== undefined) throw new Error(`a request's line has no \`${odd}\`: it may have ${recList(REC_WEB.slice(2).map((key) => `\`${key}\``))}`);
+  line.asked = { request: `${said[1].toUpperCase()} ${at.origin}${at.pathname}${at.search}` };
+  const texts = (key) => {
+    const value = own(key);
+    if (value === undefined) return undefined;
+    if (!recIsObject(value) || !Object.values(value).every((v) => typeof v === "string")) throw new Error(`\`${key}\` is an object of texts: \`{"content-type": "application/json"}\``);
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k.toLowerCase(), v]));
+  };
+  // One that was recorded says all of what was sent, with nothing for nothing. A person's asks
+  // only for what it has.
+  const recorded = line.from !== undefined;
+  const sent = own("sent") === "" ? null : own("sent");
+  if (recorded || sent !== undefined) line.asked.sent = recKey(sent ?? null);
+  const head = texts("with");
+  if (recorded || head !== undefined) line.asked.with = recKey(head ?? {});
+  // A person's names those it is about, and no other.
+  if (!recorded) line.heads = head;
+  const [status, error, body, cut] = [own("status"), own("error"), own("body"), own("cut")];
+  if (error !== undefined) {
+    const kind = recIsObject(error) && Object.hasOwn(error, "kind") ? error.kind : undefined;
+    if (kind !== "TimedOut" && kind !== "Unreachable") throw new Error("a request's `error` is `{\"kind\": \"TimedOut\"}` or `{\"kind\": \"Unreachable\", \"why\": \"...\"}`; a service that says no answers with a `status`");
+    if (status !== undefined || body !== undefined) throw new Error("a request has an answer or an `error`, and one of them only");
+    const why = Object.hasOwn(error, "why") ? error.why : "the connection was refused";
+    if (typeof why !== "string") throw new Error("the error's `why` is text");
+    line.came = { error: kind, why };
+    return line;
+  }
+  if (status === undefined && body === undefined) throw new Error("a request's line says what came of it: a `status`, a `body`, or an `error`");
+  if (status !== undefined && !(Number.isInteger(status) && status >= 200 && status <= 599)) throw new Error("`status` is a whole number from 200 to 599");
+  if (cut !== undefined && typeof cut !== "boolean") throw new Error("`cut` is `true` where the answer breaks off after its `body`");
+  const headers = texts("headers") ?? {};
+  try {
+    new Headers(headers);
+  } catch {
+    throw new Error("`headers` has a name or a value that HTTP doesn't allow");
+  }
+  if (body !== undefined && !recorded) headers["content-type"] ??= typeof body === "string" ? "text/plain; charset=utf-8" : recIsObject(body) && Object.hasOwn(body, "base64") ? "application/octet-stream" : "application/json";
+  line.came = { status: status ?? 200, headers: Object.entries(headers), bytes: recBytes(body), cut: cut === true };
+  return line;
+};
+
 // One line, or a thrown `Error` that says what is wrong with it.
 const recLine = (raw) => {
   let from;
@@ -126,12 +232,13 @@ const recLine = (raw) => {
   for (const key of ["test", "from", "model", "system", "prompt", "tools", "before"]) {
     if (own(key) !== undefined && typeof own(key) !== "string") throw new Error(`\`${key}\` is text`);
   }
+  if (own("request") !== undefined) return recWeb(own, line, from);
   if (own("schema") !== undefined && own("schema") !== null && typeof own("schema") !== "string") throw new Error("`schema` is the text a recording wrote there, or null; a line of your own can leave it out");
   if (own("maxTokens") !== undefined && !recWhole(own("maxTokens"))) throw new Error("`maxTokens` is a whole number");
   if (!recWhole(line.tokens)) throw new Error("`tokens` is a whole number");
   if (own("step") !== undefined && !recWhole(own("step"))) throw new Error("`step` is a whole number: how many questions the agent asked before this one");
   if (own("given") !== undefined && !Array.isArray(own("given"))) throw new Error("`given` is a list of what the last calls came to: `[{\"tool\": \"GetOrder\", \"gave\": ...}]`");
-  for (const key of Object.keys(REC_ASKED)) if (own(key) !== undefined) line.asked[key] = key === "given" ? recKey(own(key)) : own(key);
+  for (const key of Object.keys(REC_ASKED)) if (own(key) !== undefined && !["sent", "with"].includes(key)) line.asked[key] = key === "given" ? recKey(own(key)) : own(key);
   line.turn = own("turn") === undefined ? "" : JSON.stringify(own("turn"));
   const [answer, error, calls] = [own("answer"), own("error"), own("calls")];
   if ([answer, error, calls].filter((v) => v !== undefined).length !== 1) throw new Error("a line has an `answer` or an `error`, or an agent's `calls`, and one of them only");
@@ -194,14 +301,21 @@ const recRead = (shown, text) => {
 // What a line asks that `asked` doesn't. A line a model answered says whether an agent asked,
 // by its `step`; a person's may leave that out, as it may the rest.
 const recChanged = (line, asked) => {
-  const said = Object.keys(line.asked).filter((key) => line.asked[key] !== asked[key]);
+  const heads = () => {
+    const has = JSON.parse(asked.with);
+    return Object.entries(line.heads).every(([name, value]) => Object.hasOwn(has, name) && has[name] === value);
+  };
+  const said = Object.keys(line.asked).filter((key) => (key === "with" && line.heads !== undefined && asked.with !== undefined ? !heads() : line.asked[key] !== asked[key]));
   if (line.from !== undefined && line.asked.step === undefined && asked.step !== undefined) said.push("step");
   // An agent's last answer is kept without the turn it came in, which a conversation goes on
   // from.
   if (line.from !== undefined && line.answer !== undefined && line.turn === "" && asked.kept) said.push("kept");
   return said;
 };
+// Whether a line is of the kind that is asked: a web request's, or a model's.
+const recKin = (line, asked) => (line.came === undefined) === (asked.request === undefined);
 const recFits = (line, asked) =>
+  recKin(line, asked) &&
   // What mostly tells two apart, first: a file may hold thousands.
   (line.asked.prompt === undefined || line.asked.prompt === asked.prompt) && (line.calls === undefined || asked.step !== undefined) && recChanged(line, asked).length === 0;
 const recSame = (a, b) => Object.keys(REC_ASKED).every((key) => a.asked[key] === b.asked[key]);
@@ -304,15 +418,19 @@ const REC_WHOLE = 5_000;
 // Thrown where a question can't be answered or recorded: the test ends there, whatever the
 // program would do with an error.
 class RecStop extends Error {}
+// What stands for a secret of the project's in a test that sends nothing: 32 bytes in base64,
+// the same for everybody, so that it does for a key as well.
+const REC_STAND_IN = "Y2Fpcm46IHRoaXMgaXMgbm8ga2V5LCBqdXN0IGEgdGU=";
 
 /**
  * The recordings of one run of tests. `config` is what the command was told: `root`, the
  * project's folder; `shown`, how its paths start; `models`, by name; `defaults`, the calls
  * and tokens of a model that says nothing; `partial`, the recordings that tests outside
  * this run name too; `record`: null, "missing" or "all"; and `most`, the
- * dollars an eval's run may cost, or null, with `paid`, those the runs before it have.
+ * dollars an eval's run may cost, or null, with `paid`, those the runs before it have. `reach`
+ * is where a request may be sent to be recorded, and the project's secrets with where each goes.
  */
-const recordings = ({ root, shown, models, defaults, partial, record, most, paid = 0 }) => {
+const recordings = ({ root, shown, models, defaults, partial, record, most, paid = 0, reach = { grant: [], settings: [], secrets: {} } }) => {
   const files = new Map();
   const named = Object.keys(models);
   // What a recording has spent of each model, over every test of this run.
@@ -322,7 +440,12 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
   // Questions whose cost isn't known yet, and who waits to hear of one that is.
   const unsettled = { n: 0, told: [] };
   let sends = 0;
+  const requests = { answered: 0, lost: 0 };
+  // The tests with requests that ran, by their file and name.
+  const ran = new Set();
   let kept = 0;
+  // What is worth a look before a file is shared.
+  const looks = new Set();
 
   const open = (file) => {
     if (files.has(file)) return files.get(file);
@@ -422,21 +545,28 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
 
   // Why no line answers, as near as can be told: a line of this test's own that no longer
   // fits, or another's with the same prompt.
-  const why = (f, test, asked, used, row) => {
-    const model = `\`${asked.model}\` was asked "${recPiece(asked.prompt)}"`;
+  // Whether a line may answer this test: a request that another test sent was answered after
+  // what that one had sent before it.
+  const recOurs = (l, test) => l.came === undefined || l.from === undefined || l.test === test;
+  const why = (whole, test, asked, used, row) => {
+    const web = asked.request !== undefined;
+    const f = { shown: whole.shown, exists: whole.exists, lines: whole.lines.filter((l) => recOurs(l, test)) };
+    const model = web ? `\`${recPiece(asked.request, 0, 200)}\`` : `\`${asked.model}\` was asked "${recPiece(asked.prompt)}"`;
     const old = row === null ? undefined : f.lines.find((l) => !used.has(l) && recFits(l, asked) && theirs(l, asked.model));
     if (old !== undefined) return `the answer in ${f.shown}:${old.n} is from \`${recPiece(old.from)}\`, and \`${asked.model}\` is \`${who(asked.model)}\` now`;
     const again = f.lines.filter((l) => recFits(l, asked)).length;
-    if (again > 0) return `this question was asked ${again + 1} times, and ${f.shown} has ${recCount(again, "answer")} to it: ${model}`;
-    if (!f.exists) return `${f.shown} isn't there yet, and a model is asked: ${model}`;
+    if (again > 0) return `this ${web ? "request was sent" : "question was asked"} ${again + 1} times, and ${f.shown} has ${recCount(again, "answer")} to it: ${model}`;
+    if (!f.exists) return `${f.shown} isn't there yet, and ${web ? "a request is sent" : "a model is asked"}: ${model}`;
     const changed = (l) => recChanged(l, asked);
     const near = f.lines
-      .filter((l) => !used.has(l) && (l.asked.prompt === asked.prompt || (l.test === test && l.from !== undefined)))
+      .filter((l) => !used.has(l) && recKin(l, asked) && ((web ? l.asked.request === asked.request : l.asked.prompt === asked.prompt) || (l.test === test && l.from !== undefined)))
       .sort((a, b) => changed(a).length - changed(b).length)[0];
-    if (near === undefined) return `${f.shown} has no answer to this question: ${model}`;
+    const another = web ? whole.lines.find((l) => !recOurs(l, test) && recFits(l, asked)) : undefined;
+    if (another !== undefined) return `${f.shown}:${another.n} answers this request for the test "${recPiece(another.test ?? "")}", and each test has its own: what a service says depends on what it was sent before. It was ${model}`;
+    if (near === undefined) return `${f.shown} has no answer to this ${web ? "request" : "question"}: ${model}`;
     const parts = changed(near);
-    let said = `the answer in ${f.shown}:${near.n} is to another question: ${recList(parts.map((key) => REC_ASKED[key] ?? "whether it is in a conversation"))} changed since`;
-    const text = ["prompt", "system", "given"].find((key) => parts.includes(key));
+    let said = `the answer in ${f.shown}:${near.n} is to another ${web ? "request" : "question"}: ${recList(parts.map((key) => REC_ASKED[key] ?? "whether it is in a conversation"))} changed since`;
+    const text = ["prompt", "system", "given", "request", "sent", "with"].find((key) => parts.includes(key));
     if (text !== undefined && near.asked[text] !== undefined && asked[text] !== undefined) {
       const [a, b] = [near.asked[text], asked[text]];
       let same = 0;
@@ -446,6 +576,7 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
     }
     return said;
   };
+  const WEB_HELP = "help: `cairn test --record` sends the request for real, and keeps its answer; or write the answer in the file by hand";
   const HELP = (row) => `help: \`${row === null ? "cairn test --record" : "cairn eval --live"}\` asks the model, which costs what the question does, and keeps its answer; or write the answer in the file by hand`;
 
   /**
@@ -477,7 +608,7 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
   };
 
   /** One test's asking: what the loader asks in the model's place, and what came of it. */
-  const start = (test, file, live, row = null, at = 0) => {
+  const start = (test, file, live, row = null, at = 0, web = false) => {
     const f = open(file);
     const used = row?.used ?? new Set();
     // In the order they were asked, whichever is answered first.
@@ -493,7 +624,7 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
     // An eval's row has `about` too, what each of its lines says of it, and `worth`, what it
     // came to by how it ended; `sent` hears of every question, before it goes and whenever
     // more is known of it.
-    const own = { test, file: f, row, at, about: null, worth: null, sent: null, llm: live ? models : "test", models: new Set(), missing: false, failed: null, over: false, asked: 0, slots, waiting: [], kit: null };
+    const own = { test, file: f, row, at, about: null, worth: null, sent: null, llm: live ? models : "test", models: new Set(), hosts: new Set(), web, live, twin: false, reach: null, missing: false, failed: null, over: false, asked: 0, slots, waiting: [], kit: null };
     const fail = (message) => {
       own.failed ??= message;
       throw new RecStop(message);
@@ -656,31 +787,122 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
         if (line.error !== undefined) throw kit.failure(line.error.kind, line.error.carries);
         return line;
       };
-      const asking = (way, how, gives) => (text) => {
-        const answered = answer(way, how, text).then(gives);
-        const settled = answered.then(() => {}, () => {});
-        own.waiting.push(settled);
-        due++;
-        const mine = turn.then(() => new Promise(setImmediate)).then(() => settled).then(() => {
-          due--;
-          return answered;
-        });
-        turn = mine.then(() => {}, () => {});
-        return mine.catch((e) => {
-          if (!(e instanceof RecStop)) {
-            if (Object.hasOwn(REC_ERRORS, e?.name)) throw e;
-            // Neither a model's error nor `fail`'s: a mistake here. The program would take it
-            // for the first, and the recording be lost without a word.
-            own.failed ??= `this question couldn't be kept: ${e?.message}`;
-          }
-          return own.over ? new Promise(() => {}) : kit.stop(own.failed ?? e.message);
-        });
-      };
+      const asking = (way, how, gives) => (text) => inTurn(answer(way, how, text).then(gives), kit.stop, (e) => Object.hasOwn(REC_ERRORS, e?.name));
       return {
         ask: asking("ask", kit.once, (line) => line.answer),
         step: asking("step", kit.steps, ({ answer = "", calls = [], turn = "" }) => JSON.stringify({ text: answer, calls: calls.map((c) => ({ ...c, input: kit.seen(c.input) })), raw: turn })),
       };
     };
+    // Gives an answer when its turn comes. `theirs` says which errors are the program's to hear
+    // of, and `stop` ends the test.
+    const inTurn = (answered, stop, theirs) => {
+      const settled = answered.then(() => {}, () => {});
+      own.waiting.push(settled);
+      due++;
+      const mine = turn.then(() => new Promise(setImmediate)).then(() => settled).then(() => {
+        due--;
+        return answered;
+      });
+      turn = mine.then(() => {}, () => {});
+      return mine.catch((e) => {
+          if (!(e instanceof RecStop)) {
+            if (theirs(e)) throw e;
+            // Neither a model's error nor `fail`'s: a mistake here. The program would take it
+            // for the first, and the recording be lost without a word.
+            own.failed ??= `this question couldn't be kept: ${e?.message}`;
+          }
+          return own.over ? new Promise(() => {}) : stop(own.failed ?? e.message);
+        });
+    };
+
+    // What a key that the host holds has made: another in a replay, whose keys are stand-ins,
+    // so it is `***` in the file and in what is looked for.
+    const made = new Set();
+    const masked = (text) => [...made].reduce((t, form) => t.replaceAll(form, "***"), text);
+    // A web request, answered from the file or sent for real (decision 0152).
+    const request = async (r, go, holds) => {
+      own.asked++;
+      if (f.broken !== null) fail(f.broken);
+      if (own.twin) fail(`two tests are called "${recPiece(test)}" and name ${f.shown}: give one of them another name, since each test's requests are kept under its own`);
+      const { host } = new URL(r.url);
+      const body = recBody(r.body);
+      // As what it is: a text, bytes, or JSON.
+      const sent =
+        made.size === 0 || body === undefined ? body
+        : typeof body === "string" ? masked(body)
+        : recIsObject(body) && Object.hasOwn(body, "base64") ? { base64: masked(body.base64) }
+        : recParse(masked(JSON.stringify(body)));
+      const heads = Object.fromEntries(Object.entries(r.sent).map(([name, value]) => [name, masked(value)]));
+      const asked = { request: `${r.method} ${masked(r.url)}`, sent: recKey(sent ?? null), with: recKey(heads) };
+      const slot = { line: null };
+      slots.push(slot);
+      // A test that lacks one answer is recorded whole, each request after those before it.
+      const stands = (l) => recOurs(l, test) && (!live || l.fresh || l.from === undefined);
+      const line = f.lines.find((l) => !used.has(l) && stands(l) && recFits(l, asked));
+      if (line === undefined || line.from !== undefined) own.hosts.add(host);
+      if (line !== undefined) {
+        used.add(line);
+        line.used = true;
+        slot.line = line;
+        return line.came;
+      }
+      if (!live) {
+        own.missing = true;
+        fail(`${why(f, test, asked, used, null)}\n${WEB_HELP}`);
+      }
+      let got;
+      out++;
+      try {
+        got = await go();
+        requests.answered++;
+      } catch (e) {
+        const may = /its host would grant it with `(Net\(.*\))`$/.exec(e?.message)?.[1];
+        if (may === undefined) requests.lost++;
+        fail(may === undefined ? `\`${asked.request}\` got no answer to record: ${e?.message}` : `recording may send requests only where a run of the program may, and not to \`${host}\`: \`cairn test --record --grant "${may}"\`, or in a project, \`grant = ["${may}"]\` under \`[run]\` in \`cairn.toml\``);
+      } finally {
+        out--;
+      }
+      // What a service says of today, which a test that kept it would hear for good.
+      if (got.status === 429 || got.status >= 500) fail(`\`${asked.request}\` was answered ${got.status}, which is about today, so it isn't kept. For a test of what the program does then, write the line by hand: {"request": "${asked.request}", "status": ${got.status}}`);
+      const headers = Object.fromEntries(got.headers.filter(([name]) => !REC_LEAVES.includes(name.toLowerCase())));
+      const answer = recBody(got.bytes, true);
+      const raw = JSON.stringify({ test, from: host, request: asked.request, with: Object.keys(heads).length === 0 ? undefined : heads, sent, status: got.status, headers, body: answer });
+      if (holds(raw)) fail("the request or its answer holds one of this run's keys, and a recording is a file to share: nothing of it was written");
+      slot.line = { ...recLine(raw), fresh: true, used: true };
+      used.add(slot.line);
+      f.lines.push(slot.line);
+      const texts = [answer, sent].filter((t) => typeof t === "string");
+      const key = recKeyIn(answer) ?? recKeyIn(sent) ?? recKeyIn(headers) ?? recKeyInUrl(asked.request) ?? recKeyInUrl(headers.location ?? "") ?? texts.map(recKeyInQuery).find((k) => k !== undefined);
+      if (key !== undefined) looks.add(`${f.shown} has a \`${key}\` in it, from \`${recPiece(asked.request, 0, 100)}\`: look at it before you share the file`);
+      return slot.line.came;
+    };
+    if (web) {
+      // What the run of this test is given: every host where nothing leaves, and what a run of
+      // the program may reach where something does. A key is one that only looks like a key,
+      // unless a request is really sent.
+      own.asks.tape = {
+        answer: (r, go, holds, stop) => inTurn(request(r, go, holds), stop, () => false),
+        made: (bytes) => {
+          const base64 = Buffer.from(bytes).toString("base64");
+          const hex = Buffer.from(bytes).toString("hex");
+          const url = Buffer.from(bytes).toString("base64url");
+          // The longer first, or a `=` would be left of one.
+          for (const form of [encodeURIComponent(base64), base64, base64.replace(/=+$/, ""), url, hex, hex.toUpperCase()]) made.add(form);
+        },
+      };
+      if (!live) {
+        const name = JSON.stringify([file, test]);
+        own.twin = ran.has(name);
+        ran.add(name);
+      }
+      const standIn = (to) => {
+        const [, hosts, header] = /^(.*?)(?:\s+in\s+(\S+))?$/.exec(to.trim());
+        return { to: hosts.split(","), ...(header === undefined ? {} : { header }), value: REC_STAND_IN };
+      };
+      own.reach = live
+        ? { grant: [...(reach.grant.length > 0 ? reach.grant : ["Net(not-granted.invalid)"]), ...reach.settings], secrets: reach.secrets }
+        : { grant: ["Net", ...reach.settings], secrets: Object.fromEntries(Object.entries(reach.secrets).map(([name, to]) => [name, standIn(to)])) };
+    }
     own.asks.busy = () => out > 0 || due > 0;
     return own;
   };
@@ -713,7 +935,7 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
     await Promise.all(own.waiting);
     const failed = (message) => ["fail", message, "", "", "", ""];
     if (own.failed !== null) return failed(own.failed);
-    if (own.asked === 0 && row[0] === "ok" && own.row === null) return failed(`this test names ${own.file.shown} and asked no model: take its \`[Replay]\` off, or have it ask`);
+    if (own.asked === 0 && row[0] === "ok" && own.row === null) return failed(`this test names ${own.file.shown} and ${own.web ? "asked no model and sent no request" : "asked no model"}: take its \`[Replay]\` off, or have it ask`);
     const lines = own.slots.map((s) => s.line).filter((l) => l !== null);
     // This test's own, and one a test before it was given and couldn't keep.
     const fresh = lines.filter((l) => l.fresh && (l.test === own.test || l.filed === undefined));
@@ -742,7 +964,9 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
       return row;
     }
     // An eval's answers in the same file are its own, whatever a test asked again.
-    const gone = record === "all" ? f.lines.filter((l) => l.from !== undefined && l.row === undefined && !l.fresh && fresh.some((n) => recSame(n, l))) : [];
+    // A test's requests are recorded all together, so its old ones go.
+    const old = (l) => (l.came !== undefined ? own.live && l.test === own.test : record === "all" && fresh.some((n) => recSame(n, l)));
+    const gone = f.lines.filter((l) => l.from !== undefined && l.row === undefined && !l.fresh && old(l));
     const group = lines.filter((l) => l.from !== undefined && (l.test === own.test || fresh.includes(l)) && !gone.includes(l));
     const unfiled = fresh.filter((l) => l.filed === undefined).length;
     if (unfiled > 0) {
@@ -815,19 +1039,23 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
     const rows = new Map();
     const chosen = [];
     let failed = false;
-    for (const { i, test, file } of tests) {
-      const own = start(test, file, false);
+    let stopped = false;
+    for (const { i, test, file, web } of tests) {
+      const own = start(test, file, false, null, 0, web);
       const row = await run(i, own);
       failed ||= own.failed !== null && !own.missing;
-      if (own.missing || (record === "all" && own.models.size > 0)) chosen.push({ i, own });
+      stopped ||= row[0] !== "ok" && !own.missing;
+      if (own.missing || (record === "all" && own.models.size + own.hosts.size > 0)) chosen.push({ i, own });
       else rows.set(i, row);
     }
     if (chosen.length === 0) {
       if (failed) tell("Nothing was asked.");
-      else tell(record === "all" ? "Nothing to record: no test asks a question that a model answered." : "Nothing to record: each question already has its answer. `--record=all` asks them again.");
+      else if (stopped) tell("Nothing was recorded: a test that failed asked for nothing that its file lacks. `--record=all` asks for everything again.");
+      else tell(record === "all" ? "Nothing to record: no test asks for what was recorded." : "Nothing to record: each question already has its answer. `--record=all` asks them again.");
       return rows;
     }
     const names = [...new Set(chosen.flatMap(({ own }) => [...own.models]))].sort();
+    const hosts = [...new Set(chosen.flatMap(({ own }) => [...own.hosts]))].sort();
     // Said once, before anything is paid for.
     const refuse = (message) => {
       for (const { i, own } of chosen) rows.set(i, ["fail", message, "", "", "", "", "0", ""]);
@@ -835,7 +1063,7 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
       return rows;
     };
     for (const name of names) {
-      const no = chosen[0].own.kit.unready(models, name);
+      const no = chosen.find(({ own }) => own.kit !== null).own.kit.unready(models, name);
       if (no !== null) return refuse(no.replace(/^error: /, ""));
     }
     for (const { own } of chosen) {
@@ -847,11 +1075,15 @@ const recordings = ({ root, shown, models, defaults, partial, record, most, paid
     }
     if (record === "all") for (const f of files.values()) for (const l of f.lines) l.used = false;
     const asks = names.map((n) => `\`${n}\` (${models[n].provider}/${models[n].model}, at most ${recCount(models[n].calls, "call")} and ${recCount(models[n].tokens, "token")})`);
-    tell(`Recording ${recCount(chosen.length, "test")}, which ${chosen.length === 1 ? "asks" : "ask"} ${recList(asks)}.`);
-    for (const { i, own } of chosen) rows.set(i, await run(i, start(own.test, own.file.file, true)));
+    const s = chosen.length === 1 ? "s" : "";
+    const does = [...(names.length > 0 ? [`ask${s} ${recList(asks)}`] : []), ...(hosts.length > 0 ? [`send${s} requests to ${recList(hosts.map((h) => `\`${h}\``))}`] : [])];
+    tell(`Recording ${recCount(chosen.length, "test")}, which ${does.join(", and ")}.${hosts.length > 0 ? " Each request is sent for real, so what it changes there is changed." : ""}`);
+    for (const { i, own } of chosen) rows.set(i, await run(i, start(own.test, own.file.file, true, null, 0, own.web)));
     const cost = spent === null ? [] : named.filter((n) => spent.spent(n).calls > 0).map((n) => `${recCount(spent.spent(n).calls, "call")} and ${recCount(spent.spent(n).tokens, "token")} of \`${n}\``);
+    const used = [...(cost.length > 0 || hosts.length === 0 ? [`${cost.length > 0 ? recList(cost) : "no calls"} used`] : []), ...(hosts.length > 0 ? [`${requests.answered === 0 ? "no request" : recCount(requests.answered, "request")} answered${requests.lost > 0 ? ` and ${requests.lost} not` : ""}`] : [])];
     const where = [...files.values()].filter((f) => f.wrote).map((f) => f.shown);
-    tell(`Recorded ${recCount(kept, "answer")}${where.length > 0 ? ` in ${recList(where)}` : ""}: ${cost.length > 0 ? recList(cost) : "no calls"} used.`);
+    tell(`Recorded ${recCount(kept, "answer")}${where.length > 0 ? ` in ${recList(where)}` : ""}: ${used.join(", ")}.`);
+    for (const look of looks) tell(`note: ${look}.`);
     return rows;
   };
 

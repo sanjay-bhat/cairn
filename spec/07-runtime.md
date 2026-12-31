@@ -162,6 +162,7 @@ Result<Secret<string>, EnvError> Key() uses Env => Env.Secret("STRIPE_KEY");
 - **`Env.Secret(name)`** gives a `Secret<string>`, for a host that names that secret and where it may go. The program holds no text: the host keeps it. In a page it is always `Refused`, since whoever opens a page can read what it holds.
 - **`Secret<T>`** is a type of the language, seen without a `using`. It shows as `Secret(***)` wherever a value becomes text, inside any other value too. It has no `==` and no order (C0204), no JSON (C0299), nothing to say in a log (C0304), no place in a request's body (C0305), and doesn't cross to a binding's JavaScript (C0274). `Secret.Of(value)` makes one from what the program has, such as a token in an answer; what it was made from isn't hidden.
 - **`Auth`** says how a request sends one: `Auth.Bearer(key)`, `Auth.Basic(user, password)`, or `Auth.Header("x-api-key", key)`. Every method of `Http` takes `auth:`, and so do `Request`'s, for `Http.Send` and `Http.Stream`. The host puts the text in as the request leaves:
+  - A secret named with `crypto:hmac`, `crypto:seal` or `crypto:sign` is a key that `Std.Crypto` may use for that, and goes nowhere unless a host is named too ([Cryptography](#cryptography)).
   - A secret of the host's goes only to the hosts named for it, in `Authorization` or in the one header named for it (`"api.example.com in x-api-key"`). One the program made goes to any host it may reach.
   - Never over plain `http`, except to this machine, and never on to another origin in a redirect.
   - The white space at a key's ends isn't sent, except in a password of `Basic`.
@@ -319,13 +320,34 @@ void Charge(Order order, int cents) {
 
 Encryption, hashing and signing are done by the host's Web Cryptography API, which each host in the table offers (not yet confirmed for every algorithm on every one), and reached through `Std.Crypto` ([decision 0036](../docs/decisions/0036-cryptography-from-the-platform.md)). No keyed cryptography is written in Cairn or compiled into a program (the hash of a map's keys, above, protects a table's speed and no secret): WebAssembly can't promise that code takes the same time whatever the key; the platform's native code is written to, and keeps the key behind a handle the program can't read.
 
-- A key is an opaque value (`AeadKey`, `SigningKey`, `KeyPair`): it has no bytes to read, and prints as `AeadKey(***)`.
-- `key.Seal(data)` draws its own nonce and returns one `Bytes`; `key.Open(sealed)` returns a `Result`, and never part of the plaintext.
+- A key is an opaque value (`HmacKey`, `AeadKey`, `SigningKey`), made from a `Secret<string>`: it has no bytes to read, and prints as `AeadKey(***)`.
+- **The host says what a key it holds is for** ([decision 0150](../docs/decisions/0150-keys-the-program-cannot-read.md)): `crypto:hmac`, `crypto:seal` or `crypto:sign`, in place of a host or beside one. A secret that is only named with where it may go is no key: `Import` answers `Refused`. Otherwise a program could have a password's tag made, and anybody could try passwords against that.
+
+  ```toml
+  [run.secrets]
+  WEBHOOK_KEY = "crypto:hmac"
+  NOTES_KEY = "crypto:seal"
+  ```
+
+- `key.Seal(data, context)` draws its own nonce, from the host's generator and never the seeded one, and returns one `Bytes`; `key.Open(sealed, context)` returns a `Result`, and never part of the plaintext. `context` says what the value is and whose; `Open` has to be given the same.
+- A tag is checked with `key.Verify(message, tag)`, in a time that says nothing about where a wrong one differs.
+
+  ```cairn
+  using Std.Crypto;
+  using Std.Encoding;
+
+  // Whether a request's body was signed with the key its sender and this program share.
+  async bool Signed(HmacKey key, Bytes body, string header) {
+      let Some(tag) = Hex.Decode(header) else { return false; };
+      return await key.Verify(body, tag);
+  }
+  ```
+
 - What draws randomness declares `uses Random`. Hashing and verifying are host calls with no capability.
 - **A signature is checked by the algorithm of the key's type**, never by a field in the message: `Ed25519PublicKey` is Ed25519, `P256PublicKey` is ECDSA on P-256, the one passkeys and digital credentials use ([decision 0075](../docs/decisions/0075-crash-trails-receipts-and-checked-proofs.md)).
 - **A proof is checked, never made.** A verifier of any proof takes the statement with the proof, has its key pinned when compiling, names its system as a type, answers with a `Result`, and states its security level. Nothing in Cairn's toolchain proves, compiles circuits or runs a trusted setup.
 
-Built: the parts that hold no key, `Std.Crypto`'s hashes, `Crypto.Equal`, and Ed25519 and P-256 signatures checked (decision 0085); a host without an algorithm panics, naming it, rather than answer `false`. Keys need `Secret<T>`, which Phase 5 brings, and come after v0.1.
+Built: hashes, `Crypto.Equal`, Ed25519 and P-256 signatures checked (decision 0085), and the three keys (decision 0150); a host without an algorithm panics, naming it, rather than answer `false`. Making a key in the program, HKDF, sealing to a public key and hashing passwords aren't built.
 
 ## Feature detection
 
@@ -360,7 +382,7 @@ Built in milestone 6 ([decision 0048](../docs/decisions/0048-uses-checked-and-th
   | `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, `WithTimeout` (built); a stream of ticks, with `Std.Dom` | `Clock` |
   | `Std.Random` | Numbers and bytes from the host's cryptographic generator; there is no weaker one (built) | `Random` |
   | `Std.Dom` | A page kit, in a browser (the canvas later). Events arrive as streams (`await foreach (click in button.Clicks())`), so the standard library hands the host no function to keep; what must be settled while the browser delivers the event is said when subscribing (`form.Submits()` keeps the form on the page; `field.Keys(["Enter"], preventDefault: true)` keeps those keys from the browser) | `Dom` |
-  | `Std.Crypto` | Hashing, and verifying a signature | none |
+  | `Std.Crypto` | Hashing, verifying a signature, and keys that sign and seal ([Cryptography](#cryptography)) | none; `Random` to seal |
   | `Std.Tools` | What the files `cairn tools` generates are written over: a tool's arguments as JSON, its answer read as its type ([chapter 5](05-ai.md#code-mode)); each tool's binding declares its own capability | none |
 
   | `Std.Fs` | Files in the folders a grant names ([Files](#files)) | `Fs`, or one of its two |

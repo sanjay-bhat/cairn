@@ -4,6 +4,7 @@ error[C0267]: a test calls `Fetch`, which uses Net, and is given no Net unless i
 24 |     Assert.Equal(await Fetch("https://example.com"), "");
    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Net
    = note: tests and evals run with `Clock` and `Random` made the same every time, `Llm` answered from recordings and a fresh `Db`; anything else one allows by name
+   = note: to have its requests answered from a file instead: `[Replay("recordings/name.jsonl")]`, and `cairn test --record` once
 help: allow it: add `[Allow(Net)]`
 
 error[C0267]: an eval calls `Fetch`, which uses Net, and is given no Net unless it allows it

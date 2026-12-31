@@ -554,16 +554,20 @@ Random values: `Random.Int(1, 7)`, `Random.Pick(names)`.
 
 ## Std.Crypto
 
-Hashes, comparing secrets, and checking signatures.
+Hashes, comparing secrets, checking signatures, and keys that sign and seal.
 
 ### CryptoError
 
-Why a key wasn't imported.
+Why a key wasn't imported, or what was sealed wasn't opened.
 
 ```text
 enum CryptoError {
     /// Not a key of this kind, or not one written as its format says: what was wrong.
     BadKey(string Why),
+    /// The host holds this key for something else: what would change that.
+    Refused(string Why),
+    /// Not sealed with this key and this context, or changed since. Which of them isn't said.
+    Rejected,
 }
 ```
 
@@ -591,6 +595,55 @@ An ECDSA public key on P-256, the curve passkeys and digital credentials sign wi
 - `static async Result<P256PublicKey, CryptoError> ImportCose(Bytes cose)`: A key written as a COSE key (RFC 9053), as WebAuthn hands one over: a CBOR map with `kty` 2, `crv` 1, and its `x` and `y`.
 - `async bool Verify(Bytes message, Bytes signature)`: Whether `signature` is this key's on `message`, under SHA-256: raw (`r` then `s`, 64 bytes) or DER, as WebAuthn sends it.
 - `Bytes Raw`: The key as the curve's uncompressed point: `0x04`, then `x` and `y`. A copy, the caller's own: writing to it changes nothing of the key.
+
+### HmacKey
+
+A key that shows a message is from someone who has it, and unchanged: HMAC-SHA-256, as most services sign their webhooks with. Whoever can check with it can sign with it too. The host names a key it holds with what it is for: `WEBHOOK_KEY = "crypto:hmac"`.
+
+- `static async Result<HmacKey, CryptoError> Import(Secret<string> key)`: The key's text, as it stands, is the key: at least 16 bytes. White space around it, such as the line break after one read from a file, is no part of it.
+- `static async Result<HmacKey, CryptoError> ImportBase64(Secret<string> key)`: The key is what the text writes in base64, of either kind. A `whsec_` before it, as Standard Webhooks write one, is no part of it.
+- `static async Result<HmacKey, CryptoError> ImportHex(Secret<string> key)`: The key is what the text writes in hex.
+- `async Bytes Sign(Bytes message)`: The tag of `message` under this key: 32 bytes.
+- `async bool Verify(Bytes message, Bytes tag)`: Whether `tag` is this key's for `message`. How long it takes says nothing about where a wrong one differs, which `==` on two texts would.
+- `string ToString()`: `HmacKey(***)`.
+
+### AeadKey
+
+A key that seals: AES-256-GCM. What it sealed can be read, and changed, only with the key. The host names a key it holds with what it is for: `NOTES_KEY = "crypto:seal"`. One key seals at most some four billion messages.
+
+- `static async Result<AeadKey, CryptoError> Import(Secret<string> key)`: A key of 32 bytes, in base64 of either kind or in hex: `openssl rand -base64 32` makes one. A password isn't one.
+- `async Bytes Seal(Bytes data, string context) uses Random`: `data`, sealed. `context` says what it is and whose, as in `$"note {id}"`: it isn't kept secret or in what comes back, and `Open` has to be given the same, so that a sealed value moved to somebody else's row doesn't open there. Each call draws a number of its own, so sealing one thing twice gives two different values.
+- `async Result<Bytes, CryptoError> Open(Bytes sealed, string context)`: What was sealed, if it was sealed with this key and this context and nobody changed it.
+- `string ToString()`: `AeadKey(***)`.
+
+### SigningKey
+
+A key that signs, and whose public half anybody may check with: Ed25519. The host names a key it holds with what it is for: `RELEASE_KEY = "crypto:sign"`.
+
+- `static async Result<SigningKey, CryptoError> Import(Secret<string> key)`: A private key of 32 bytes, in base64 of either kind or in hex: `openssl rand -base64 32` makes one.
+- `async Bytes Sign(Bytes message)`: This key's signature on `message`: 64 bytes.
+- `async Ed25519PublicKey PublicKey()`: The half to give away, which checks what this one signs.
+- `string ToString()`: `SigningKey(***)`.
+
+## Std.Encoding
+
+Bytes as text: hex and base64.
+
+### Hex
+
+Bytes in hex, two digits each: `Hex.Encode(tag)`.
+
+- `static string Encode(Bytes bytes)`: `bytes` in hex, in small letters.
+- `static Bytes? Decode(string text)`: The bytes that `text` writes, its letters small or capital; `None` for anything that isn't pairs of hex digits.
+
+### Base64
+
+Bytes in base64: `Base64.Encode(tag)`, or `Base64.EncodeUrl(tag)` for one that goes in an address, a cookie or a token.
+
+- `static string Encode(Bytes bytes)`: `bytes` in base64, with `+`, `/` and the `=` that fills its last four up.
+- `static string EncodeUrl(Bytes bytes)`: `bytes` as addresses and tokens write base64: with `-` and `_`, and no `=`.
+- `static Bytes? Decode(string text)`: The bytes that `text` writes, as `Encode` would write them; `None` for anything else.
+- `static Bytes? DecodeUrl(string text)`: The bytes that `text` writes, as `EncodeUrl` would write them; `None` for anything else.
 
 ## Std.Dom
 

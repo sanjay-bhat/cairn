@@ -554,6 +554,8 @@ const RUN_HELP = `  --grant <capability>     Let the program use it: \`Serve\`, 
                            send it to that host, such as \`api.example.com\` or \`127.0.0.1:8080\`,
                            and can't read it. It goes in \`Authorization\`, or in a header you
                            name: \`--secret "NAME=api.example.com in x-api-key"\`
+                           In place of a host, \`crypto:hmac\`, \`crypto:seal\` or \`crypto:sign\`
+                           lets it use the secret as a key for that, and send it nowhere
   --model "<name>=<who>/<model> key <NAME>"
                            A model the program may ask, by the name it asks it by, and the
                            environment variable that holds its key, which the program never
@@ -578,6 +580,56 @@ const RUN_HELP = `  --grant <capability>     Let the program use it: \`Serve\`, 
 In a project, \`[run]\`, \`[run.secrets]\` and \`[llm.<name>]\` in \`cairn.toml\` say the same for
 every run.
 `;
+
+/**
+ * What of the project's code calls each of these packages, a flaw being known in it (decision
+ * 0151): `runs`, whether that is `yes`, only its `tests` or `no`, and `said`, for a person. It
+ * never says that a flaw can't be reached: which of a package's functions has it is in no
+ * advisory a program can read, and JavaScript that is loaded has run whatever it does at the
+ * top of its files. `own` is the project's own JavaScript, by its name in `[modules]`: what
+ * that imports isn't followed, so where it is called, a package may be.
+ */
+async function callsTo(root, flawed, c, own) {
+  const found = new Map();
+  if (flawed.length === 0) return found;
+  const keys = (locked) => [...new Set(flawed.filter((p) => Boolean(p.locked) === locked).flatMap((p) => (locked ? [p.name] : p.keys)))];
+  const [modules, packages] = [[...new Set([...keys(false), ...own.map(([key]) => key)])], keys(true)];
+  let reply;
+  try {
+    reply = await c.request({ command: "calls", project: await projectWhole(root, shown, c), modules, packages });
+  } catch (e) {
+    reply = { ok: false, stderr: e.message };
+  }
+  for (const p of flawed) {
+    if (!reply.ok) {
+      const why = String(reply.stderr).split("\n")[0].replace(/^error: /, "");
+      found.set(p, { runs: undefined, said: `whether your code calls it can't be said: ${why}` });
+      continue;
+    }
+    const calls = (key) => (p.locked ? reply.packages : reply.modules)[(p.locked ? packages : modules).indexOf(key)] ?? ["no", []];
+    // Through whichever of its names it is called most.
+    const through = (p.locked ? [p.name] : p.keys).map((key) => ({ key, calls: calls(key) }));
+    const runs = ["yes", "tests"].find((r) => through.some((t) => t.calls[0] === r)) ?? "no";
+    const most = through.filter((t) => t.calls[0] === runs && t.calls[1].length > 0);
+    const by = most.flatMap((t) => t.calls[1]);
+    const key = (most[0] ?? through[0]).key;
+    const glue = p.locked || runs === "yes" ? undefined : own.find(([k]) => calls(k)[0] === "yes") ?? (runs === "no" ? own.find(([k]) => calls(k)[0] === "tests") : undefined);
+    if (glue !== undefined) {
+      found.set(p, { runs: undefined, said: `whether your code calls it can't be said: your code calls \`${glue[1]}\`, and what that imports isn't followed` });
+      continue;
+    }
+    const named = by.slice(0, 3).map(([name, path, line]) => (name === "the program" ? `${path}:${line}` : `${/^(test|eval) /.test(name) ? name : `\`${name}\``} (${path}:${line})`));
+    const list = `${named.join(", ")}${by.length > 3 ? ` and ${by.length - 3} more` : ""}`;
+    // What only another package needs is called through that one, or not at all.
+    const [it, comma] = p.locked || p.pinned ? ["it", ""] : [`\`${key}\`, which needs it`, ","];
+    const said = runs === "yes" ? `your code calls ${it}${comma} from ${list}`
+      : runs === "tests" ? `only your tests call ${it}: ${list}`
+        : by.length > 0 ? `nothing that runs calls ${it}: ${list} would, and nothing calls that`
+          : `nothing in your code calls ${it}`;
+    found.set(p, { runs, said: `${said}${runs === "yes" || p.locked ? "" : ". A run may load it all the same, and what is at the top of its files runs then"}` });
+  }
+  return found;
+}
 
 const commands = {
   async check(args) {
@@ -1133,7 +1185,7 @@ const commands = {
       return 0;
     }
     const registry = (process.env.CAIRN_NPM_REGISTRY ?? "https://registry.npmjs.org").replace(/\/$/, "");
-    const tree = [...(reply.tree ?? []).map(([name, version, key, pinned]) => ({ name, version, key, pinned })), ...locked];
+    const tree = [...(reply.tree ?? []).map(([name, version, key, pinned, keys]) => ({ name, version, key, pinned, keys })), ...locked];
     const ask = async (url, body) => {
       const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { headers: { Accept: "application/json" } });
       if (!r.ok) throw new Error(`${url} answered ${r.status}`);
@@ -1184,8 +1236,14 @@ const commands = {
       err(`error: couldn't ask npm's registry (${e.message}${e.cause ? `: ${e.cause.message ?? e.cause}` : ""}): \`cairn audit\` needs the network\n`);
       return 2;
     }
+    const callers = await callsTo(root, findings.filter((f) => !["young", "note"].includes(f.severity)).map((f) => f.p), c, reply.own ?? []);
     const who = (p) => `${p.name} ${p.version} (${p.locked ? "in `cairn.lock`" : p.pinned ? `pinned as \`${p.key}\`` : `needed by \`${p.key}\``})`;
-    for (const f of findings) out(`${who(f.p)}: ${f.text}\n`);
+    // What the project's code calls first: that is what to deal with first.
+    const first = (f) => ["yes", undefined, "tests", "no"].indexOf(callers.get(f.p)?.runs);
+    for (const f of findings.sort((a, b) => first(a) - first(b))) {
+      out(`${who(f.p)}: ${f.text}\n`);
+      if (callers.has(f.p) && !["young", "note"].includes(f.severity)) out(`  ${callers.get(f.p).said}\n`);
+    }
     // An advisory fails unless its severity is one known to be lower: one the registry
     // names in a way this doesn't know is taken for the worst, not passed.
     const failing = findings.filter((f) => !["note", "info", "low", "moderate"].includes(f.severity));

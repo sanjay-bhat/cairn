@@ -6959,3 +6959,34 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **One of the reviewers wrote a plain `cairn publish` into a script of its own,** against what it had been told. The machine's permission check refused the script before it ran, so nothing went out. It said so itself.
 - **Left for Phase 9:** a trace that says which package made a call. The budgets for one caller need the same thing, a run that knows on whose behalf it does something.
 - **GitHub's own scanner found what three reviews hadn't:** the reader that looks for imports in a package's JavaScript was made of patterns, and a file full of comments that never close had it look for the end again from each of them. It is read by hand now, once. Old and new agree on 431 files that people wrote.
+
+## 2026-12-31: v0.2.1 is out, and two small things it showed
+
+- **An unlucky port failed a test.** The approver in `tests/host/agents.crn` refused any call with "666" in it, and once the stand-in shop's address had it in its port, so every refund was refused. It looks at the order's number now.
+- **Cloudflare hid a package's version.** It took `slugs@1.3.0` on the new page about packages for somebody's address, and a reader that runs no scripts, as an agent doesn't, was shown "[email protected]". Versions are marked now as something to leave alone.
+
+## 2026-12-31: keys behind a hatch, and an audit that knows who calls
+
+- **Any secret could nearly have been a key.** The first version of `HmacKey.Import` took whatever the host held. Then a program with a password meant for one address could have had a tag made of it, and a tag is something to try passwords against, offline, for as long as one likes. The host says what a key is for now, or it is none.
+- **A key of three letters makes a perfectly good tag.** That is the trouble with it. Under 16 bytes it is refused, and the message doesn't say how long it was.
+- **The seeded generator would have been the worst place for a nonce.** Tests draw the same numbers each time, on purpose. This cipher falls apart when one number is used twice. `Seal` asks the host's own generator, in tests as well, so a sealed value differs from run to run and a test looks at what `Open` gives back.
+- **Sixty changes of one byte, sixty refusals,** and what Node's own code sealed opens here. The tags are held to RFC 4231's, the signatures to RFC 8032's.
+- **`cairn audit` knows who calls.** Of eleven ways a program can have a flawed package, it tells five kinds apart. The first version of its test had an error in the program it tested, and the audit said so: "whether your code calls it can't be said: its code has errors". A fair answer to a bad test.
+- **It nearly said that a package nobody calls is loaded all the same.** That is so for npm's `cairn run`, which hands a program every module on its list. The native one hands over only what the program binds. So it says "may".
+
+## 2026-12-31: a website on tape
+
+- **A test's web requests come from a file now,** the one its model's answers were in already. Recorded once, then nothing is sent. A timeout, a dead host, a 503 or half an answer is one line written by hand.
+- **A test that had ended wouldn't leave.** A line with a mistake in it was reported, and then the command sat there. Nothing was looping. The request's time limit was a real clock of thirty seconds, and the process waited for it. A request that is answered from a file has no clock now, which also keeps a slow machine from failing somebody's test.
+- **It said "3 requests sent" about three it had refused to send.** It counts what left.
+- **A misspelt `cut` passed,** and the test then tested a whole answer. A request's line has ten keys, and any other is refused.
+- **An old fault turned up on the way.** A test that was sent bytes that aren't text couldn't pass, in 0.2.1 either: the response's own copy counted as something the test had left lying about, and the test had no way to free it. Streams had it right.
+
+## 2026-12-31: a reviewer with a stand-in shop
+
+- **"No orders" after buying one, and the test passed.** Tests that share a recording shared its answers. That is right for a model, which knows nothing of who asked before, and wrong for a shop. The reviewer bought something in one test and was given another test's answer from before. Each test has its own requests now, and one that lacks an answer sends all of its own again.
+- **A signed request could be recorded and never replayed.** The recording signs with the real key and the replay with the stand-in, so the address was another one. The runner knows what a held key made, and writes `***` for it on both sides.
+- **A program with a type called `HmacKey` stopped building.** There is a list of the names that came later, so that a program's own win over them. Three names weren't on it.
+- **The audit said "nothing in your code calls it" of a package that ran.** Once it was called by its second name, and once by the project's own JavaScript. It counts every name now. Where your code calls JavaScript of yours, it says that it can't say.
+- **The list of what looks like a token looked in one place,** the fields of JSON. It looks at headers, addresses, redirects and forms as well.
+- **What held:** no request left without `--record`, none went to a host that wasn't granted, and no key for signing could be read or used for anything else.

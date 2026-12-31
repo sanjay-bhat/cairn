@@ -1,0 +1,188 @@
+// Std.Encoding (decision 0150): bytes written as text, in hex and in base64, as signatures,
+// tags and keys travel in headers and settings. All of it is Cairn, and none of it waits or
+// needs a capability.
+//
+// Reading is strict: base64 has one spelling and any other is `None`, so that nobody can send
+// one signature in two ways and have it counted as two. Hex is read in small letters and in
+// capitals, since services write both.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Encoding;`.
+
+/// Bytes in hex, two digits each: `Hex.Encode(tag)`.
+public opaque record Hex() {
+    /// `bytes` in hex, in small letters.
+    public static string Encode(Bytes bytes) {
+        let out = Bytes(bytes.Count * 2);
+        foreach (i in 0..bytes.Count) {
+            let n = int(bytes[i]);
+            out[2 * i] = Hex.Digit(n / 16);
+            out[2 * i + 1] = Hex.Digit(n % 16);
+        }
+        return Encoded(out);
+    }
+
+    /// The bytes that `text` writes, its letters small or capital; `None` for anything that
+    /// isn't pairs of hex digits.
+    public static Bytes? Decode(string text) {
+        let from = text.ToBytes();
+        let whole = from.Count % 2 == 0;
+        let out = Bytes(if (whole) from.Count / 2 else 0);
+        var fits = whole;
+        foreach (i in 0..out.Count) {
+            let high = Hex.Value(int(from[2 * i]));
+            let low = Hex.Value(int(from[2 * i + 1]));
+            if (high < 0 || low < 0) {
+                fits = false;
+                break;
+            }
+            out[i] = byte(high * 16 + low);
+        }
+        return Decoded(from, out, fits);
+    }
+
+    static byte Digit(int n) => byte(if (n < 10) 48 + n else 87 + n);
+
+    static int Value(int c) {
+        if (c >= 48 && c <= 57) {
+            return c - 48;
+        }
+        if (c >= 97 && c <= 102) {
+            return c - 87;
+        }
+        return if (c >= 65 && c <= 70) c - 55 else -1;
+    }
+}
+
+/// Bytes in base64: `Base64.Encode(tag)`, or `Base64.EncodeUrl(tag)` for one that goes in an
+/// address, a cookie or a token.
+public opaque record Base64() {
+    /// `bytes` in base64, with `+`, `/` and the `=` that fills its last four up.
+    public static string Encode(Bytes bytes) => Base64.Write(bytes, false);
+
+    /// `bytes` as addresses and tokens write base64: with `-` and `_`, and no `=`.
+    public static string EncodeUrl(Bytes bytes) => Base64.Write(bytes, true);
+
+    /// The bytes that `text` writes, as `Encode` would write them; `None` for anything else.
+    public static Bytes? Decode(string text) => Base64.Read(text, false);
+
+    /// The bytes that `text` writes, as `EncodeUrl` would write them; `None` for anything else.
+    public static Bytes? DecodeUrl(string text) => Base64.Read(text, true);
+
+    static string Write(Bytes bytes, bool url) {
+        let rest = bytes.Count % 3;
+        let whole = bytes.Count / 3;
+        let out = Bytes(whole * 4 + (if (rest == 0) 0 else if (url) rest + 1 else 4));
+        foreach (i in 0..whole) {
+            let n = int(bytes[3 * i]) * 65536 + int(bytes[3 * i + 1]) * 256 + int(bytes[3 * i + 2]);
+            out[4 * i] = Base64.Letter(n / 262144, url);
+            out[4 * i + 1] = Base64.Letter(n / 4096 % 64, url);
+            out[4 * i + 2] = Base64.Letter(n / 64 % 64, url);
+            out[4 * i + 3] = Base64.Letter(n % 64, url);
+        }
+        if (rest > 0) {
+            let n = int(bytes[3 * whole]) * 65536 + (if (rest == 2) int(bytes[3 * whole + 1]) * 256 else 0);
+            out[4 * whole] = Base64.Letter(n / 262144, url);
+            out[4 * whole + 1] = Base64.Letter(n / 4096 % 64, url);
+            if (rest == 2) {
+                out[4 * whole + 2] = Base64.Letter(n / 64 % 64, url);
+            } else if (!url) {
+                out[4 * whole + 2] = byte(61);
+            }
+            if (!url) {
+                out[4 * whole + 3] = byte(61);
+            }
+        }
+        return Encoded(out);
+    }
+
+    static Bytes? Read(string text, bool url) {
+        let from = text.ToBytes();
+        var count = from.Count;
+        if (!url && count > 0 && count % 4 == 0) {
+            foreach (i in 0..2) {
+                if (from[count - 1] == byte(61)) {
+                    count -= 1;
+                }
+            }
+        }
+        // One letter over holds no byte, and without `url` the `=` are never left out.
+        let rest = count % 4;
+        var fits = rest != 1 && (url || from.Count % 4 == 0);
+        let out = Bytes(if (fits) count / 4 * 3 + (if (rest == 0) 0 else rest - 1) else 0);
+        var held = 0;
+        var at = 0;
+        foreach (i in 0..count) {
+            let v = Base64.Value(int(from[i]), url);
+            if (!fits || v < 0) {
+                fits = false;
+                break;
+            }
+            held = held * 64 + v;
+            if (i % 4 == 3) {
+                out[at] = byte(held / 65536);
+                out[at + 1] = byte(held / 256 % 256);
+                out[at + 2] = byte(held % 256);
+                at += 3;
+                held = 0;
+            }
+        }
+        // What the last letter holds and no byte has room for is nothing, or this would be a
+        // second spelling of the same bytes.
+        if (fits && rest == 2) {
+            fits = held % 16 == 0;
+            out[at] = byte(held / 16);
+        }
+        if (fits && rest == 3) {
+            fits = held % 4 == 0;
+            out[at] = byte(held / 1024);
+            out[at + 1] = byte(held / 4 % 256);
+        }
+        return Decoded(from, out, fits);
+    }
+
+    static byte Letter(int v, bool url) {
+        if (v < 26) {
+            return byte(65 + v);
+        }
+        if (v < 52) {
+            return byte(71 + v);
+        }
+        if (v < 62) {
+            return byte(v - 4);
+        }
+        return byte(if (v == 62) (if (url) 45 else 43) else if (url) 95 else 47);
+    }
+
+    static int Value(int c, bool url) {
+        if (c >= 65 && c <= 90) {
+            return c - 65;
+        }
+        if (c >= 97 && c <= 122) {
+            return c - 71;
+        }
+        if (c >= 48 && c <= 57) {
+            return c + 4;
+        }
+        if (c == (if (url) 45 else 43)) {
+            return 62;
+        }
+        return if (c == (if (url) 95 else 47)) 63 else -1;
+    }
+}
+
+// What was written, letters and digits only, and the room it was written in given back.
+string Encoded(Bytes out) {
+    let text = out.ToText() ?? "";
+    out.Free();
+    return text;
+}
+
+Bytes? Decoded(Bytes from, Bytes out, bool fits) {
+    from.Free();
+    if (fits) {
+        return Some(out);
+    }
+    out.Free();
+    return None;
+}

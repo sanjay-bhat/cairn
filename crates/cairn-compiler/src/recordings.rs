@@ -74,8 +74,13 @@ pub struct Asks {
     /// The recordings that tests left out of this run name too: what no test of this run
     /// asked in them, one of those may.
     pub partial: Vec<String>,
-    /// What the project's secrets are called.
-    pub secrets: Vec<String>,
+    /// The project's secrets, each with where it may go.
+    pub secrets: Vec<(String, String)>,
+    /// Where a request may be sent to be recorded (decision 0152): each `Net(...)` that a run
+    /// of the program is granted, or this command.
+    pub reach: Vec<String>,
+    /// The settings that a test with a recording may read: each `Env(...)` this command grants.
+    pub settings: Vec<String>,
     /// The dollars it may cost, where that was said, and those that are gone.
     pub most: Option<f64>,
     pub paid: f64,
@@ -95,15 +100,30 @@ impl Asks {
             record: asking.record,
             partial: Vec::new(),
             secrets: Vec::new(),
+            reach: Vec::new(),
+            settings: Vec::new(),
             most: asking.evals.and_then(|e| e.most),
             paid: asking.evals.map_or(0.0, |e| e.paid),
         }
     }
 
+    /// Adds what of a run's `grants` says where a request may go.
+    pub fn reach(&mut self, grants: &[String]) {
+        let net = grants.iter().filter(|g| g.split('(').next() == Some("Net"));
+        self.reach.extend(net.cloned());
+    }
+
+    /// Takes what this command grants its tests: the same, and the settings they may read.
+    pub fn given(&mut self, grants: &[String]) {
+        self.reach(grants);
+        let env = grants.iter().filter(|g| g.starts_with("Env("));
+        self.settings.extend(env.cloned());
+    }
+
     /// What every key the project has is called: its models' and its secrets'.
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         let models = self.models.iter().filter_map(|m| m.key.as_deref());
-        models.chain(self.secrets.iter().map(String::as_str))
+        models.chain(self.secrets.iter().map(|(name, _)| name.as_str()))
     }
 
     /// Where its files are, and how their names start.
@@ -151,13 +171,21 @@ impl Asks {
             })
             .collect();
         let partial: Vec<String> = self.partial.iter().map(|p| json_str(p)).collect();
+        let reach: Vec<String> = self.reach.iter().map(|g| json_str(g)).collect();
+        let settings: Vec<String> = self.settings.iter().map(|g| json_str(g)).collect();
+        let secrets = (self.secrets.iter())
+            .map(|(name, to)| format!("{}: {}", json_str(name), json_str(to)))
+            .collect::<Vec<_>>();
         format!(
-            "{{ ...{}, models: {{ {} }}, defaults: {{ calls: {CALLS}, tokens: {TOKENS} }}, partial: [{}], most: {}, paid: {}, record: {} }}",
+            "{{ ...{}, models: {{ {} }}, defaults: {{ calls: {CALLS}, tokens: {TOKENS} }}, partial: [{}], most: {}, paid: {}, reach: {{ grant: [{}], settings: [{}], secrets: {{ {} }} }}, record: {} }}",
             self.place(),
             models.join(", "),
             partial.join(", "),
             self.most.map_or("null".into(), |d| d.to_string()),
             self.paid,
+            reach.join(", "),
+            settings.join(", "),
+            secrets.join(", "),
             match self.record {
                 None => "null",
                 Some(Record::Missing) => "\"missing\"",
@@ -165,6 +193,13 @@ impl Asks {
             }
         )
     }
+}
+
+/// Whether the test's web requests are answered from its recording (decision 0152): it names
+/// one, and doesn't ask for the network itself, which `[Allow(Net)]` does.
+pub fn has_requests(t: &TestInfo) -> bool {
+    let net = |c: &String| c == "Net";
+    t.replay.is_some() && t.eval.is_none() && !t.allows.iter().any(net)
 }
 
 /// `recordings.mjs` as the runner has it, and what it is told; nothing of it for tests that

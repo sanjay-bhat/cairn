@@ -1575,6 +1575,36 @@ Record: [0143](../decisions/0143-what-else-0-2-refuses.md).
 
 **Cost.** Two bars missed in public, the time's as well. The only two changes that seemed to help were taken out again, because the full benchmark saw nothing of them.
 
+### 0150: keys that the program can't read
+
+**Problem.** A program couldn't check who sent a webhook, or keep a note that a stolen database doesn't give away. The design was four weeks old and had waited for a secret that can be used without being read. That exists. But if any secret can be a key, a program can have a password's tag made, and anybody may try passwords against a tag at home.
+
+**Options.** Any secret, any long one, or only one whose host says what it is a key for.
+
+**Chosen.** The host says it: `crypto:hmac`, `crypto:seal` or `crypto:sign`, in the place where it would name a host. Three keys, one job each. The nonce is never the caller's and never the tests' seeded one. The context has to be written. Hex and base64 come along, in one spelling each.
+
+**Cost.** One more word in `cairn.toml`. Keys made by the program, keys from keys, sealing to a public key and password hashing are left for whoever needs them first.
+
+### 0151: does your code call it?
+
+**Problem.** Lists of known flaws are long, and most of what is on them never runs, so nobody reads them.
+
+**Options.** Leave out what isn't called, ask for the function at fault, or say beside each flaw who calls the package.
+
+**Chosen.** The last. Nothing is left out, the exit code is as it was, and what your code calls comes first. It says that a run may load JavaScript that nobody calls.
+
+**Cost.** It speaks of packages and not of functions, because npm's advisories do.
+
+### 0152: a test's web calls
+
+**Problem.** A test's questions to a model came from a file, and its web requests from the web, or from nowhere. What a program does when a service fails was hardly tested.
+
+**Options.** A stand-in that the test writes, a server for each test, or a line for a request in the recording that is there.
+
+**Chosen.** The line. The answer takes the place of the connection only, so the loader's own checks run as they do in earnest. A recording goes where a run may go and writes no key. An answer is for the test that sent the request, since a service's answer depends on what came before: the first version shared them, and a review found it. Failures are written by hand.
+
+**Cost.** The file is version 3 where it has a request, which older versions refuse. Streams come whole. A test in which each request fails in turn is left open.
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

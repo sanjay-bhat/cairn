@@ -84,6 +84,7 @@ async function shop(main, manifest = '[package]\nname = "shop"\n') {
     dirs: () => each((p) => p.dir),
     put: (path, body) => each((p) => p.put(path, body)),
     remove: (path) => each((p) => rmSync(join(p.dir, path), { recursive: true, force: true })),
+    flaw: (name, title) => each((p) => p.npm.all.filter((one) => one.name === name).forEach((one) => (one.flaw = title))),
     // What npm needs to take somebody for signed in, in the project's own `.npmrc`.
     signIn: (more = "") => each((p) => p.put(".npmrc", `//${new URL(p.npm.origin).host}/:_authToken=stand-in\n${more}`)),
     sent: () => each((p) => p.npm.all.at(-1)),
@@ -412,6 +413,13 @@ test("the packages in use are listed, natively, and audited, from npm", async ()
     has(audited, "0 ", "getter 1.1.0 (in `cairn.lock`): no provenance", "2 packages checked (0 pinned, 0 they need, 2 in `cairn.lock`): no advisories, and every pin is 7 days old or more.");
     await s.run("update slugs@1.2.0");
     has(await s.alone("npm", "audit"), "1 ", "slugs 1.2.0 (in `cairn.lock`): published 2 days ago, younger than the 7 days");
+    // Whether the program calls what a flaw is known in (decision 0151): `Slug` it does, and
+    // `getter` it only has.
+    await s.run("update slugs@1.0.0");
+    for (const name of ["slugs", "getter"]) s.flaw(name, "Reads what it shouldn't");
+    const flawed = await s.alone("npm", "audit");
+    has(flawed, "1 ", "slugs 1.0.0 (in `cairn.lock`): high: Reads what it shouldn't\n  your code calls it from src/main.crn:3\n", "getter 1.1.0 (in `cairn.lock`): high: Reads what it shouldn't\n  nothing in your code calls it\n");
+    assert.ok(flawed.indexOf("slugs 1.0.0") < flawed.indexOf("getter 1.1.0"), "what is called comes first");
   }
   s.close();
 });

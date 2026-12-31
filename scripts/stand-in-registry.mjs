@@ -47,8 +47,11 @@ export async function registry(all) {
   const archive = (p) => p.archive ?? pack({ "package.json": JSON.stringify({ name: p.name, version: p.version }), ...p.files });
   const server = createServer((request, response) => {
     const path = decodeURIComponent(request.url);
-    // No advisory about anything.
-    if (path === "/-/npm/v1/security/advisories/bulk") return request.resume().on("end", () => response.writeHead(200, { "content-type": "application/json" }).end("{}"));
+    // An advisory about each package that has a `flaw`, and about no other.
+    if (path === "/-/npm/v1/security/advisories/bulk") {
+      const known = Object.fromEntries(all.filter((p) => p.flaw).map((p) => [p.name, [{ severity: "high", title: p.flaw }]]));
+      return request.resume().on("end", () => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(known)));
+    }
     asked.push(`${request.method} ${path}`);
     // What `npm publish` sends: the archive is an attachment, in base64.
     if (request.method === "PUT") {

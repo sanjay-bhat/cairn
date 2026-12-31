@@ -2129,7 +2129,11 @@ const netPolicy = (hooks) => {
   // What an answer is cleared of is more than what the program may send: a model's key is
   // the host's alone, and a service that was sent one could still repeat it (decision 0114).
   const hiding = { secrets: hooks.hides ?? hooks.secrets, settings: hooks.settings, forms: new Map() };
-  return { open: hooks.grants.includes("Net"), rules, secrets: hooks.secrets, settings: hooks.settings, agents, hiding, call: hooks.call, began: hooks.began };
+  const policy = { open: hooks.grants.includes("Net"), rules, secrets: hooks.secrets, settings: hooks.settings, agents, hiding, call: hooks.call, began: hooks.began };
+  // @region http-tape-own: left out with the http-tape region.
+  policy.tape = tapeOf(hooks);
+  // @end http-tape-own
+  return policy;
 };
 // @end http-policy
 // Whether a request may go to `at`, or why not: `"named"` when a grant names that very host,
@@ -2140,6 +2144,11 @@ const netAllows = (policy, at) => {
     throw httpFail("Refused", heldBack(policy.held, "reach", at.port === "" ? at.hostname : at.host, "Net"));
   }
   // @end limits-net
+  // @region http-tape-allows: left out with the http-tape region.
+  // A recorded answer comes from a file, so nothing is reached. What is sent to record one is
+  // held to the run's hosts where it leaves (`httpTaped`).
+  if (policy.tape !== undefined) return "named";
+  // @end http-tape-allows
   if (policy.rules.some((r) => !r.under && netFits(r, at))) return "named";
   const place = at.port === "" ? at.hostname : at.host;
   if (!policy.open && !policy.rules.some((r) => netFits(r, at))) {
@@ -2774,6 +2783,85 @@ const hideReader = (reader, hide, { whole = false, events = false, heard = () =>
   };
 };
 
+// @region http-tape: in no program's loader, only where `cairn test` runs.
+// A test with a recording has its requests answered from it (decision 0152), each as it would
+// leave: a redirect is one line and the request after it another. `recordings.mjs` finds the
+// line; what is here is what it is told, and the answer it makes.
+const tapeOf = (hooks) =>
+  hooks.tape && {
+    answer: hooks.tape.answer,
+    made: hooks.tape.made,
+    // Ends the test where it stands, whatever it would do with an error.
+    stop: (message) => {
+      queueMicrotask(() => {
+        try {
+          hooks.panic(message);
+        } catch (e) {
+          hooks.broke(e);
+        }
+      });
+      return new Promise(() => {});
+    },
+  };
+// A header that says who is asking is in no recording, by whatever name it goes.
+// One that only keeps a payment from being made twice is no key.
+const TAPE_KEYS = /^(?!idempotency-key$).*(?:auth|cookie|key|token|secret|password|passwd|signature|session|credential)/i;
+// The most of one answer that is recorded: a recording is a file to read and to commit.
+const TAPE_MOST = 2_000_000;
+// How long a real answer is waited for, in milliseconds, whatever the program would wait.
+const TAPE_WAITS = 60_000;
+const httpTaped = async (policy, at, init, credential, hide, refresh, late) => {
+  if (at.username !== "" || at.password !== "") throw new Error("an address with a name and a password in it is never requested");
+  const sent = {};
+  init.headers.forEach((value, name) => {
+    if (name === "traceparent" || name === "accept-encoding") return;
+    sent[name] = name === credential?.header || TAPE_KEYS.test(name) ? HIDDEN : value;
+  });
+  // The request sent for real, to a host this run was granted, and its answer without the
+  // run's keys.
+  const go = async () => {
+    // Without the program's signal: what was sent has its answer kept, though the program
+    // stopped waiting for it, and a replay finds it.
+    const kind = netAllows({ ...policy, tape: undefined }, at);
+    const r = await httpConnect(at, { ...init, signal: AbortSignal.timeout(TAPE_WAITS) }, kind, policy.agents);
+    refresh();
+    const reader = hideReader(r.body?.getReader(), hide, { whole: true, heard: refresh });
+    const parts = [];
+    let size = 0;
+    for (; reader; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > TAPE_MOST) throw httpFail("Refused", `the answer is more than ${TAPE_MOST / 1_000_000} MB, which is more than a recording keeps`);
+      parts.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let n = 0;
+    for (const p of parts) {
+      bytes.set(p, n);
+      n += p.length;
+    }
+    const head = httpHeaders({ response: r, hide });
+    return { status: r.status, headers: head.names.map((name, i) => [name, head.values[i]]), bytes };
+  };
+  const got = await policy.tape.answer({ method: init.method.toUpperCase(), url: `${at.origin}${at.pathname}${at.search}`, sent, body: init.body }, go, (text) => hideText(text, hide) !== text, policy.tape.stop);
+  if (got.error === "TimedOut") late();
+  if (got.error !== undefined) throw new Error(got.why);
+  let given = got.bytes.length === 0;
+  const bare = init.method.toUpperCase() === "HEAD" || got.status === 204 || got.status === 304;
+  const body = bare && !got.cut ? null : new ReadableStream({
+    pull: (c) => {
+      if (!given) {
+        given = true;
+        c.enqueue(got.bytes);
+      } else if (got.cut) c.error(new Error("cut off"));
+      else c.close();
+    },
+  }, { highWaterMark: 0 });
+  return { status: got.status, type: "basic", headers: new Headers(got.headers), body };
+};
+// @end http-tape
+
 const OURS = (name) => `the header \`${name}\` is written by the host, from the address and the body`;
 const PARTS = (at) => `a secret goes to \`${at.host}\`, and part of an answer from there could hold part of it: ask for the whole`;
 async function httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx = null, said) {
@@ -2867,7 +2955,15 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
       }
       let response;
       try {
-        response = await httpConnect(at, { method, headers, body, redirect: "manual", signal: controller.signal }, kind, policy.agents);
+        const init = { method, headers, body, redirect: "manual", signal: controller.signal };
+        // @region http-tape-send: left out with the http-tape region.
+        if (policy.tape !== undefined) {
+          // A real clock would end a test's request on a slow day: only its recording does.
+          clearTimeout(timer);
+          response = await httpTaped(policy, at, init, credential, hide, refresh, () => (timedOut = true));
+        } else
+        // @end http-tape-send
+        response = await httpConnect(at, init, kind, policy.agents);
         if (response.type === "opaqueredirect") {
           // A page can't see where a redirect goes, so it can't be held to a list.
           if (!policy.open || credential !== null) throw fail("Refused", "a redirect, which a page can't see the end of, and this run may reach only the hosts it names");
@@ -3049,6 +3145,13 @@ async function httpStream(policy, method, url, names, values, auth, body, raw, c
   const id = `${++httpStreamCount}`;
   const unread = setTimeout(() => httpClose(id), Number(idleMs));
   const s = { reached, reader: null, heard: () => {}, mode: null, idle: Number(idleMs), decoder: null, ended: false, unread, over };
+  // @region http-tape-idle: left out with the http-tape region.
+  // All of it is there: no wait is the service's.
+  if (policy.tape !== undefined) {
+    clearTimeout(unread);
+    s.idle = null;
+  }
+  // @end http-tape-idle
   const own = reached.response.body?.getReader() ?? null;
   const heard = () => {
     reached.refresh();
@@ -3081,7 +3184,7 @@ async function httpRead(id, text, signal) {
       const idle = new Promise((resolve) => {
         s.heard = () => {
           clearTimeout(timer);
-          timer = setTimeout(() => resolve((idled = true)), s.idle);
+          if (s.idle !== null) timer = setTimeout(() => resolve((idled = true)), s.idle);
         };
         s.heard();
       });
@@ -4635,7 +4738,7 @@ const OWN_ENV = {
 // @end env
 
 // @region crypto: left out of a module that binds none of `cairn:crypto` (`loader_js_for`).
-// `Std.Crypto`'s part that holds no key (decisions 0036, 0075 and 0085), over the host's Web
+// `Std.Crypto` (decisions 0036, 0075, 0085 and 0150), over the host's Web
 // Cryptography. Bytes come in as copies and go back as new arrays. A host without an
 // algorithm says so, never answering `false` for it.
 // The host's functions as the loader found them, so that what a binding's JavaScript puts
@@ -4647,7 +4750,7 @@ const SUBTLE = (() => {
     const f = s[name];
     return (...args) => apply(f, s, args);
   };
-  return { __proto__: null, digest: take("digest"), sign: take("sign"), verify: take("verify"), importKey: take("importKey"), generateKey: take("generateKey") };
+  return { __proto__: null, digest: take("digest"), sign: take("sign"), verify: take("verify"), importKey: take("importKey"), generateKey: take("generateKey"), encrypt: take("encrypt"), decrypt: take("decrypt"), exportKey: take("exportKey") };
 })();
 const subtleOf = () => {
   if (!SUBTLE) throw new Error("this host has no Web Cryptography (`crypto.subtle`): in a browser, a page served over HTTPS has it");
@@ -4854,10 +4957,115 @@ const cryptoImport = async (format, key) => {
   }
   return point;
 };
+// @region crypto-keys: left out of a module that signs and seals nothing (`loader_js_for`).
+// Keys a program uses and never reads (decision 0150). One the host holds is for what the host
+// said, `crypto:hmac`, `crypto:seal` or `crypto:sign`: a password that is meant for one address
+// would otherwise be a key whose tags anybody could try passwords against.
+const KEY_USES = { __proto__: null, hmac: "make or check an HMAC", seal: "seal or open anything", sign: "sign anything" };
+const cryptoKeys = (hooks) => {
+  // The key's bytes, or an error whose words hold none of them, nor how many there are.
+  const bytesOf = (use, form, [whose, key]) => {
+    let text = key;
+    const it = whose === "held" ? `\`${key}\`` : "the key";
+    if (whose === "held") {
+      const rule = hooks.secrets.get(key);
+      text = secretText(hooks, key);
+      if (text === undefined) throw new Error(`this run has no secret \`${key}\``);
+      if (!rule.hosts.includes(`crypto:${use}`)) {
+        const e = new Error(`${it} is held for ${rule.hosts.map((h) => `\`${h}\``).join(", ")}, and not to ${KEY_USES[use]}: its host adds \`crypto:${use}\` to where it may go`);
+        e.name = "Refused";
+        throw e;
+      }
+    }
+    text = text.trim();
+    let bytes = null;
+    if (use === "hmac" && form === "text") bytes = new TextEncoder().encode(text);
+    else if (form === "hex" || (use !== "hmac" && text.length === 64)) bytes = /^(?:[0-9a-fA-F]{2})+$/.test(text) ? hex(text) : null;
+    else {
+      const plain = (use === "hmac" ? text.replace(/^whsec_/, "") : text).replace(/=$|==$/, "").replaceAll("-", "+").replaceAll("_", "/");
+      if (/^[A-Za-z0-9+/]+$/.test(plain) && plain.length % 4 !== 1) bytes = Uint8Array.from(atob(plain), (c) => c.charCodeAt(0));
+    }
+    if (use === "hmac") {
+      if (bytes === null) throw new Error(`${it} isn't written in ${form}`);
+      if (bytes.length < 16) throw new Error(`${it} is shorter than 16 bytes, so it could be guessed from one tag`);
+    } else if (bytes?.length !== 32) throw new Error(`${it} isn't 32 bytes in base64 or hex, as \`openssl rand -base64 32\` writes them`);
+    return bytes;
+  };
+  const imported = async (use, form, key, extractable = false) => {
+    const subtle = subtleOf();
+    const bytes = bytesOf(use, form, key);
+    try {
+      if (use === "hmac") return await subtle.importKey("raw", bytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+      if (use === "seal") return await subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
+      // An Ed25519 key as RFC 8410 writes one: these bytes, then the key's.
+      const pkcs8 = new Uint8Array(48);
+      pkcs8.set(hex("302e020100300506032b657004220420"));
+      pkcs8.set(bytes, 16);
+      return await subtle.importKey("pkcs8", pkcs8, "Ed25519", extractable, ["sign"]);
+    } catch (e) {
+      unsupported(e, { hmac: "HMAC", seal: "AES-GCM", sign: "Ed25519" }[use]);
+      throw e;
+    }
+  };
+  // What is sealed: a 1, which says how, the 12 bytes drawn for it, and the text with its tag.
+  // The 1 and the context are held to as the text is, so neither can be changed.
+  const sealing = (nonce, context) => {
+    const text = new TextEncoder().encode(context);
+    const additionalData = new Uint8Array(1 + text.length);
+    additionalData[0] = 1;
+    additionalData.set(text, 1);
+    return { name: "AES-GCM", iv: nonce, additionalData };
+  };
+  const halved = (context) => /\p{Surrogate}/u.test(context);
+  const own = {
+    __proto__: null,
+    key: async (use, form, key) => void (await imported(use, form, key)),
+    tag: async (form, key, message) => new Uint8Array(await subtleOf().sign("HMAC", await imported("hmac", form, key), message)),
+    tagged: async (form, key, message, tag) => tag.length === 32 && (await subtleOf().verify("HMAC", await imported("hmac", form, key), tag, message)),
+    seal: async (key, context, data) => {
+      if (halved(context)) throw new Error("a context with half a character in it isn't text");
+      const nonce = getRandom(new Uint8Array(12));
+      const text = new Uint8Array(await subtleOf().encrypt(sealing(nonce, context), await imported("seal", "", key), data));
+      const out = new Uint8Array(13 + text.length);
+      out[0] = 1;
+      out.set(nonce, 1);
+      out.set(text, 13);
+      return out;
+    },
+    open: async (key, context, sealed) => {
+      const opener = await imported("seal", "", key);
+      if (sealed.length < 29 || sealed[0] !== 1 || halved(context)) return undefined;
+      try {
+        return new Uint8Array(await subtleOf().decrypt(sealing(sealed.slice(1, 13), context), opener, sealed.slice(13)));
+      } catch (e) {
+        unsupported(e, "AES-GCM");
+        if (e?.name === "OperationError") return undefined;
+        throw e;
+      }
+    },
+    sign: async (key, message) => new Uint8Array(await subtleOf().sign("Ed25519", await imported("sign", "", key), message)),
+    public: async (key) => b64url((await subtleOf().exportKey("jwk", await imported("sign", "", key, true))).x, "x"),
+  };
+  // @region http-tape-made: left out with the http-tape region.
+  // What a key that is held makes is another thing in a replay, and what is sealed always is.
+  if (hooks.tape) {
+    for (const name of ["tag", "seal", "sign", "public"]) {
+      const f = own[name];
+      own[name] = async (...args) => {
+        const bytes = await f(...args);
+        if (name === "seal" || args.some((a) => Array.isArray(a) && a[0] === "held")) hooks.tape.made(bytes);
+        return bytes;
+      };
+    }
+  }
+  // @end http-tape-made
+  return own;
+};
+// @end crypto-keys
 const OWN_CRYPTO = {
   __proto__: null,
   needs: null,
-  exports: { __proto__: null, digest: cryptoDigest, equal: cryptoEqual, verify: cryptoVerify, import: cryptoImport },
+  exports: (hooks) => ({ __proto__: null, digest: cryptoDigest, equal: cryptoEqual, verify: cryptoVerify, import: cryptoImport, ...cryptoKeys(hooks) }),
 };
 // @end crypto
 
@@ -6451,6 +6659,9 @@ export async function instantiate(given = {}) {
     // @end llm-asks-hook
     limits: [options.spent],
     // @end llm-hooks
+    // @region http-tape-hook: left out with the http-tape region.
+    tape: options.asks?.tape,
+    // @end http-tape-hook
     // @region llm-hides: left out with the secrets region (`loader_js_for`).
     // `cairn test` hands no program a key, and says here what the project's are called.
     hides: hiddenKeys(options.hides ?? options.llm, secrets),

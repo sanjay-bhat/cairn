@@ -87,7 +87,8 @@ async function shop(main, manifest = '[package]\nname = "shop"\n') {
     link: (path, to) => each((p) => symlinkSync(to, join(p.dir, path))),
     read: (path) => same(text(path), path),
     list: (path) => same(each((p) => (existsSync(join(p.dir, path)) ? readdirSync(join(p.dir, path)).sort().join(" ") : null)), path),
-    asked: () => same(each((p) => p.npm.asked.splice(0).join("\n")), "what the registry was asked"),
+    // Archives are fetched side by side, so in no order.
+    asked: () => same(each((p) => p.npm.asked.splice(0).join("\n").replace(/(?:^GET .*\.tgz\n?)+/gm, (all) => `${all.trimEnd().split("\n").sort().join("\n")}${all.endsWith("\n") ? "\n" : ""}`)), "what the registry was asked"),
     close: () => each((p) => p.npm.close()),
   };
 }
@@ -98,11 +99,11 @@ const has = (said, ...all) => all.forEach((part) => (part instanceof RegExp ? as
 
 test("a package is added, run, updated and taken out", async () => {
   const s = await shop('using Slugs;\n\nConsole.Print(Slug("Hello World"));\n');
-  has(await s.run("add slugs@1.0.0"), "0 Added slugs 1.0.0", "It asks for nothing");
+  has(await s.run("add slugs@1.0.0"), "0 Added slugs 1.0.0", "Published by ana, with no proof of the source it was built from", "its code, in .cairn/packages/slugs@1.0.0. It has no README", "It asks for nothing");
   assert.equal(s.read("cairn.toml"), '[package]\nname = "shop"\n\n[dependencies]\nslugs = { version = "1.0.0" }\n');
   assert.equal(await s.run("run"), "0 hello-world\n");
   assert.equal(s.read(".cairn/.gitignore"), "*\n");
-  has(await s.run("update"), "0 slugs 1.0.0 -> 1.1.0", "1.2.0 is out, published ", "waits 7 days", "2.0.0 is out, and may ask for changes");
+  has(await s.run("update"), "0 slugs 1.0.0 -> 1.1.0", "What it offers is as it was", "1.2.0 is out, published ", "waits 7 days", "2.0.0 is out, published ", ", and may ask for changes");
   assert.equal(await s.run("run"), "0 hello-world!\n");
   assert.equal(s.list(".cairn/packages"), "slugs@1.1.0");
   assert.equal(s.asked(), "GET /slugs\nGET /slugs/-/slugs-1.0.0.tgz\nGET /slugs\nGET /slugs/-/slugs-1.1.0.tgz");
@@ -148,12 +149,12 @@ test("a fetched package is what the lock says, to the byte", async () => {
     has(await s.run("run"), "1 ", "isn't what `cairn.lock` says it is");
     s.remove(`${at}`);
     s.link(at, "../..");
-    has(await s.run("run"), "1 ", "isn't in this folder yet: `cairn fetch` gets");
+    has(await s.run("run"), "1 ", "isn't in this folder yet\nhelp: `cairn fetch` gets");
     s.remove(at);
   }
   // A project that was just cloned.
   s.remove(".cairn");
-  has(await s.run("run"), "1 ", "the package `slugs` 1.0.0 isn't in this folder yet: `cairn fetch` gets");
+  has(await s.run("run"), "1 ", "the package `slugs` 1.0.0 isn't in this folder yet\nhelp: `cairn fetch` gets");
   assert.equal(await s.run("fetch"), "0 Fetched 1 package, as `cairn.lock` says.\n");
   assert.equal(await s.run("fetch"), "0 1 package is here already, and as `cairn.lock` says.\n");
   assert.equal(await s.run("run"), "0 a-b\n");
@@ -192,6 +193,10 @@ test("a version that asks for more waits for a yes", async () => {
   has(s.read("cairn.toml"), 'getter = { version = "1.1.0", uses = ["Net(127.0.0.1:9)"] }');
   s.put("src/main.crn", `uses Net;\n${readMain()}`);
   assert.equal(await s.run("run --grant Net"), "0 false\n");
+  // What is enough for the package, where the run grants nothing.
+  for (const way of Object.keys(WAYS)) has(await s.alone(way, "run"), "2 ", "`cairn run --grant Net ", 'the package `getter` can do no more than its line in `cairn.toml` says, whatever this run grants. `--grant "Net(127.0.0.1:9)"` is enough for it');
+  // More for one that is there, at the version it is.
+  has(await s.run("add getter --allow Net"), "0 getter 1.1.0 stays. Its line in `cairn.toml` says what you allow it now.", "Its line says `Net` and no address");
   s.close();
   function readMain() {
     return 'using Getter;\n\nConsole.Print(await Get("http://127.0.0.1:9/"));\n';
@@ -202,7 +207,7 @@ test("JavaScript is said, and runs only where the line allows it", async () => {
   const s = await shop('uses Clock;\n\nusing Shapes;\n\nConsole.Print(Area(2.0));\n');
   has(await s.run("add shapes"), "0 Added shapes", "It brings JavaScript", 'modules = ["./js/shapes.mjs"]');
   has(await s.run("run"), "1 ", "error[C0329]");
-  has(await s.run("update shapes@1.0.0 --allow ./js/shapes.mjs --allow Clock"), "0 shapes 1.0.0 is in `cairn.toml` with the line below");
+  has(await s.run("update shapes@1.0.0 --allow ./js/shapes.mjs --allow Clock"), "0 shapes 1.0.0 stays. Its line in `cairn.toml` says what you allow it now.");
   assert.equal(await s.run("run --grant Clock"), "0 12\n");
   s.close();
 });
@@ -338,7 +343,10 @@ test("what is in the way of publishing is said before anything is out", async ()
   has(await s.run("publish"), "1 error: cairn.toml isn't one that can be published:", "can't be a package's name on npm", "it has no version", "it doesn't say what it is for", "it has no licence", "`near` under `[dependencies]` is a folder of yours");
   s.put("cairn.toml", MINE);
   s.put("src/a.crn", SHOWN.replace("a-b", "a_b"));
-  has(await s.run("publish --yes"), "1 error: its tests don't pass", "`cairn test` says which");
+  has(await s.run("publish --yes"), "1 error: its tests don't pass, so it isn't published\n  - `", " in src/a.crn: Assert.Equal failed\nhelp: `cairn test` shows each");
+  s.put("tests/a.crn", 'test "one" { Assert.True(true, "why"); }\n');
+  has(await s.run("publish --yes"), "1 error: its tests don't build, so it isn't published\nerror[C0205]", "tests/a.crn");
+  s.remove("tests");
   s.put("src/a.crn", SHOWN.replace("public ", ""));
   has(await s.run("publish --yes"), "1 error: `slugs` offers nothing");
   s.remove("src/a.crn");
@@ -367,15 +375,21 @@ test("a new version's number says what it does to whoever uses it", async () => 
   const s = await maker(MINE.replace("2.1.0", "2.0.1"));
   const at = (version, code) => (s.put("cairn.toml", MINE.replace("2.1.0", version)), s.put("src/a.crn", code), s.run("publish --dry-run"));
   has(await at("2.0.1", SHOWN), "0 slugs 2.0.1, after 2.0.0", "What it offers is as it was");
-  const more = `${SHOWN}\npublic string Title(string s) => s;\n`;
+  const more = `${SHOWN}\npublic string Title(string s) => s;\n\npublic let Most: int = 10;\n`;
   has(await at("2.0.1", more), "1 error: `slugs` 2.0.1 has to be 2.1.0 or later", "this is there to use now, and wasn't", "Title");
-  has(await at("2.1.0", more), "0 slugs 2.1.0", "New: ", "Title");
+  has(await at("2.1.0", more), "0 slugs 2.1.0", "New: ", "Title", "It has no LICENSE", "TypeScript isn't given `Most` (a constant)");
   const other = SHOWN.replace("string s)", "string s, string by)");
   has(await at("2.1.0", other.replace('Slug("A B")', 'Slug("A B", "")')), "1 error: `slugs` 2.1.0 has to be 3.0.0 or later", "this can break whoever uses it", "Slug");
   has(await at("3.0.0", other.replace('Slug("A B")', 'Slug("A B", "")')), "0 slugs 3.0.0, after 2.0.0", "Changed: ");
   // A fix of an old one is held to the one before it, not to the last.
   has(await at("1.2.1", SHOWN), "0 slugs 1.2.1, after 1.2.0");
-  has(await at("2.1.0", `${GET}\n${SHOWN}`), "0 slugs 2.1.0", "It asks for Net (in Get)", "That is more than before: Net. Whoever updates has to say yes to it first");
+  // Asking for more is a break: whoever has it has to allow that before it goes on.
+  has(await at("2.1.0", `${GET}\n${SHOWN}`), "1 error: `slugs` 2.1.0 has to be 3.0.0 or later", "it asks for Net (in Get), and didn't");
+  has(await at("3.0.0", `${GET}\n${SHOWN}`), "0 slugs 3.0.0", "Changed: it asks for Net (in Get), and didn't");
+  s.put("a.mjs", "export const a = 1;\n");
+  s.put("cairn.toml", `${MINE}\n[modules]\na = "./a.mjs"\n`);
+  s.put("src/a.crn", SHOWN);
+  has(await s.run("publish --dry-run"), "1 error: `slugs` 2.1.0 has to be 3.0.0 or later", "it brings the JavaScript `./a.mjs`, and didn't");
   s.close();
 });
 
@@ -399,7 +413,7 @@ test("a package brings its JavaScript and what that imports, and no other", asyn
   has(await s.run("add @acme/shapes@0.1.0 --allow Clock --allow ./js/shapes.mjs"), "0 Added @acme/shapes 0.1.0");
   assert.equal(await s.run("run --grant Clock"), "0 12\n");
   s.close();
-  const out = await maker(MINE + '\n[modules]\na = "./a.mjs"\n');
+  const out = await maker(MINE.replace("2.1.0", "3.0.0") + '\n[modules]\na = "./a.mjs"\n');
   out.put("a.mjs", 'import "../elsewhere.mjs";\n');
   has(await out.run("publish --yes"), "1 error: `a.mjs` imports `../elsewhere.mjs`, which isn't in the project");
   out.put("a.mjs", 'import "./.secrets/key.mjs";\n');

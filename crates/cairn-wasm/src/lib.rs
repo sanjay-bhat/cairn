@@ -803,8 +803,17 @@ pub fn request(input: &str) -> Reply {
             run_grant.retain(|g| parents.knows(g.split('(').next().unwrap_or(g)));
             granted.push_str(&format!(",\"run\":[{}]", quoted(run_grant)));
             granted.push_str(&format!(
-                ",\"uses\":[{}],\"parents\":[{}],\"binds\":[{}],\"files\":{}",
+                ",\"uses\":[{}],\"enough\":{},\"parents\":[{}],\"binds\":[{}],\"files\":{}",
                 quoted(codegen::declared_uses(&wasm)),
+                Value::Arr(
+                    (codegen::limits::enough(&wasm).into_iter())
+                        .map(|(about, said)| {
+                            let about = about.into_iter().map(Value::from).collect();
+                            Value::Arr(vec![Value::Arr(about), said.into()])
+                        })
+                        .collect()
+                )
+                .to_json(),
                 quoted(codegen::parents_lines(&wasm)),
                 quoted(codegen::extern_modules(&wasm)),
                 codegen::uses_files(&wasm),
@@ -866,9 +875,13 @@ pub fn request(input: &str) -> Reply {
                     granted.push_str(&format!(",\"refused\":{}", json_str(&why)));
                 }
             }
+            // Which functions JavaScript isn't given, each with why.
+            let left = codegen::left_out(&wasm).into_iter();
+            let left = left.map(|(name, why)| Value::Arr(vec![name.into(), why.into()]));
+            let left = Value::Arr(left.collect());
             Reply {
                 json: format!(
-                    "{{\"ok\":true,\"stderr\":{},\"name\":{},\"runs\":{},\"loader\":{},\"types\":{},\"forImport\":{},\"offers\":{},\"arguments\":{}{granted}}}",
+                    "{{\"ok\":true,\"stderr\":{},\"name\":{},\"runs\":{},\"loader\":{},\"types\":{},\"forImport\":{},\"offers\":{},\"left\":{},\"arguments\":{}{granted}}}",
                     json_str(&stderr),
                     json_str(&stem),
                     codegen::has_entry(&wasm),
@@ -876,6 +889,7 @@ pub fn request(input: &str) -> Reply {
                     json_str(&types),
                     json_str(&codegen::for_import(&wasm)),
                     codegen::for_import_any(&wasm),
+                    left.to_json(),
                     json_str(&cairn_compiler::testing::run_arguments(&wasm))
                 ),
                 wasm,

@@ -30,11 +30,11 @@ What goes wrong there is known, and most of it is a person's slip and nobody's a
 1. **What has to be in `cairn.toml`.** A name that npm takes, a `version`, and two new keys: `description`, what it is for, and `license`, by its short name. No `namespace` but the one its name gives, and no dependency that is a folder. All that is missing is said at once. `repository` is a third key, and may be left out.
 2. **Built as somebody else has it.** The package is checked as a dependency of a program that does nothing else. So a permission declared outside the package's own namespace, or an addition to `string` that hides one of the library's, stops here and not in a stranger's build.
 3. **Its tests, all of them.** One that fails stops it. One that didn't run for want of a grant is said.
-4. **Compared with the last version before it,** as the registry has it. What is offered is what is `public`: names, parameters, results, `uses`, cases, fields, what is an interface's. Something gone or changed needs a new first number, or before `1.0.0` a new second one. Something more needs a new second number, or before `1.0.0` a third. A version that says less is refused, with what changed, line by line.
+4. **Compared with the last version before it,** as the registry has it. What is offered is what is `public`: names, parameters, results, `uses`, cases, fields, what is an interface's. Something gone or changed needs a new first number, or before `1.0.0` a new second one. So does asking for a capability, or bringing JavaScript, that the last version didn't: whoever has it must allow that first, and a TypeScript project that gets the version by itself has a package that doesn't start. Something more needs a new second number, or before `1.0.0` a third. A version that says less is refused, with what changed, line by line. A constant whose value changed is said, and no number is asked for it.
 5. **Packed from a list of what goes, and nothing else.** `cairn.toml`, the `README`, `LICENSE`, `NOTICE` and `CHANGELOG`, the `.crn` files under `src` but not `src/main.crn`, the JavaScript in `[modules]` with what that imports by a path, a `package.json` made for it, and the built form in `dist` for TypeScript. The list is shown, and what is on it lies in `.cairn/publish`.
 6. **It asks once,** and then npm publishes the folder. With nobody there to ask, it is no, unless `--yes` says so.
 
-It says what the package asks for, and what of that is new, since everybody who updates will be asked about it.
+It says what the package asks for, what TypeScript isn't given of it, and that a `README` or a `LICENSE` is missing.
 
 ## Why
 

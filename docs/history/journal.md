@@ -6926,3 +6926,13 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A built project's types said a file's name natively and the project's from npm.** Two published packages that should have been the same differed by that one line. Both say the project's now.
 - **Nothing in the list of commands is "not built yet" any more.** `publish` was the last one, so the code that said so is gone.
 - **CI on the last push:** npm's command on Windows showed a package's path from the short name of the folder it ran in (`RUNNER~1`), and the native one didn't. The shorter of the two ways to write it is the one that is shown.
+
+## 2026-12-30: two strangers and a package
+
+- **Two agents who had never seen Cairn, and never met, had the docs, a registry on this machine and one task each.** One wrote a package that prices parcels, and published it three times. The other found it by name, allowed it one address, priced its parcels, went through an update that broke its `match`, and got everything back from a clone. An address it hadn't allowed was refused by the package's name, and so was a redirect to one.
+- **A small version could stop a TypeScript project.** Asking for a new permission counted as "something more", so `0.1.1` could want the clock. A Cairn program is asked about that first. npm takes `0.1.1` without a word, and then the package doesn't start. Asking for more is a break now.
+- **`cairn add` didn't say who.** Its own advice, for a name it can't find, is to look at who publishes a package. Nothing showed that. It says it now, with whether the registry has proof of the source, what the package says of itself and where its README is.
+- **`cairn update` didn't say what.** `cairn publish` had worked out what changed, for the author. The one who has to live with it was told two numbers. The same comparison is made again from the two sources on the disk.
+- **A refused run named more than was needed.** The package's line had one address, and the run was told `--grant Net`. That a package is held to less is in the built module already, so the run says what is enough for it.
+- **"Its tests don't pass" was said of tests that don't build.** The first error is shown now, and of those that fail, which.
+- **On Windows, Node warned about how npm was started:** as a list of words, through a shell. CI's test of what the two commands say saw the warning. It is one line now, of words that were checked before.

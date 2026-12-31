@@ -23,7 +23,7 @@ It ends with a security audit and a readiness score by independent agents, as ev
 | M1. The rules | Built, 30 December 2026 ([decision 0145](decisions/0145-two-packages-in-one-program.md)) |
 | M2. What a package may do | Built, 30 December 2026 ([decision 0146](decisions/0146-what-a-package-may-do.md)), and attacked the same day by an agent set to get round it. It couldn't from inside a program. It could with a test: `cairn test` ran a package's own tests with what the package had granted them, and doesn't any more |
 | M3. Getting one | Built, 30 December 2026 ([decision 0147](decisions/0147-getting-a-package.md)) |
-| M4. Giving one | Built, 30 December 2026 ([decision 0148](decisions/0148-giving-a-package.md)). The two fresh agents are still to come |
+| M4. Giving one | Built, 30 December 2026 ([decision 0148](decisions/0148-giving-a-package.md)). Two fresh agents who never met did it the same day: one published three versions of a package from the docs alone, the other found, allowed, used and updated it. What tripped them is fixed. A package of our own on npm waits for the maintainer's word |
 | M5. The server's memory | Not begun |
 
 ## Order

@@ -26,6 +26,26 @@ use wasm_encoder::Instruction;
 /// thing that the package may do. `1 stripe Net(api.stripe.com)`, a line for each.
 pub const LIMITS: &str = "cairn.limits";
 
+/// What a run that isn't granted enough is told of each package that is held to a name: what
+/// is enough for it is often narrower than what the program asks for. With each, the
+/// capabilities it is about.
+pub fn enough(wasm: &[u8]) -> Vec<(Vec<String>, String)> {
+    let mut of: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in super::section_lines(wasm, LIMITS) {
+        if let [_, package, may] = line.splitn(3, ' ').collect::<Vec<_>>()[..] {
+            of.entry(package.into()).or_default().push(may.into());
+        }
+    }
+    let each = of.into_iter().map(|(package, may)| {
+        let named = may.iter().filter_map(|m| m.split_once('('));
+        let about = named.map(|(c, _)| c.split('.').next().unwrap_or(c).to_string());
+        let all = may.join(",");
+        let said = format!("help: the package `{package}` can do no more than its line in `cairn.toml` says, whatever this run grants. `--grant \"{all}\"` is enough for it\n");
+        (about.collect(), said)
+    });
+    each.collect()
+}
+
 /// The capabilities a grant names something for, and the loader's modules that ask.
 const NAMED: &[&str] = &["Net", "Env", "Llm", "Fs"];
 const HELD: &[&str] = &["cairn:http", "cairn:env", "cairn:llm", "cairn:files"];

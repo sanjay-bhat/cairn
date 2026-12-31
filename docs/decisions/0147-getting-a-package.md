@@ -40,12 +40,12 @@ slugs         = { version = "1.2.0" }
 2. **One version of a package in a program,** the highest that anybody asks for. A version fits a line with the same first number, or before `1.0.0` the same first two. Two that can't be one are refused, with who asks for which.
 3. **`add` and `update` take the newest version that is a week old,** isn't marked deprecated, and is written for this Cairn or an older one. The week holds for what comes with it, too. Naming a version, `cairn add slugs@1.3.0`, is a yes to a younger one of that package. `--wait 0` is a yes to them all.
 4. **`cairn.lock` says what was taken,** a line for each package, direct or not: the version, the hash of the archive, **a hash of the unpacked files**, and what its code asks for. Every command that builds checks the folder against it. The lock is written by `add`, `update` and `remove`, and by nothing else.
-5. **`add` allows nothing by itself.** It says what the package asks for, in which files, and the line that would allow it. `--allow "Net(api.example.com)"` writes that.
-6. **A version that asks for more than the one before it is refused,** unless the line covers it, `--allow` says it, or you named that version. More is a capability it didn't use, one of its own that now stands for more, or new JavaScript. `cairn update` with no name takes the others and says which one it left.
+5. **`add` allows nothing by itself.** It says who published the package, whether the registry has proof of its source, what it says of itself, where to read it, what it asks for and in which functions, and the line that would allow that. `--allow "Net(api.example.com)"` writes the line.
+6. **A version that asks for more than the one before it is refused,** unless the line covers it, `--allow` says it, or you named that version. More is a capability it didn't use, one of its own that now stands for more, or new JavaScript. `cairn update` with no name takes the others and says which one it left. Of each that it takes it says what is new in it and what changed, read as `cairn publish` reads it ([0148](0148-giving-a-package.md)).
 7. **A Cairn package says so,** with `"engines": { "cairn": ">=0.2" }` in its `package.json`. Another npm package is refused, and the message says where JavaScript goes. Its `cairn.toml` has to have the name and the version that were asked for, and may name no folder.
 8. **Nothing in a package runs when it is fetched.** Cairn reads the archive itself and keeps plain files. A link, a path out of the folder, two names that are one on some disks, and more than 5,000 files or 64 MB are refused, and then nothing is changed.
 9. **The files go to `.cairn/packages/<name>@<version>`,** in the project, which isn't committed. `cairn.lock` is.
-10. **A package's tests are its own.** `cairn test` and `cairn eval` leave them alone unless its folder is named, and say so.
+10. **A package's tests are its own.** `cairn test` and `cairn eval` leave them alone unless its folder is named, and say so of one whose folder is the project's.
 
 `cairn audit` asks npm's registry about the packages in the lock as well. `cairn check --emit reach` lists them, so the pull request's summary says which came, which moved, and what each may do that it couldn't. `cairn mcp`'s `interface` tool shows an agent what a package offers, in the version in use.
 
@@ -75,4 +75,3 @@ slugs         = { version = "1.2.0" }
 ## Open
 
 - A registry with a sign-in: whose token, and from where.
-- Provenance: `cairn audit` says that a package has none. Whether `add` should as well.

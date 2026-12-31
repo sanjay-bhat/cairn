@@ -101,7 +101,7 @@ public record Order(string Id, Money Total);
 double Total(Order order);
 ```
 
-The printed interface adds the first paragraph of each doc comment. `--public` keeps only what other packages see. `cairn mcp` has it as the `interface` tool, so a coding agent reads what a namespace offers in place of its files. A published package carries its public interface as a file, whose diff is the change to its API (Phase 8).
+The printed interface adds the first paragraph of each doc comment. `--public` keeps only what other packages see. `cairn mcp` has it as the `interface` tool, so a coding agent reads what a namespace offers in place of its files. A package from the registry is read in the folder it was fetched to: `cairn check --emit interface --public .cairn/packages/slugs@0.1.0`.
 
 ## A package
 
@@ -229,11 +229,11 @@ A line with a `version` names a package in npm's registry ([decision 0147](../do
 - Its `cairn.toml` has a name that npm takes, a `version`, a `description` and a `license`, no `namespace` other than the one its name gives, and no dependency that is a folder.
 - It builds as a package of somebody else's, and offers something `public`.
 - None of its tests fails.
-- **Its version says what changed** since the last one before it. What is compared is what other packages see: each `public` declaration with its parameters, its result and what it uses, each case and field, and what is an interface's.
+- **Its version says what changed** since the last one before it. What is compared is what other packages see: each `public` declaration with its parameters, its result and what it uses, each case and field, what is an interface's, and what the package asks for as a whole.
 
 | Since the last version | From `1.0.0` | Before it |
 |---|---|---|
-| Something is gone or different, a complete enum has another case, or an interface has another method without a body | A new first number | A new second number |
+| Something is gone or different, a complete enum has another case, an interface has another method without a body, or the package asks for a capability or brings JavaScript that it didn't | A new first number | A new second number |
 | There is something more | A new second number | A new third number |
 | What it offers is as it was | A new third number | A new third number |
 

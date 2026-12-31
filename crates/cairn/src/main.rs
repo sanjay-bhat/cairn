@@ -165,6 +165,9 @@ fn usage_of(command: &str) -> Option<String> {
     if command == "eval" {
         out.push_str(&format!("\n{}", include_str!("eval_help.txt")));
     }
+    if command == "add" || command == "update" {
+        out.push_str(&format!("\n{}", include_str!("add_help.txt")));
+    }
     Some(out)
 }
 
@@ -1661,7 +1664,7 @@ pub(crate) fn listed(names: &[String]) -> String {
 }
 
 /// What `cairn run` says of a program that declares capabilities this run doesn't grant.
-fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> String {
+fn not_granted(wasm: &[u8], missing: &[String], file: &str, manifest: Option<&[String]>) -> String {
     let it = if missing.len() == 1 { "it" } else { "them" };
     let list = cairn_compiler::testing::as_granted(missing);
     let mut out = format!(
@@ -1679,6 +1682,16 @@ fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> S
             "help: or for every run, in the project's `cairn.toml`:\n      [run]\n      grant = [{}]\n",
             quoted.join(", ")
         ));
+    }
+    let parents = codegen::declared_parents(wasm);
+    let about: Vec<&str> = (missing.iter())
+        .map(|m| parents.parent(m).unwrap_or(m))
+        .map(|m| m.split('.').next().unwrap_or(m))
+        .collect();
+    for (of, said) in codegen::limits::enough(wasm) {
+        if of.iter().any(|c| about.contains(&c.as_str())) {
+            out.push_str(&said);
+        }
     }
     if missing.iter().any(|m| m == "Env") {
         out.push_str(cairn_compiler::testing::ENV_HELP);
@@ -1908,7 +1921,7 @@ fn run_command(args: &[String]) -> Outcome {
         .collect();
     if !missing.is_empty() {
         return Outcome {
-            stderr: notes + &not_granted(&missing, &o.file, manifest.as_deref()),
+            stderr: notes + &not_granted(&wasm, &missing, &o.file, manifest.as_deref()),
             success: false,
             code: Some(2),
             ..Outcome::default()

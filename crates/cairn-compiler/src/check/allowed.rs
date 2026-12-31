@@ -192,15 +192,15 @@ impl Allowances {
 }
 
 /// Where what `package` lacks is missing: the `cairn.toml` whose line for it doesn't say
-/// `capability`, and the package that the line is for. Followed up from a line that does say it
-/// to the one that holds whoever wrote that.
+/// `capability`, the package that the line is for, and what the line does say. Followed up from
+/// a line that does say it to the one that holds whoever wrote that.
 fn lacking<'a>(
     names: &'a Names,
     allowances: &Allowances,
     declared: &Declared,
     package: usize,
     capability: &str,
-) -> Option<(&'a str, &'a str)> {
+) -> Option<(&'a str, &'a str, &'a [String])> {
     let of = names.used(package)?;
     let says = |uses: &[String]| {
         (uses.iter()).any(|u| declared.covers(&Allowed::read(u).capability, capability))
@@ -208,7 +208,7 @@ fn lacking<'a>(
     let mut held = None;
     for need in &of.needed_by {
         if !says(&need.uses) {
-            return Some((&need.shown, &of.name));
+            return Some((&need.shown, &of.name, &need.uses));
         }
         if held.is_none() && need.by != 0 && !allowances.allow(need.by, capability, declared) {
             held = lacking(names, allowances, declared, need.by, capability);
@@ -277,7 +277,7 @@ impl Checker<'_> {
         .with_label(format!("needs {list}"));
         let declared = &self.syms.capabilities;
         for cap in caps {
-            let Some((shown, line_for)) =
+            let Some((shown, line_for, says)) =
                 lacking(names, &self.syms.allowances, declared, package, cap)
             else {
                 d = d.with_note(format!(
@@ -285,13 +285,15 @@ impl Checker<'_> {
                 ));
                 continue;
             };
-            let says = as_a_line_says(cap, declared);
+            let mut all: Vec<String> = says.iter().map(|u| format!("\"{u}\"")).collect();
+            all.push(as_a_line_says(cap, declared));
+            let all = all.join(", ");
             let via = match line_for == name {
                 true => String::new(),
                 false => format!(", which uses `{name}`,"),
             };
             d = d.with_note(format!(
-                "a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `{line_for}`{via} with this, add {says} to the `uses` of its line in {shown}"
+                "a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `{line_for}`{via} with this, its line in {shown} can say `uses = [{all}]`"
             ));
         }
         // A line's capabilities are read before the program is, so a wrong name in one is found

@@ -16,7 +16,7 @@ mod closures;
 mod db;
 mod deques;
 mod externs;
-mod limits;
+pub mod limits;
 pub mod lines;
 mod list_fns;
 mod lists;

@@ -9,6 +9,7 @@ use crate::check::ty::covers;
 use crate::json::{obj, Value};
 use crate::lock::{self, contents, folder, key, quoted, Lock, Locked, Version};
 use crate::manifest::{self, Manifest, Source};
+use crate::offers;
 use crate::packages::{is_package, Dependency};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -140,6 +141,10 @@ pub struct Published {
     /// `package.json` has a `cairn`.
     pub needs: Option<String>,
     pub deprecated: bool,
+    /// Who published it, by the registry's word, and whether it has proof of the source it was
+    /// built from.
+    pub by: Option<String>,
+    pub proved: bool,
 }
 
 /// A package's folder, as it is on the disk now.
@@ -380,7 +385,8 @@ impl Plan<'_> {
             }
             if like.is_some_and(|l| !v.fits(l)) {
                 notes.push(format!(
-                    "{v} is out, and may ask for changes to your code: `cairn update {name}@{v}`"
+                    "{v} is out, published {}, and may ask for changes to your code: `cairn update {name}@{v}`",
+                    ago(now, p.at)
                 ));
                 continue;
             }
@@ -433,7 +439,8 @@ impl Plan<'_> {
             if place.is_some() && have.is_none() {
                 return Err(format!("{}: `{name}` is a folder here, `{}`: take that line out first if you want the published one", self.w.shown, m.dependencies[place.unwrap_or(0)].path));
             }
-            if adds && have.is_some() && asked_for.is_none() {
+            let allows = !self.asked.uses.is_empty() || !self.asked.modules.is_empty();
+            if adds && have.is_some() && asked_for.is_none() && !allows {
                 return Err(format!("{}: `{name}` is there already, at {}: `cairn update {name}` looks for a newer one", self.w.shown, have.unwrap_or(Version(0, 0, 0))));
             }
             if !adds && have.is_none() && locked.is_none() {
@@ -444,6 +451,8 @@ impl Plan<'_> {
             }
             let version = match (self.held.contains_key(&name), asked_for) {
                 (true, _) => have.or(locked),
+                // One that is there is allowed more, and stays the version it is.
+                (_, None) if adds && have.is_some() => have.max(locked),
                 (_, Some(v)) => {
                     let Some(all) = self.published(&name)? else {
                         continue;
@@ -697,9 +706,10 @@ impl Plan<'_> {
                     p.map_or(String::new(), |p| p.integrity.clone())
                 }
             };
-            let Some(there) = self.folder_of(name, *version)? else {
+            if self.folder_of(name, *version)?.is_none() {
                 return Err(format!("`{name}` {version} wasn't read"));
-            };
+            }
+            let there = &self.w.packages[&(name.clone(), *version)];
             let theirs = read_theirs(there, name, *version, &by[name].by)?;
             let asks = asks_of(there, &theirs, name)?;
             let one = Locked {
@@ -742,10 +752,16 @@ impl Plan<'_> {
                     said.push_str(&match then {
                         Some(then) => format!("{name} {then} -> {version}{when}.\n"),
                         None if changed => format!("Added {name} {version}{when}.\n"),
-                        None => {
-                            format!("{name} {version} is in `cairn.toml` with the line below.\n")
-                        }
+                        None if was => format!("{name} {version} stays. Its line in `cairn.toml` says what you allow it now.\n"),
+                        None => format!("{name} {version} was here for another package. Now it has a line of its own in `cairn.toml`.\n"),
                     });
+                    let of = self.w.registry.get(name);
+                    let of = of.and_then(|all| all.iter().find(|p| p.version == *version));
+                    if then.is_none() {
+                        said.push_str(&about(&theirs, there, of));
+                    } else if let Some(old) = old {
+                        said.push_str(&self.changed(old, there));
+                    }
                     said.push_str(&describe(line, &asks));
                 }
                 (None, then) if was => {
@@ -811,6 +827,77 @@ impl Plan<'_> {
             said,
         })))
     }
+}
+
+impl Plan<'_> {
+    /// What is new to who uses `old`, if that is still on the disk. What isn't is not worth
+    /// fetching for this.
+    fn changed(&self, old: &Locked, there: &Folder) -> String {
+        /// How many of each are named before the rest are counted.
+        const NAMED: usize = 8;
+        let was = self.w.packages.get(&(old.name.clone(), old.version));
+        let was = was.filter(|f| contents(&f.files) == old.contents);
+        let was = was.and_then(|f| offers::offer(&f.manifest, &f.sources).ok());
+        let is = offers::offer(&there.manifest, &there.sources).ok();
+        let (Some(was), Some(is)) = (was, is) else {
+            return String::new();
+        };
+        let d = offers::difference(&was, &is);
+        let mut out = String::new();
+        for (word, all) in [
+            ("Changed", &d.breaks),
+            ("New", &d.adds),
+            ("To know", &d.notes),
+        ] {
+            for line in all.iter().take(NAMED) {
+                out.push_str(&format!("  {word}: {line}\n"));
+            }
+            if all.len() > NAMED {
+                out.push_str(&format!("  {word}: {} more\n", all.len() - NAMED));
+            }
+        }
+        if out.is_empty() {
+            out.push_str("  What it offers is as it was.\n");
+        }
+        out
+    }
+}
+
+/// Who a package is from and what it says it is, for somebody who has to decide about it.
+fn about(m: &Manifest, there: &Folder, of: Option<&Published>) -> String {
+    let mut out = String::new();
+    if let Some(what) = &m.description {
+        out.push_str(&format!("  It says of itself: \"{what}\"\n"));
+    }
+    if let Some(p) = of {
+        let by =
+            p.by.as_deref()
+                .unwrap_or("somebody the registry doesn't name");
+        out.push_str(&match p.proved {
+            true => format!(
+                "  Published by {by}. The registry has proof of the source it was built from.\n"
+            ),
+            false => {
+                format!("  Published by {by}, with no proof of the source it was built from.\n")
+            }
+        });
+    }
+    let readme = there.files.iter().map(|(path, _)| path);
+    let readme = readme.filter(|p| !p.contains('/'));
+    let readme = readme.filter(|p| p.to_ascii_lowercase().starts_with("readme"));
+    let version = m.version.as_deref().and_then(Version::read);
+    if let Some(version) = version {
+        let at = folder(&m.name, version);
+        out.push_str(&match readme.min() {
+            Some(readme) => {
+                format!("  To read before you trust it: {at}/{readme}, and its code beside that.\n")
+            }
+            None => {
+                format!("  To read before you trust it: its code, in {at}. It has no README.\n")
+            }
+        });
+    }
+    out
 }
 
 fn not_cairns(name: &str) -> String {
@@ -992,6 +1079,10 @@ fn describe(line: &Dependency, asks: &Asks) -> String {
             quoted(&line.uses)
         ));
     }
+    // One with no name in it lets everything through that it is about.
+    if line.uses.iter().any(|u| u == "Net") {
+        out.push_str("  Its line says `Net` and no address, so it may reach every server on the internet that this program may: `Net(api.example.com)` would be one.\n");
+    }
     if !no.is_empty() {
         let each: Vec<String> = no.iter().map(|u| with_places(u, asks)).collect();
         let each: Vec<&str> = each.iter().map(String::as_str).collect();
@@ -1169,6 +1260,8 @@ pub fn published(all: &Value) -> Vec<Published> {
             archive: text("archive").unwrap_or_default(),
             needs: text("needs"),
             deprecated: p.get("deprecated").as_bool() == Some(true),
+            by: text("by").filter(|by| !by.is_empty()),
+            proved: p.get("proved").as_bool() == Some(true),
         })
     });
     each.collect()
@@ -1310,6 +1403,8 @@ mod tests {
                     None => "0.2".into(),
                 }),
                 deprecated: p.3.contains("# deprecated"),
+                by: Some("ana".into()),
+                proved: false,
             })
             .collect()
         }
@@ -1425,9 +1520,11 @@ mod tests {
         ]));
         let said = s.run(Does::Add, "slugs").unwrap();
         assert!(
-            said.starts_with("Added slugs 1.1.0, published 30 days ago.\n  It asks for nothing"),
+            said.starts_with("Added slugs 1.1.0, published 30 days ago.\n"),
             "{said}"
         );
+        assert!(said.contains("\n  It asks for nothing"), "{said}");
+        assert!(said.contains("Published by "), "{said}");
         assert!(
             said.contains("1.2.0 is out, published 2 days ago"),
             "{said}"
@@ -1460,6 +1557,15 @@ mod tests {
             said.starts_with("slugs 1.1.0 -> 1.2.0, published 2 days ago."),
             "{said}"
         );
+        // Allowed later, it stays at its version.
+        let said = s.run(Does::Add, "pay --allow Env(HOME)").unwrap();
+        assert!(said.starts_with("pay 0.3.1 stays."), "{said}");
+        assert!(
+            s.manifest.contains("uses = [\"Env(HOME)\"]"),
+            "{}",
+            s.manifest
+        );
+        assert_eq!(s.has(), "pay 0.3.1, slugs 1.2.0");
         assert_eq!(s.got, ["pay@0.3.1", "slugs@1.2.0"]);
     }
 

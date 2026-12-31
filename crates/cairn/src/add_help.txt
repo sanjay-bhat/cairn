@@ -1,0 +1,9 @@
+  --allow <capability>     Let the package use it, by its line in `cairn.toml`. Name what for:
+                           `--allow "Net(api.example.com)"`. `Net` alone is every server
+  --allow <file.mjs>       Let its JavaScript in, which Cairn can hold to nothing
+  --wait <days>            Take a version when it has been out that long: 7, if you don't say.
+                           Most that turn out to be poisoned are found by then
+  <package>@<version>      Take that very one, however new it is
+
+A package can do nothing but what its line allows. What it asks for is said before any of it
+runs, and `cairn audit`, from npm, says which of them have a known flaw.

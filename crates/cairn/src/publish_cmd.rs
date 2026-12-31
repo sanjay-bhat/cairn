@@ -28,6 +28,8 @@ pub fn publish_command(args: &[String]) -> Outcome {
     }
 }
 
+type Left = Vec<(String, String)>;
+
 /// Why it stopped: in words, or as `cairn check` says it.
 enum Stop {
     Said(String),
@@ -67,8 +69,10 @@ fn run(asked: &Asked, root: &Path) -> Result<String, Stop> {
     };
     let old = old.as_ref().map(|(v, f)| (*v, f));
     let mut said = shown(&publishing::compared(&ready, &now, old)?);
-    let packed = packed(root, &ready, &now)?;
-    said.push_str(&shown(&publishing::packed_as(&ready, &packed, tests)));
+    let (packed, left) = packed(root, &ready, &now)?;
+    said.push_str(&shown(&publishing::packed_as(
+        &ready, &now, &packed, tests, &left,
+    )));
     let registry = asked_of(root, "address", &Value::Null)?;
     let registry = registry.as_str().unwrap_or("").to_string();
     if asked.dry {
@@ -121,13 +125,15 @@ fn checked(root: &Path) -> Result<(), Stop> {
 /// What its own tests say, where none of them fails.
 fn tested(root: &Path) -> Result<Tests, Stop> {
     let at = root.to_string_lossy().into_owned();
-    let out = test_cmd::test_command(&["--format".into(), "json".into(), at]);
-    publishing::tested(out.success, &out.stderr)?;
-    Ok(Tests::of(&parse(out.stdout.trim()).unwrap_or(Value::Null)))
+    let out = test_cmd::test_command(&["--format".into(), "json".into(), at.clone()]);
+    let said = parse(out.stdout.trim()).unwrap_or(Value::Null);
+    publishing::tested(out.success, &said, &out.stderr, &at)?;
+    Ok(Tests::of(&said))
 }
 
-/// What others get, in a folder beside what `cairn add` fetches.
-fn packed(root: &Path, ready: &Ready, now: &Folder) -> Result<Value, Stop> {
+/// What others get, in a folder beside what `cairn add` fetches, and which functions
+/// JavaScript isn't given, each with why.
+fn packed(root: &Path, ready: &Ready, now: &Folder) -> Result<(Value, Left), Stop> {
     let no = |e: std::io::Error| Stop::Said(format!("can't write to .cairn: {e}"));
     let top = std::fs::read_dir(root).map_err(no)?;
     let top: Vec<String> = top
@@ -153,6 +159,7 @@ fn packed(root: &Path, ready: &Ready, now: &Folder) -> Result<Value, Stop> {
                 "packed",
                 &publishing::to_pack(ready, &top, now, built.then_some(&made)),
             )
+            .map(|packed| (packed, cairn_compiler::codegen::left_out(&wasm)))
         }
         false => Err(Stop::Told(Box::new(out))),
     };

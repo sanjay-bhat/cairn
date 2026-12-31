@@ -69,6 +69,8 @@ export async function versions(name) {
       archive: text(one?.dist?.tarball),
       needs: needs ?? null,
       deprecated: one?.deprecated !== undefined && one.deprecated !== false && one.deprecated !== "",
+      by: text(one?._npmUser?.name).match(/^[\w.@~ -]{1,100}$/)?.[0] ?? "",
+      proved: one?.dist?.attestations?.provenance !== undefined,
     });
   }
   return out;

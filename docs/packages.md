@@ -101,6 +101,7 @@ slugs 0.1.0, its first version.
   It asks for nothing.
   Its tests pass: 1.
   It has no README.md, which is what npm shows of it.
+  It has no LICENSE, the file with its licence's text. Most licences want that to come along.
   .cairn/publish/slugs-0.1.0 is what others get, 19 KB packed:
     cairn.toml
     dist/slugs.d.mts
@@ -111,13 +112,15 @@ slugs 0.1.0, its first version.
 Nothing was published: `--dry-run`.
 ```
 
-It was built as somebody who uses it builds it, its tests were run, and what others get is in that folder. **Nothing else of yours goes out,** whatever lies about in the project: the list is what is sent, not what is left out. Write a `README.md`, and a `LICENSE` with the licence's text, and then:
+It was built as somebody who uses it builds it, its tests were run, and what others get is in that folder. **Nothing else of yours goes out,** whatever lies about in the project: the list is what is sent, not what is left out. Write those two files, and then:
 
 ```sh
 cairn publish
 ```
 
 It asks once, and npm does the rest, with its own question for your second factor. Cairn never sees your password or your token.
+
+If npm says `ENEEDAUTH`, it found no sign-in. `npm login` leaves one in your home folder. An `.npmrc` in the project is read only where a `package.json` is beside it, which a Cairn project needn't have.
 
 **A version is for ever.** It can't be changed, and after three days it can hardly be taken back.
 
@@ -147,12 +150,13 @@ Whoever has `version = "0.1.1"` gets no `0.2.0` until they ask for it. So a numb
 | Change what a function does inside, or what isn't `public` | `1.0.1` | `0.1.1` |
 | Offer something more: a function, a type, a `public` method | `1.1.0` | `0.1.1` |
 | Take something away, or change its parameters, its result or what it `uses` | `2.0.0` | `0.2.0` |
-| Give an enum another case, or an interface another method without a body | `2.0.0` | `0.2.0` |
+| Ask for a permission that it didn't ask for, or bring new JavaScript | `2.0.0` | `0.2.0` |
+| Give an enum another case or `[MayGrow]`, or an interface another method without a body | `2.0.0` | `0.2.0` |
 | Give a `[MayGrow]` enum another case | `1.1.0` | `0.1.1` |
 
-What it can't see is a function that keeps its shape and does something else. That one is for you, and your tests.
+What it can't see is a function that keeps its shape and does something else. That one is for you, and your tests. It does tell you when a constant isn't what it was: `` To know: `Most` is 20000 now, and was 30000 ``.
 
-**Asking for more is said to everybody.** If the next version wants the network and this one didn't, `cairn publish` tells you, and `cairn update` refuses it to each person who uses it until they say yes. Often a second package is kinder.
+**Asking for more breaks people, too.** If this version wants the network and the last one didn't, everybody who uses it has to allow that first, and from TypeScript the package doesn't start until they do. So it needs a number that nobody gets without asking. Often a second package is kinder.
 
 ## 6. Take somebody else's
 
@@ -168,7 +172,7 @@ cairn add slugs@0.1.0
 
 `cairn add slugs`, without the number, takes the newest version that is a week old. Packages that were stolen are mostly found out within days, and this way you aren't the one who finds out. Yours is minutes old, so the number has to say that you mean it.
 
-It says what the package asks for before anything of it runs, and allows it none of that. `--allow "Net(api.example.com)"` does. It writes a line in `cairn.toml`, and `cairn.lock`, which has a hash of every file. Commit both. After a clone, and in CI, `cairn fetch` gets the same files or fails.
+It says who published the package, where to read it, and what it asks for, before anything of it runs. It allows none of that. `--allow "Net(api.example.com)"` does, now or later. Name the address: `Net` alone is every server there is. It writes a line in `cairn.toml`, and `cairn.lock`, which has a hash of every file. Commit both. After a clone, and in CI, `cairn fetch` gets the same files or fails.
 
 ```sh run in=shop
 cairn run
@@ -178,7 +182,9 @@ cairn run
 nine-lives-of-a-cat
 ```
 
-`cairn update` moves to newer versions that fit, and leaves out one that wants more than before. `cairn remove slugs` takes it out. `cairn audit`, from npm, asks whether anybody has reported a flaw in what you use. [The rules](../spec/06-modules-and-packages.md#packages-from-the-registry) have the rest.
+**What you never have to allow:** a package can always print, stop your program with a panic, and take its time and its memory. It can give you a wrong answer, too. Its line keeps it from your network, your files, your settings and your database, not from being bad.
+
+`cairn update` moves to newer versions that fit, says what is new in each, and leaves out one that wants more than before. `cairn remove slugs` takes it out. `cairn audit`, from npm, asks whether anybody has reported a flaw in what you use. [The rules](../spec/06-modules-and-packages.md#packages-from-the-registry) have the rest.
 
 ## 7. From TypeScript
 
@@ -191,7 +197,9 @@ const { functions } = await instantiate();
 console.log(functions.Slug("Nine Lives of a Cat"));
 ```
 
-What it needs is granted there, as for any Cairn module: `instantiate({ grant: ["Net(api.example.com)"] })`. A function whose types can't cross to JavaScript is left out, and `cairn publish` says so where that leaves nothing.
+What it needs is granted there, as for any Cairn module: `instantiate({ grant: ["Net(api.example.com)"] })`. That is all the package asks for, up front, and it doesn't start with less, even for somebody who only calls the function that needs nothing. (In a Cairn program the rest works without.) If yours has one function that needs the network, say so in its README, with the line to write.
+
+A function whose types can't cross to JavaScript is left out, and so are constants. `cairn publish` names them.
 
 ## 8. From CI
 

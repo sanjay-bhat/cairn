@@ -456,6 +456,14 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
                 )
                 .with_label("no folder under `src/` gives this name")
                 .with_note("a namespace is its folder's path from `src/`, each part in PascalCase, after the project's root namespace");
+                // One that isn't the project's own may be a package's that it hasn't got.
+                let ours = names.namespaces(*span);
+                let first = |n: &str| n.split('.').next().unwrap_or(n).to_string();
+                let foreign = !ours.iter().any(|n| first(n) == first(name));
+                let d = match foreign {
+                    true => d.with_note("a package's is there when `cairn.toml` has a line for it, which `cairn add` writes"),
+                    false => d,
+                };
                 diags.push(match suggest(name, names.namespaces(*span)) {
                     Some(n) => d.with_fix(
                         format!("change it to `{n}`"),

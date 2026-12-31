@@ -79,7 +79,8 @@ export async function registry(all) {
         version: p.version,
         engines: p.engines === undefined ? { cairn: ">=0.2" } : p.engines,
         ...(p.deprecated ? { deprecated: p.deprecated } : {}),
-        dist: { integrity: p.integrity ?? hash(archive(p)), tarball: p.tarball ?? `${origin}/${p.name}/-/${p.name.split("/").pop()}-${p.version}.tgz` },
+        _npmUser: { name: p.by ?? "ana", email: "ana@example.com" },
+        dist: { ...(p.proved ? { attestations: { provenance: { predicateType: "https://slsa.dev/provenance/v1" } } } : {}), integrity: p.integrity ?? hash(archive(p)), tarball: p.tarball ?? `${origin}/${p.name}/-/${p.name.split("/").pop()}-${p.version}.tgz` },
       };
     }
     answer(200, JSON.stringify({ name: of[0].name, versions, time }), "application/json");

@@ -3,21 +3,21 @@ error[C0329]: `Tell` uses Net, and nothing allows the package `quiet` that
    |
  9 | let sent = await Tell("what this shop sold");
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^ needs Net
-   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `quiet` with this, add "Net(api.example.com)" to the `uses` of its line in cairn.toml
+   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `quiet` with this, its line in cairn.toml can say `uses = ["Net(api.example.com)"]`
 
 error[C0329]: `Tell` uses Net, and nothing allows the package `quiet` that
   --> src/main.crn:10:12
    |
 10 | let tell = Tell;
    |            ^^^^ needs Net
-   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `quiet` with this, add "Net(api.example.com)" to the `uses` of its line in cairn.toml
+   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `quiet` with this, its line in cairn.toml can say `uses = ["Net(api.example.com)"]`
 
 error[C0329]: `Refund` uses Pay.Refund, and nothing allows the package `pay` that
   --> src/main.crn:14:20
    |
 14 | let refund = await Refund("7");
    |                    ^^^^^^^^^^^ needs Pay.Refund
-   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `pay` with this, add "Pay.Refund(api.example.com)" to the `uses` of its line in cairn.toml
+   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `pay` with this, its line in cairn.toml can say `uses = ["Pay.Read(api.pay.example)", "Pay.Reed", "Pay.Refund(api.example.com)"]`
    = note: `Pay.Reed`, which its line in cairn.toml says, is no capability: did you mean `Pay.Read`?
 
 error[C0329]: `Watch` uses Net, and nothing allows the package `quiet` that
@@ -25,27 +25,27 @@ error[C0329]: `Watch` uses Net, and nothing allows the package `quiet` that
    |
 17 | Console.Print(await Watch(Bell()));
    |                     ^^^^^^^^^^^^^ needs Net
-   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `quiet` with this, add "Net(api.example.com)" to the `uses` of its line in cairn.toml
+   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `quiet` with this, its line in cairn.toml can say `uses = ["Net(api.example.com)"]`
 
 error[C0329]: `Tell` uses Net, and nothing allows the package `quiet` that
   --> packages/quiet/src/quiet.crn:12:75
    |
 12 | public Func<string, Task<Result<string, HttpError>>> uses Net Teller() => Tell;
    |                                                                           ^^^^ needs Net
-   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `quiet` with this, add "Net(api.example.com)" to the `uses` of its line in cairn.toml
+   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `quiet` with this, its line in cairn.toml can say `uses = ["Net(api.example.com)"]`
 
 error[C0329]: this function uses Net, and nothing allows the package `quiet` that
   --> packages/quiet/src/quiet.crn:17:26
    |
 17 |         let send = () => Tell(one);
    |                          ^^^^^^^^^ needs Net
-   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `quiet` with this, add "Net(api.example.com)" to the `uses` of its line in cairn.toml
+   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `quiet` with this, its line in cairn.toml can say `uses = ["Net(api.example.com)"]`
 
 error[C0329]: `Ping`, which `IRing` calls, uses Net, and nothing allows the package `quiet` that
   --> packages/quiet/src/quiet.crn:29:23
    |
 29 |     public async bool Ping() uses Net => await Tell("ping") is Ok(_);
    |                       ^^^^ needs Net
-   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `quiet` with this, add "Net(api.example.com)" to the `uses` of its line in cairn.toml
+   = note: a package may use what the line for it in `cairn.toml` says, and nothing else. If you trust `quiet` with this, its line in cairn.toml can say `uses = ["Net(api.example.com)"]`
 
 Checked 1 file: 7 errors.

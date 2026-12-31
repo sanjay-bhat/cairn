@@ -159,7 +159,6 @@ pub fn compared(
     }
     let asks = asks_of(now, &r.m, &r.name)?;
     let mut out = format!("{} {}", r.name, r.version);
-    let mut before = None;
     match old {
         None => out.push_str(", its first version.\n"),
         Some((v, _)) if v.0 == 0 && r.version.0 > 0 => {
@@ -187,6 +186,19 @@ pub fn compared(
                 }
             }
         }
+        // Whoever has it has to let it do more before it goes on: in its line in `cairn.toml`,
+        // and from JavaScript in what `instantiate` is given, where npm takes a version that
+        // fits without a word.
+        let was = asks_of(there, &theirs, &r.name)?;
+        let more = asks.uses.keys().filter(|u| !was.uses.contains_key(*u));
+        let more = more.map(|u| format!("it asks for {}, and didn't", with_places(u, &asks)));
+        let scripts = asks.modules.iter().filter(|m| !was.modules.contains(m));
+        let scripts = scripts.map(|m| format!("it brings the JavaScript `{m}`, and didn't"));
+        let more: Vec<String> = more.chain(scripts).collect();
+        if !more.is_empty() {
+            d.change = Change::Breaks;
+            d.breaks.extend(more);
+        }
         let least = least(version, d.change);
         if r.version < least {
             let (what, all) = match d.change {
@@ -213,7 +225,9 @@ pub fn compared(
         if d.change == Change::Fix {
             out.push_str("  What it offers is as it was.\n");
         }
-        before = Some(asks_of(there, &theirs, &r.name)?);
+        for line in d.notes.iter().map(|l| format!("  To know: {l}\n")) {
+            out.push_str(&line);
+        }
     }
     // What the ones who add it are told, said here first.
     let each: Vec<String> = asks.uses.keys().map(|u| with_places(u, &asks)).collect();
@@ -230,19 +244,6 @@ pub fn compared(
             "  It brings JavaScript, {}, which Cairn can hold to nothing.\n",
             listed(&all)
         ));
-    }
-    if let Some(was) = before {
-        let more = (asks.uses.keys()).filter(|u| !was.uses.contains_key(*u));
-        let more: Vec<&str> = more
-            .chain(asks.modules.iter().filter(|m| !was.modules.contains(m)))
-            .map(String::as_str)
-            .collect();
-        if !more.is_empty() {
-            out.push_str(&format!(
-                "  That is more than before: {}. Whoever updates has to say yes to it first.\n",
-                listed(&more)
-            ));
-        }
     }
     Ok(out)
 }
@@ -353,8 +354,17 @@ fn pretty(v: &Value, depth: usize) -> String {
 }
 
 /// What there is to read before anybody says yes. `packed` is what `registry.mjs` made: the
-/// folder's path from the project, its files, and how big their archive is.
-pub fn packed_as(r: &Ready, packed: &Value, tests: Tests) -> String {
+/// folder's path from the project, its files, and how big their archive is. `left` is which
+/// functions JavaScript isn't given, and why.
+pub fn packed_as(
+    r: &Ready,
+    now: &Folder,
+    packed: &Value,
+    tests: Tests,
+    left: &[(String, String)],
+) -> String {
+    /// How many are named before the rest are counted.
+    const NAMED: usize = 5;
     let text = |k: &str| packed.get(k).as_str().unwrap_or("").to_string();
     let files: Vec<&str> = packed
         .get("files")
@@ -375,11 +385,32 @@ pub fn packed_as(r: &Ready, packed: &Value, tests: Tests) -> String {
     {
         out.push_str("  It has no README.md, which is what npm shows of it.\n");
     }
+    let of_law = ["license", "licence", "copying"];
+    if !files
+        .iter()
+        .any(|f| of_law.iter().any(|w| f.to_ascii_lowercase().starts_with(w)))
+    {
+        out.push_str("  It has no LICENSE, the file with its licence's text. Most licences want that to come along.\n");
+    }
     if !files.iter().any(|f| f.starts_with("dist/")) {
         out.push_str(&format!(
             "  TypeScript can't use it: nothing that `{}` offers can cross to JavaScript.\n",
             r.name
         ));
+    } else {
+        let offers = offer(&now.manifest, &now.sources).unwrap_or_default();
+        let functions = left.iter().map(|(name, why)| format!("`{name}` ({why})"));
+        let constants = offers.constants().map(|c| format!("`{c}` (a constant)"));
+        let all: Vec<String> = functions.chain(constants).collect();
+        let more = all.len().saturating_sub(NAMED);
+        let mut named: Vec<String> = all.into_iter().take(NAMED).collect();
+        if more > 0 {
+            named.push(format!("{more} more"));
+        }
+        let named: Vec<&str> = named.iter().map(String::as_str).collect();
+        if !named.is_empty() {
+            out.push_str(&format!("  TypeScript isn't given {}.\n", listed(&named)));
+        }
     }
     out.push_str(&format!(
         "  {} is what others get, {} KB packed:\n",
@@ -425,18 +456,52 @@ impl Tests {
     }
 }
 
-/// Whether the tests let it go, or why it can't be published.
-pub fn tested(all: bool, stderr: &str) -> Result<(), String> {
-    if !all {
-        let why = match stderr.trim().is_empty() {
-            true => String::new(),
-            false => format!("\n{}", stderr.trim_end()),
-        };
+/// Whether the tests let it go, or why it can't be published. `said` is what `cairn test`
+/// writes with `--format json`, `stderr` what it writes where it can't run any, and `root` the
+/// package's folder, as `said` has it.
+pub fn tested(all: bool, said: &Value, stderr: &str, root: &str) -> Result<(), String> {
+    /// How many are named before the rest are counted.
+    const NAMED: usize = 5;
+    if all {
+        return Ok(());
+    }
+    let text = |v: &Value, k: &str| v.get(k).as_str().unwrap_or("").to_string();
+    let files = said.get("files").as_array();
+    // A file that doesn't build holds up everything after it, so it comes alone.
+    let broken = files.iter().find(|f| f.get("error").as_str().is_some());
+    if let Some(f) = broken {
         return Err(format!(
-            "its tests don't pass, so it isn't published\nhelp: `cairn test` says which{why}"
+            "its tests don't build, so it isn't published\n{}",
+            text(f, "error").trim_end()
         ));
     }
-    Ok(())
+    let mut failed = Vec::new();
+    for f in files {
+        let path = text(f, "file");
+        let path = path.strip_prefix(root).unwrap_or(&path);
+        let path = path.trim_start_matches(['.', '/', '\\']).replace('\\', "/");
+        let one = f.get("tests").as_array().iter();
+        for t in one.filter(|t| !["passed", "notRun"].contains(&text(t, "status").as_str())) {
+            failed.push(format!(
+                "\n  - `{}` in {path}: {}",
+                text(t, "name"),
+                text(t, "message").lines().next().unwrap_or("it failed")
+            ));
+        }
+    }
+    let more = failed.len().saturating_sub(NAMED);
+    failed.truncate(NAMED);
+    if more > 0 {
+        failed.push(format!("\n  - and {more} more"));
+    }
+    let why = match stderr.trim() {
+        "" => String::new(),
+        why => format!("\n{why}"),
+    };
+    Err(format!(
+        "its tests don't pass, so it isn't published{}\nhelp: `cairn test` shows each{why}",
+        failed.concat()
+    ))
 }
 
 /// What `older` in `registry.mjs` is asked for, and what it gives back.
@@ -510,7 +575,7 @@ pub fn npm(r: &Ready, folder: &str, registry: &str, more: &[String]) -> Vec<Stri
 }
 
 pub fn refused(registry: &str) -> String {
-    format!("npm didn't publish it, and says why above\nhelp: `npm login --registry {registry}` signs in, and `npm whoami` says who is")
+    format!("npm didn't publish it, and says why above\nhelp: `npm login --registry {registry}` signs in, and `npm whoami --registry {registry}` says who is. An `.npmrc` beside `cairn.toml` is read only if a `package.json` is there too: npm looks in your home folder, and in the nearest folder that has one")
 }
 
 pub fn no_npm(why: &str) -> String {
@@ -542,7 +607,8 @@ pub fn step(req: &Value) -> Result<Value, String> {
         "ready" => Ok(r.name.as_str().into()),
         "tested" => {
             let all = req.get("passes").as_bool() == Some(true);
-            tested(all, &text(req, "stderr")).map(|()| Value::Null)
+            let (stderr, root) = (text(req, "stderr"), text(req, "root"));
+            tested(all, req.get("tests"), &stderr, &root).map(|()| Value::Null)
         }
         // Which version to compare this one with.
         "before" => {
@@ -574,8 +640,15 @@ pub fn step(req: &Value) -> Result<Value, String> {
                     .collect::<Vec<_>>(),
             )?;
             let words = npm(&r, &text(packed, "folder"), &registry, &asked.npm);
+            let left = req.get("left").as_array().iter();
+            let left: Vec<(String, String)> = left
+                .filter_map(|p| match p.as_array() {
+                    [name, why] => Some((name.as_str()?.into(), why.as_str()?.into())),
+                    _ => None,
+                })
+                .collect();
             Ok(obj([
-                ("packed", shown(packed_as(&r, packed, tests))),
+                ("packed", shown(packed_as(&r, &now, packed, tests, &left))),
                 ("dry", DRY.into()),
                 ("question", question(&r, &registry).into()),
                 (

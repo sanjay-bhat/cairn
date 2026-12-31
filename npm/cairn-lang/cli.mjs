@@ -31,7 +31,7 @@ for (const stream of [process.stdout, process.stderr])
 // project's, and `npx cairn` fetches it in a folder that hasn't this one; `npx --no-install`
 // never fetches, and finds this one installed here or globally. Only where a line tells
 // someone what to run: a sentence about `cairn build` keeps its name for it.
-const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |[Uu]sage: cairn |^ {7}cairn db /;
+const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |: `cairn (?:add|update|fetch)\b|[Uu]sage: cairn |^ {7}cairn db /;
 const typed = (s) =>
   s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: |^ {7})cairn (?=check|build|run|fmt|types|new|tools|audit|test|eval|db|add|update|remove|fetch|publish|--help)/g, "$1npx --no-install cairn ") : line));
 // A path as the native command reports it: from where it was run, with `/`.
@@ -420,7 +420,7 @@ async function publish(args) {
     if (!seen.ok) throw new Told(seen.stderr);
     if (files.every(([path]) => path === "src/main.crn")) throw new Error(asked.nothing);
     const { ran, tests } = await testsOf(root);
-    await step("tested", { passes: ran.success === true, stderr: ran.success ? "" : (ran.stderr ?? "") });
+    await step("tested", { passes: ran.success === true, tests, root, stderr: ran.success ? "" : (ran.stderr ?? "") });
     const there = await published(root, name);
     const one = await step("before", { there });
     const said = await step("compared", one ? { version: one.version, older: await older(root, one) } : {});
@@ -431,16 +431,17 @@ async function publish(args) {
     writeFileSync(`${base}.mjs`, reply.loader);
     writeFileSync(`${base}.d.mts`, reply.types);
     const archive = packed(root, await step("pack", { built: reply.offers ? base : null }));
-    const words = await step("words", { packed: archive, tests, registry: address() });
+    const words = await step("words", { packed: archive, tests, left: reply.left, registry: address() });
     if (asked.dry) {
       out(typed(said + words.packed + words.dry));
       return 0;
     }
     err(said + words.packed + words.question);
     if (!asked.yes && !(await agreed(asked.nobody))) throw new Error(asked.not);
-    // On Windows npm is a script, which only a shell starts. No word has anything in it that a
-    // shell reads: `asked` and `address` refuse it.
-    const npm = spawnSync("npm", words.npm, { cwd: root, stdio: "inherit", shell: process.platform === "win32" });
+    // On Windows npm is a script, which only a shell starts, and a shell takes one line. No
+    // word has anything in it that a shell reads: `asked` and `address` refuse it.
+    const how = { cwd: root, stdio: "inherit" };
+    const npm = process.platform === "win32" ? spawnSync(["npm", ...words.npm].join(" "), { ...how, shell: true }) : spawnSync("npm", words.npm, how);
     if (npm.error) throw new Told(words.noNpm.replace("WHY", npm.error.message));
     if (npm.status !== 0) throw new Error(words.refused);
     out(typed(words.done));
@@ -502,6 +503,18 @@ const TEST_HELP = `  --timeout <seconds>      Stop a file's tests after that lon
   --record=all             Ask everything again. Lines written by hand stay as they are
   --model "<name>=<who>/<model> key <NAME>"
                            A model to record, as \`cairn run --model\` names one
+`;
+
+// What those of `cairn add` and `cairn update` mean, as `add_help.txt` has them.
+const ADD_HELP = `  --allow <capability>     Let the package use it, by its line in \`cairn.toml\`. Name what for:
+                           \`--allow "Net(api.example.com)"\`. \`Net\` alone is every server
+  --allow <file.mjs>       Let its JavaScript in, which Cairn can hold to nothing
+  --wait <days>            Take a version when it has been out that long: 7, if you don't say.
+                           Most that turn out to be poisoned are found by then
+  <package>@<version>      Take that very one, however new it is
+
+A package can do nothing but what its line allows. What it asks for is said before any of it
+runs, and \`cairn audit\`, from npm, says which of them have a known flaw.
 `;
 
 // What `cairn eval`'s mean, as `eval_help.txt` has them.
@@ -754,6 +767,8 @@ const commands = {
         const all = [...reply.run, ...named].map((m) => `"${m}"`).join(", ");
         said += `help: or for every run, in the project's \`cairn.toml\`:\n      [run]\n      grant = [${all}]\n`;
       }
+      const about = missing.map((m) => (parentOf.get(m) ?? m).split(".")[0]);
+      for (const [of, text] of reply.enough) if (of.some((c) => about.includes(c))) said += text;
       if (missing.includes("Env")) said += "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
       if (missing.some((m) => /^Fs(\.|$)/.test(m))) said += "help: FOLDER is where the files are, from the project's folder or, for a program that is one file, from this one. `Fs.Read(./data)` lets the program read what is in it, and `Fs(./data)` change it too\n";
       if (missing.includes("Llm")) said += "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
@@ -1315,6 +1330,7 @@ if (major < 22 || !gc) {
   process.exit(2);
 }
 
+const HELP = { run: RUN_HELP, test: TEST_HELP, eval: EVAL_HELP, add: ADD_HELP, update: ADD_HELP };
 const [command, ...rest] = process.argv.slice(2);
 let code;
 // Whether `cairn run` has run its program to the end.
@@ -1327,7 +1343,7 @@ if (command === undefined || command === "help" || command === "--help" || comma
   out(`cairn ${(await compile()).version} (npm, WebAssembly)\n`);
   code = 0;
 } else if (Object.hasOwn(commands, command) && rest.slice(0, rest.includes("--") ? rest.indexOf("--") : undefined).some((a) => a === "--help" || a === "-h")) {
-  out(USAGE.split("\n").filter((l) => l.startsWith(`cairn ${command} `)).join("\n") + `\n${command === "run" ? `\n${RUN_HELP}` : command === "test" ? `\n${TEST_HELP}` : command === "eval" ? `\n${EVAL_HELP}` : ""}`);
+  out(USAGE.split("\n").filter((l) => l.startsWith(`cairn ${command} `)).join("\n") + `\n${Object.hasOwn(HELP, command) ? `\n${HELP[command]}` : ""}`);
   code = 0;
 } else if (Object.hasOwn(commands, command)) {
   try {

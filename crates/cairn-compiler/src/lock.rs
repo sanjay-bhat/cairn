@@ -270,7 +270,7 @@ pub fn holds(locked: &Locked, files: &[(String, String)]) -> Result<(), Broken> 
     Err(Broken::new(
         FILE,
         format!(
-            "`{at}` isn't what `cairn.lock` says it is: a file in it was changed, added or taken away. `cairn fetch` puts it back as it was published. To change a package, copy its folder and name that: `{} = {{ path = \"...\" }}`",
+            "`{at}` isn't what `cairn.lock` says it is: a file in it was changed, added or taken away\nhelp: `cairn fetch` puts it back as it was published. To change a package, copy its folder and name that: `{} = {{ path = \"...\" }}`",
             key(&locked.name)
         ),
     ))
@@ -281,7 +281,7 @@ pub fn not_here(locked: &Locked) -> Broken {
     Broken::new(
         FILE,
         format!(
-            "the package `{}` {} isn't in this folder yet: `cairn fetch` gets what `cairn.lock` lists",
+            "the package `{}` {} isn't in this folder yet\nhelp: `cairn fetch` gets what `cairn.lock` lists",
             locked.name, locked.version
         ),
     )

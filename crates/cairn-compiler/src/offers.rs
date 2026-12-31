@@ -33,12 +33,20 @@ struct Fact {
 }
 
 /// Each fact by what it is about. Of a class with two constructors there are two about one.
+/// Beside them, what each constant is: its full name, its own, and how its value is written.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Offer(BTreeMap<String, Vec<Fact>>);
+pub struct Offer(
+    BTreeMap<String, Vec<Fact>>,
+    BTreeMap<String, (String, String)>,
+);
 
 impl Offer {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    pub fn constants(&self) -> impl Iterator<Item = &str> {
+        self.1.values().map(|(name, _)| name.as_str())
     }
 }
 
@@ -49,6 +57,8 @@ pub struct Difference {
     /// What breaks somebody, each a line to read, and what came.
     pub breaks: Vec<String>,
     pub adds: Vec<String>,
+    /// What builds as it did and may still matter: a constant that is something else now.
+    pub notes: Vec<String>,
 }
 
 /// The least version that says what `change` is, after `old`. Before 1.0 the second number is
@@ -106,6 +116,14 @@ pub fn difference(old: &Offer, new: &Offer) -> Difference {
             }
         }
     }
+    let notes = new.1.iter().filter_map(|(full, (name, is))| {
+        let (_, was) = old.1.get(full).filter(|(_, was)| was != is)?;
+        Some(match was.len().max(is.len()) <= 40 {
+            true => format!("`{name}` is {is} now, and was {was}"),
+            false => format!("`{name}` is something else now"),
+        })
+    });
+    let notes = notes.collect();
     let change = match (breaks.is_empty(), adds.is_empty()) {
         (false, _) => Change::Breaks,
         (true, false) => Change::Adds,
@@ -115,6 +133,7 @@ pub fn difference(old: &Offer, new: &Offer) -> Difference {
         change,
         breaks,
         adds,
+        notes,
     }
 }
 
@@ -124,6 +143,7 @@ pub fn offer(text: &str, sources: &[(String, String)]) -> Result<Offer, String> 
     let m = manifest::read(text, "cairn.toml").map_err(String::from)?;
     let mut found = Vec::new();
     let mut files = Vec::new();
+    let mut codes = Vec::new();
     for (path, code) in sources {
         if path == "src/main.crn" {
             continue;
@@ -145,6 +165,7 @@ pub fn offer(text: &str, sources: &[(String, String)]) -> Result<Offer, String> 
             test: false,
         });
         files.push(file);
+        codes.push(code.as_str());
     }
     let layout = manifest::layout(&m, found, "cairn.toml").map_err(String::from)?;
     let names = Names::new(&layout, &files.iter().collect::<Vec<_>>());
@@ -153,20 +174,23 @@ pub fn offer(text: &str, sources: &[(String, String)]) -> Result<Offer, String> 
         let short = names.short_names(k).into_iter();
         out.short = short.map(|(full, short)| (short, full)).collect();
         out.space = layout.members[k].namespace.clone();
+        out.code = codes[k];
         file.decls.iter().for_each(|d| out.decl(d));
     }
     Ok(out.offer)
 }
 
 #[derive(Default)]
-struct Reading {
+struct Reading<'a> {
     offer: Offer,
+    /// The file as it is written.
+    code: &'a str,
     /// The file's namespace, and what each short name in it is in full.
     space: String,
     short: HashMap<String, String>,
 }
 
-impl Reading {
+impl Reading<'_> {
     fn fact(&mut self, about: String, line: String) {
         self.with(about, line, Change::Adds, Change::Breaks, None);
     }
@@ -268,6 +292,14 @@ impl Reading {
                     (None, kind) => kind.unwrap_or("_").to_string(),
                 };
                 let full = format!("{}.{}", self.space, name.name);
+                let value = init.as_ref().and_then(|e| {
+                    let at = e.span.start as usize..e.span.end as usize;
+                    Some(self.code.get(at)?.split_whitespace().collect::<Vec<_>>())
+                });
+                if let Some(value) = value {
+                    let value = (name.name.clone(), value.join(" "));
+                    self.offer.1.insert(full.clone(), value);
+                }
                 self.fact(full, format!("`let {}: {of}`", name.name));
             }
             _ => {}
@@ -651,6 +683,20 @@ mod tests {
             assert_eq!(got.change, wanted, "{old}{new}{all}");
             assert!(all.contains(said), "{old}{new}{all}");
         }
+    }
+
+    #[test]
+    fn a_constant_that_is_something_else_is_said() {
+        let of = |value: &str| format!("public let Most: int = {value};\n");
+        let got = change(&of("60 * 60"), &of("60  *  30"));
+        assert_eq!(got.change, Change::Fix);
+        assert_eq!(got.notes, ["`Most` is 60 * 30 now, and was 60 * 60"]);
+        assert!(change(&of("60 * 60"), &of("60  *  60")).notes.is_empty());
+        let long = format!("{}1", "1 + ".repeat(20));
+        assert_eq!(
+            change(&of("1"), &of(&long)).notes,
+            ["`Most` is something else now"]
+        );
     }
 
     #[test]

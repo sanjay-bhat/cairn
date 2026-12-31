@@ -64,7 +64,7 @@ A script says `--yes` ([how](packages.md#8-from-ci)).
 
 ## `cairn test`
 
-Every test it could run has to pass, and every file has to build. A file's evals are built and not run, and it says how many there are. A test that allows itself what this run doesn't grant is counted as not run, and is no failure. A package's own tests are left alone unless its folder is named, which is said and not counted.
+Every test it could run has to pass, and every file has to build. A file's evals are built and not run, and it says how many there are. A test that allows itself what this run doesn't grant is counted as not run, and is no failure. A package's own tests are left alone unless its folder is named. Of a package whose folder is in the project that is said, and not counted.
 
 ## `cairn test --record`
 

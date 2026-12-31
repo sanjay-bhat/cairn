@@ -6936,3 +6936,12 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A refused run named more than was needed.** The package's line had one address, and the run was told `--grant Net`. That a package is held to less is in the built module already, so the run says what is enough for it.
 - **"Its tests don't pass" was said of tests that don't build.** The first error is shown now, and of those that fail, which.
 - **On Windows, Node warned about how npm was started:** as a list of words, through a shell. CI's test of what the two commands say saw the warning. It is one line now, of words that were checked before.
+
+## 2026-12-30: where the server's memory is
+
+- **Cairn's server holds a quarter to a third more than TypeScript's, and it isn't the program's data.** Both have 4 MB of their own in use outside the engine's heap. Cairn's process has 28 MB more there that was used once and never given back, TypeScript's 10. Those are the engine's compilers, which run for milliseconds and leave their workspace behind.
+- **No setting closes it.** More than ten were tried on this Mac and six on one of GitHub's Linux machines. Switching the good compilers off does it, and takes the speed from every program.
+- **A saving of 2.5 MB was nearly written down from two runs of each.** A third pair said the opposite. Six of each, taking turns, said 2 MB. The benchmark's five long rounds said nothing at all, so both changes went out again.
+- **Two claims in the record were wrong before anybody read it.** That the difference doesn't grow with the load: it does, at the limit of what each can answer. And that Linux's allocator had been tried: those runs had never started, and their lines were missing from the log. Both came out when the sentences were held against the files.
+- **Ten megabytes seemed to have crept in since 14 December,** 84 then and 93 now. December's server, built again and loaded the same evening as today's, holds as much as today's. The machine had changed, and not Cairn. A number from another day is no yardstick.
+- **The slowest 1% is over its bar again,** 1.30 times TypeScript's against 1.25. Nobody had looked since 14 December.

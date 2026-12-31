@@ -5706,6 +5706,33 @@
      "sources": [
       "decision:0148"
      ]
+    },
+    {
+     "id": "d0149-the-scaffolding",
+     "title": "The scaffolding stays up",
+     "scene": "fork",
+     "caption": "A server holds more memory than its bar allows. Most of it is what the engine's compilers needed once.",
+     "options": [
+      {
+       "label": "Lower the bar"
+      },
+      {
+       "label": "Switch the compilers off"
+      },
+      {
+       "label": "Leave the miss on the page, and say why",
+       "chosen": true
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A bar that is moved to where one stands is no bar."
+      }
+     ],
+     "sources": [
+      "decision:0149"
+     ]
     }
    ]
   },

@@ -1565,6 +1565,16 @@ Record: [0143](../decisions/0143-what-else-0-2-refuses.md).
 
 **Cost.** A function that keeps its shape and does something else gets through. A key pasted into a source file goes out with it. Every package carries about 20 KB of loader for TypeScript.
 
+### 0149: the server's memory
+
+**Problem.** A server in Cairn holds a quarter to a third more memory at its peak than the same one in TypeScript. The bar is no more. It had been put off to this phase, with nobody knowing where the memory was.
+
+**Options.** Lower the bar. Switch the engine's good compilers off, which gets there and slows every program. Move the JSON reader and the log's record into the module, for a gain nobody could name. Or say what it is, and leave the miss on the page.
+
+**Chosen.** The last. The program's own data is the same size in both. The difference is what the engine's compilers took while they made the program fast, and what the allocator then kept. No setting closes it alone.
+
+**Cost.** Two bars missed in public, the time's as well. The only two changes that seemed to help were taken out again, because the full benchmark saw nothing of them.
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

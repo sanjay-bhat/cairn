@@ -24,7 +24,7 @@ It ends with a security audit and a readiness score by independent agents, as ev
 | M2. What a package may do | Built, 30 December 2026 ([decision 0146](decisions/0146-what-a-package-may-do.md)), and attacked the same day by an agent set to get round it. It couldn't from inside a program. It could with a test: `cairn test` ran a package's own tests with what the package had granted them, and doesn't any more |
 | M3. Getting one | Built, 30 December 2026 ([decision 0147](decisions/0147-getting-a-package.md)) |
 | M4. Giving one | Built, 30 December 2026 ([decision 0148](decisions/0148-giving-a-package.md)). Two fresh agents who never met did it the same day: one published three versions of a package from the docs alone, the other found, allowed, used and updated it. What tripped them is fixed. A package of our own on npm waits for the maintainer's word |
-| M5. The server's memory | Not begun |
+| M5. The server's memory | Measured, 30 December 2026 ([decision 0149](decisions/0149-the-servers-memory.md)). The bar is missed, 1.3 to 1.4 times TypeScript's and not once, and the measurement says why: what the engine's compilers needed for some milliseconds stays with the process. The slowest 1% is over its bar again as well, 1.30 times against 1.25 |
 
 ## Order
 
